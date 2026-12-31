@@ -27,11 +27,11 @@ def roof(seed):
         x = -LONG / 2 + LONG / 3 * (row + 0.5)
         cut = g.split(2 * HALF, 0.34, 0.62) - HALF
         for z0, z1 in zip(cut, cut[1:]):
-            if g.dice.random() < 0.05:
+            if g.dice.random() < 0.035:
                 continue
             tone = g.dice.uniform(0.62, 1.0)
             s = v.block(LONG / 3 + 0.16, 0.035, z1 - z0 - 0.012, "Slate").spin(g.dice.normal(0, 1.2)).spin(-3.4, "z")
-            m.append(s.move(x, -0.02 + g.dice.uniform(-0.012, 0.008), (z0 + z1) / 2).tint(tone))
+            m.append(s.move(x, -0.02 + g.dice.uniform(-0.012, 0.008), (z0 + z1) / 2).tint(tone, tone * 0.97, tone * 0.92))
     for z0 in np.arange(-HALF, HALF - 0.1, 0.8):
         m.append(beam((-LONG / 2, -0.085, z0 + 0.4), (LONG / 2, -0.085, z0 + 0.4), 0.78, 0.05, "Dark", detail=0).tint(0.6))
     for z in (-HALF + 0.12, -1.1, 1.1, HALF - 0.12):  # 길을 따라 누운 들보

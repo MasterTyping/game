@@ -99,7 +99,19 @@ def bank(points, broken, seed):
     return well.stained(join(m), seed + 5, 0)
 
 
-MODELS = {"PorBankOut": lambda: bank(OUTER, 1, 2100), "PorBankIn": lambda: bank(INNER, 0, 2140)}
+def sill():
+    """윗문 앞의 돌단. 회랑의 마루에 얹혔고 높이가 2다. 원점은 탑의 축이고 바닥이 y 0이다."""
+    m, y = [], 0.0
+    for h in (0.70, 0.66, 0.64):
+        for r0, r1 in ((18.98, 20.15), (20.15, 21.45)):
+            cut = g.split(3.8, 0.8, 1.5) - 1.9
+            m += [b.hung(stone(x1 - x0 - 0.014, h - 0.012, r1 - r0 - 0.014, 90, 0.04, 0.15, 8, "Mossy" if g.dice.random() < 0.15 else "Hewn").move((x0 + x1) / 2, y + h / 2, 0), 0, 0, (r0 + r1) / 2) for x0, x1 in zip(cut, cut[1:])]
+        y += h
+    m.append(b.hung(skinned(v.refine(v.block(3.7, 1.9, 2.3), 0.7), "Rubble").tint(0.4).move(0, 0.95, 0), 0, 0, 20.2))
+    return b.finish(m, 2180)
+
+
+MODELS = {"PorBankOut": lambda: bank(OUTER, 1, 2100), "PorBankIn": lambda: bank(INNER, 0, 2140), "PorSill": sill}
 
 if __name__ == "__main__":
     b.build(sys.argv[sys.argv.index("--") + 1], MODELS, *sys.argv[sys.argv.index("--") + 2:][:1], own=False)

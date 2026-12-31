@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::belfry::porch::{BANKS, RING};
-use sim::belfry::{AXIS, PORCH};
+use sim::belfry::{AXIS, PORCH, UPPER, turn};
 
 use super::beam;
 use crate::devices;
@@ -13,13 +13,14 @@ use crate::shapes::Shape::{self, *};
 use crate::worn;
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
-pub const PARTS: &[(Shape, &str)] = &[(PorBankOut, "PorBankOut"), (PorBankIn, "PorBankIn")];
+pub const PARTS: &[(Shape, &str)] = &[(PorBankOut, "PorBankOut"), (PorBankIn, "PorBankIn"), (PorSill, "PorSill")];
 
 /// 움직이지 않는 것.
 pub fn decor(out: &mut Vec<Instance>) {
     let axis = AXIS[PORCH];
     put(out, PorBankOut, axis, Quat::IDENTITY, Vec3::ONE);
     put(out, PorBankIn, axis, Quat::IDENTITY, Vec3::ONE);
+    put(out, PorSill, axis + Vec3::Y * 7.0, turn(UPPER[0]), Vec3::ONE);
     // 우물 마당에서 나온 문
     let way = (BANKS[0][1] - BANKS[0][0]).normalize();
     put(out, VilArch, BANKS[0][0] + way * 0.2, Quat::from_rotation_y((-way.x).atan2(-way.z)), Vec3::ONE);

@@ -1390,6 +1390,7 @@ pub enum Shape {
     // 현관
     PorBankOut,
     PorBankIn,
+    PorSill,
     // 저울 우물
     // 돌 켜는 통
     // 당직 숙소
@@ -1552,7 +1553,9 @@ pub fn pack(n: usize) -> Meshes {
     // 0번 장은 여기서도 흰색이다. 그림이 없는 면이 읽는다.
     let (mut vertices, mut textures) = (vec![], vec![RgbaImage::from_pixel(TEXTURE_SIZE, TEXTURE_SIZE, image::Rgba([255; 4]))]);
     let mut shared = HashMap::new();
-    let ranges = PACKS[n].iter().flat_map(|(glb, parts)| borrow(&mut vertices, &mut textures, &mut shared, glb, parts)).collect();
+    // 파일이 하나인 묶음은 빌려줄 데가 없다.
+    let many = PACKS[n].len() > 1;
+    let ranges = PACKS[n].iter().flat_map(|(glb, parts)| borrow(&mut vertices, &mut textures, many.then_some(&mut shared), glb, parts)).collect();
     Meshes { vertices, ranges, textures }
 }
 
@@ -2077,38 +2080,46 @@ fn whole(weights: [f32; 4]) -> [u8; 4] {
 /// 법선 텍스처는 바탕의 바로 다음 층에 담긴다. 묶음이 sRGB이므로 그림을 굽는 쪽이 R,G=법선, B=거칠기를 미리 sRGB로 부호화해 둔다.
 // shortcut: 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
 fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
-    borrow(out, textures, &mut HashMap::new(), glb, parts)
+    borrow(out, textures, None, glb, parts)
 }
 
 /// `load`와 같되 그림 없이 이름만 적힌 재질은 앞서 읽은 GLB의 같은 이름의 그림을 쓴다(`shared`).
-fn borrow(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, shared: &mut HashMap<String, u32>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
+fn borrow(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, mut shared: Option<&mut HashMap<String, u32>>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
     let file = gltf::Gltf::from_slice(glb).expect("GLB를 읽을 수 없습니다");
     let blob = file.blob.as_deref();
     // 여러 부품이 함께 쓰는 텍스처는 한 번만 담는다.
     let mut layers = HashMap::new();
+    let mut picture = |material: &gltf::Material, textures: &mut Vec<RgbaImage>| {
+        let relief = material.normal_texture().map(|info| info.texture().source());
+        material.pbr_metallic_roughness().base_color_texture().map(|info| {
+            let picture = info.texture().source();
+            *layers.entry((picture.index(), relief.as_ref().map(|r| r.index()))).or_insert_with(|| {
+                let layer = textures.len() as u32;
+                for picture in std::iter::once(&picture).chain(&relief) {
+                    let gltf::image::Source::View { view, .. } = picture.source() else { panic!("GLB 밖의 텍스처") };
+                    textures.push(decode(&blob.expect("GLB에 데이터가 없습니다")[view.offset()..][..view.length()]));
+                }
+                layer
+            })
+        })
+    };
+    // 이 GLB는 쓰지 않아도 뒤의 GLB가 빌려 갈 수 있다.
+    if let Some(shared) = &mut shared {
+        for material in file.materials() {
+            if let Some(layer) = picture(&material, textures) {
+                shared.insert(material.name().unwrap_or_default().to_owned(), layer);
+            }
+        }
+    }
     parts
         .iter()
         .map(|(_, name)| {
             let start = out.len() as u32;
             let mesh = file.meshes().find(|m| m.name() == Some(name)).unwrap_or_else(|| panic!("GLB에 {name}이 없습니다"));
             for primitive in mesh.primitives() {
-                let relief = primitive.material().normal_texture().map(|info| info.texture().source());
-                let material = primitive.material().pbr_metallic_roughness();
-                let [r, g, b, _] = material.base_color_factor();
-                let name = primitive.material().name().unwrap_or_default();
-                let layer = material.base_color_texture().map_or(shared.get(name).copied().unwrap_or(0), |info| {
-                    let picture = info.texture().source();
-                    let layer = *layers.entry((picture.index(), relief.as_ref().map(|r| r.index()))).or_insert_with(|| {
-                        let layer = textures.len() as u32;
-                        for picture in std::iter::once(&picture).chain(&relief) {
-                            let gltf::image::Source::View { view, .. } = picture.source() else { panic!("GLB 밖의 텍스처") };
-                            textures.push(decode(&blob.expect("GLB에 데이터가 없습니다")[view.offset()..][..view.length()]));
-                        }
-                        layer
-                    });
-                    shared.insert(name.to_owned(), layer);
-                    layer
-                });
+                let material = primitive.material();
+                let [r, g, b, _] = material.pbr_metallic_roughness().base_color_factor();
+                let layer = picture(&material, textures).or_else(|| shared.as_ref()?.get(material.name()?).copied()).unwrap_or(0);
                 let reader = primitive.reader(|_| blob);
                 let positions: Vec<_> = reader.read_positions().expect("위치가 없습니다").collect();
                 let normals: Vec<_> = reader.read_normals().expect("법선이 없습니다").collect();

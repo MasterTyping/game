@@ -17,7 +17,11 @@ pub fn decor(out: &mut Vec<Instance>) {
     (0..12).for_each(|n| put(out, DiaHour, axis, turn(n as f32 * 30.0), Vec3::ONE));
     put(out, DiaMid, axis, Quat::IDENTITY, Vec3::ONE);
     put(out, DiaPath, axis - Vec3::X * 33.5, Quat::IDENTITY, Vec3::ONE);
-    // 나온 탑. 큰 문이 길의 끝에 선다.
+}
+
+/// 나온 탑. 옆방의 하늘에 비치지 않게 이 방의 바깥 풍경으로 그린다.
+pub fn tower(out: &mut Vec<Instance>) {
+    let axis = AXIS[DIAL];
     let tower = axis - Vec3::X * (39.0 + OUTER);
     for k in 0..8 {
         let a = k as f32 * 45.0;

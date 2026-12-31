@@ -132,6 +132,10 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
     let mut at = |shape: Shape, a: f32, y: f32| put(out, shape, AXIS[room] + Vec3::Y * y, turn(a), Vec3::ONE);
     for (all, stairs) in [(&sim::belfry::porch::LANES[..], &sim::belfry::porch::FLIGHTS[..]), (&sim::belfry::scale::LANES, &sim::belfry::scale::FLIGHTS), (&sim::belfry::lodge::LANES, &sim::belfry::lodge::FLIGHTS)] {
         for &[from, to, y] in all {
+            // 현관의 윗회랑과 저울 방의 첫 회랑은 같은 자리다. 저울 방부터는 한 조각이 내려앉은 뒤다.
+            if y == STOREY && (from >= 270.0) != (room == PORCH) {
+                continue;
+            }
             for k in 0..((to - from) / 15.0).round() as u32 {
                 let a = from + 15.0 * (k as f32 + 0.5);
                 at(BelLane, a, y);
@@ -146,7 +150,8 @@ fn tower(out: &mut Vec<Instance>, room: usize) {
     for (n, [a, y]) in BRIDGES.into_iter().enumerate().skip(1) {
         // 셋째 다리는 숙소의 고리 마루가 덮는다.
         if n != 3 {
-            at(BelBridge, a, y);
+            // 회랑의 끝과 겹치는 데에서 두 겉이 다투지 않게 조금 띄운다.
+            at(BelBridge, a, y + 0.02);
         }
         match n {
             2 | 3 => at(BelTongue, a, y),
@@ -215,6 +220,9 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
         DIAL => (-2.6, 34.0),
         _ => return,
     };
+    if room == DIAL {
+        dial::tower(out);
+    }
     let foot = AXIS[room] + Vec3::Y * ground;
     put(out, VilYard, foot, Quat::IDENTITY, Vec3::new(4.0, 1.0, 4.0));
     for ridge in RIDGES {
@@ -297,7 +305,7 @@ mod tests {
     fn every_road_is_drawn_underfoot() {
         let mut out = vec![];
         decor(&mut out);
-        let floors = [BelLane, BelDeck, BelDeckB, BelDeckIn, BelDeckMid, BelBridge, BelTongue, BelTongueB, BelFlight, BelFlightB, BelStep, SloRoof, SloRoofB, PorBankOut, PorBankIn, WellFloor, DiaHour, DiaMid, DiaPath, BelWallGate].map(|s| s as u32);
+        let floors = [BelLane, BelDeck, BelDeckB, BelDeckIn, BelDeckMid, BelBridge, BelTongue, BelTongueB, BelFlight, BelFlightB, BelStep, SloRoof, SloRoofB, PorBankOut, PorBankIn, WellFloor, DiaHour, DiaMid, DiaPath, PorSill, BelWallGate].map(|s| s as u32);
         let models = crate::shapes::pack(crate::shapes::BELFRY);
         let common = crate::shapes::build();
         let mesh = |shape: u32| match crate::shapes::packed(shape) {
@@ -317,8 +325,8 @@ mod tests {
                         let back = i.model.inverse();
                         mesh(i.shape).chunks_exact(3).any(|tri| {
                             let [a, b, c] = [0, 1, 2].map(|k| tri[k].position);
-                            let [from, way] = [back.transform_point3(p + Vec3::Y * 0.6), back.transform_vector3(Vec3::NEG_Y)];
-                            hit(from, way, [a, b, c]).is_some_and(|d| d < 1.3)
+                            // 널 사이의 틈으로 빠지지 않게 세 자리에서 잰다.
+                            [Vec3::ZERO, Vec3::new(0.11, 0.0, 0.07), Vec3::new(-0.09, 0.0, 0.15)].into_iter().any(|off| hit(back.transform_point3(p + off + Vec3::Y * 0.6), back.transform_vector3(Vec3::NEG_Y), [a, b, c]).is_some_and(|d| d < 1.3))
                         })
                     });
                     if !under && !gap(room, p) {
@@ -333,9 +341,11 @@ mod tests {
     /// 일부러 끊은 데와, 문을 지나는 벽 속.
     fn gap(room: usize, p: Vec3) -> bool {
         let [r, a] = polar(room, p);
-        let bank = room == PORCH && (-54.0..-29.0).contains(&(p.x - AXIS[PORCH].x));
+        let bank = room == PORCH && (-55.0..-29.0).contains(&(p.x - AXIS[PORCH].x));
         let slope = room == PEAL && r > WALL && sim::belfry::slope::GAPS.iter().any(|g| (0..=12).any(|k| sim::belfry::slope::at(g[0] - 0.7 + (g[1] - g[0] + 1.4) * k as f32 / 12.0, 0.0).distance(p) < 0.9));
-        bank || slope || r > WALL - 0.4 && r < OUTER + 0.4 && DOORS.iter().any(|d| between(d[0], a) < WIDE)
+        let fallen = room == sim::belfry::SCALE && between(a, 0.0) > 64.0 && between(a, 0.0) < 80.0 && p.y < 7.1;
+        let drop = room == PORCH && between(a, UPPER[0]) < 3.0 && (18.2..19.0).contains(&r);
+        bank || slope || fallen || drop || r > WALL - 0.4 && r < OUTER + 0.4 && DOORS.iter().any(|d| between(d[0], a) < WIDE)
     }
 
     fn hit(from: Vec3, way: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {

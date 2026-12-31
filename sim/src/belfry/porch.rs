@@ -2,7 +2,7 @@
 //!
 //! 무너진 둑길을 갈고리로 건너 탑에 든다. 종을 사이에 두고 두 계단이 갈라져 오르고 M1에서 만난다.
 //! 돌아와서는 `R` 윗마루로 내려서서 그 계단을 내려가, 바닥을 가로질러 큰 문으로 간다.
-// shortcut: 두 계단이 처음부터 다 서 있고 종은 내려앉은 자리에 없다, 접히는 계단을 지을 때 바꾼다
+// shortcut: 두 계단이 처음부터 다 서 있고 종은 내려앉은 채 움직이지 않는다, 접히는 계단을 지을 때 바꾼다
 
 use std::sync::LazyLock;
 
@@ -91,6 +91,8 @@ pub(crate) fn level(l: &mut Level) {
     let axis = AXIS[PORCH];
     shell(l, PORCH, &[[180.0, 0.0]], |_| 60.0);
     l.disc(axis, WALL + 0.5, 0.0, 2.0);
+    // 내려앉은 큰 종
+    l.disc(axis, 3.4, 5.4, 5.4);
     lanes(l, PORCH, &LANES);
     flights(l, PORCH, FLIGHTS[0]);
     bridge(l, PORCH, 1, SHAFT);
