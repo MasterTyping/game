@@ -596,7 +596,7 @@ impl World {
             take([Vec3::new(side * 0.95, -0.12, body.tall * 2.9), Vec3::new(side * 0.22, -0.02, body.tall * 1.75)], [58.0, 48.0], 230)
         } else {
             let guest = self.place().remade() && !boss && !person;
-            let far = if guest { 2.5 } else if person && !boss { 3.4 } else if facing { (gap.length() + 2.5).max(body.tall * 1.9) } else { (body.tall * 2.3).max(3.6) };
+            let far = if guest { 2.0 } else if person && !boss { 3.4 } else if facing { (gap.length() + 2.5).max(body.tall * 1.9) } else { (body.tall * 2.3).max(3.6) };
             let turn = match blocked {
                 // 품에 파묻혀 있으면 등지고 물러난 쪽에서 본다.
                 true if gap.length() < 3.0 => 2.2,
