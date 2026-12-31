@@ -113,8 +113,13 @@ pub(crate) fn level(l: &mut Level) {
     l.hooks.push(Hook { pos: axis + RING, group: None });
     l.switch(SwitchKind::Orb(Skill::Hook), ORB, axis + v(-58.0, 1.4, 11.3));
     // 고리를 타고 건너는 동안에는 눈이 둑길 뒤에 남아 고리와 건너편과 문을 함께 담는다. 몸을 따라가면 탑의 벽만 찬다.
-    let swing = View::Rail { run: [axis + NEAR, axis + FAR], eye: [axis + v(-61.5, 6.0, 13.0), axis + v(-48.0, 7.5, 9.0)], look: [axis + v(-30.0, 3.0, 0.0), axis + v(-21.0, 3.5, 0.0)], lens: IN.lens };
-    l.floor_mut().zones.push(Zone { low: axis + v(-53.5, -6.0, -14.0), high: axis + v(-30.5, 40.0, 20.0), view: swing, act: Act::Keep });
+    // 기중기의 기둥은 눈과 몸 사이에 들지 않게 왼쪽에 둔다. 보는 쪽이 곧 앞이라, 앞만 눌러도 건너편의 가운데로 떨어지는 쪽을 본다. 몸이 높이 뜨므로 위쪽 상태판에 숨지 않게 위를 넉넉히 비추고, 건너편에 발이 닿으면 다시 등 뒤로 온다.
+    let away = |from: Vec3, to: Vec3, eye: [Vec3; 2], look: [Vec3; 2]| View::Rail { run: [axis + from, axis + to], eye: eye.map(|p| axis + p), look: look.map(|p| axis + p), lens: 66.0 };
+    let swing = away(NEAR, FAR, [v(-62.5, 7.0, 13.5), v(-52.0, 9.0, 12.0)], [v(-30.0, 9.0, 0.0), v(-21.0, 15.5, 5.0)]);
+    let fall = away(FAR, v(-23.0, 0.0, 0.0), [v(-52.0, 9.0, 12.0), v(-46.0, 7.5, 7.5)], [v(-21.0, 15.5, 5.0), v(-21.0, 6.0, 9.5)]);
+    for (low, high, view) in [(v(-53.5, -6.0, -14.0), v(-30.5, 40.0, 20.0), swing), (v(-30.5, 1.6, -14.0), v(-21.0, 40.0, 14.0), fall)] {
+        l.floor_mut().zones.push(Zone { low: axis + low, high: axis + high, view, act: Act::Keep });
+    }
     meet(l, PORCH, 1);
     // 갈림에 들기 전에는 어느 쪽을 보고 있었든 탑 안이 앞이다.
     l.shot(axis + v(-24.0, -3.0, -3.0), axis + v(-14.6, 9.0, 3.0), View::Chase { way: Way::Line(Vec3::X), shot: IN });
