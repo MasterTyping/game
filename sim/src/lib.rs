@@ -10,6 +10,7 @@ pub mod cinema;
 pub mod clock;
 pub mod crystal;
 pub mod current;
+pub mod folk;
 pub mod garden;
 pub mod heart;
 pub mod throne;
@@ -782,6 +783,8 @@ pub struct World {
     pub drain: bool,
     /// 켜면 정해진 곳에서 대화가 시작된다.
     pub story: bool,
+    /// 지금 장면에 나와 있는 식구들.
+    pub folk: Vec<folk::Stand>,
     told: Vec<Scene>,
     /// 정원과 새 방 가운데 지금 있지 않은 쪽의 상태. 새 방에 있는데 없으면 시험 방이다.
     away: Option<save::Floor>,
@@ -824,6 +827,7 @@ impl World {
             wishes: vec![],
             drain: true,
             story: false,
+            folk: vec![],
             told: vec![],
             away: None,
             away_time: 0,
