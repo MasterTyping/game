@@ -17,7 +17,7 @@ use crate::render::{Instance, PLAIN};
 use crate::shapes::Shape::{self, *};
 
 /// 무대의 탑이 다섯째 방의 탑보다 큰 만큼.
-const SCALE: f32 = CORE / PORCH[1];
+pub const SCALE: f32 = CORE / PORCH[1];
 /// 다섯째 방의 탑에서 지붕의 바닥이 있는 자리.
 const TOP: Vec3 = Vec3::new(AXIS.x, AXIS.y + PORCH[3] + 20.0, AXIS.z);
 /// 바깥 지붕의 한 변. 열여섯 모다.

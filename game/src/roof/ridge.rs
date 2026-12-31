@@ -46,9 +46,14 @@ pub const PARTS: &[(Shape, &str)] = &[
     (RidgeFlue, "RidgeFlue"),
     (RidgePier, "RidgePier"),
     (RidgeStair, "RidgeStair"),
+    (RidgeFloor, "RidgeFloor"),
+    (RidgeTable, "RidgeTable"),
+    (RidgeShaft, "RidgeShaft"),
+    (RidgeLit, "RidgeLit"),
+    (RidgeTube, "RidgeTube"),
 ];
 const RUNS: [Shape; 12] = [RidgeRun0, RidgeRun1, RidgeRun2, RidgeRun3, RidgeRun4, RidgeRun5, RidgeRun6, RidgeRun7, RidgeRun8, RidgeRun9, RidgeRun10, RidgeRun11];
-const _: () = assert!(RidgeStair as usize - RidgeRun0 as usize + 1 == PARTS.len());
+const _: () = assert!(RidgeTube as usize - RidgeRun0 as usize + 1 == PARTS.len());
 
 /// 레일의 가운데에서 바람바퀴의 굴대까지: 옆과 위.
 const HUB: [f32; 2] = [3.95, 2.0];
@@ -86,6 +91,8 @@ pub fn road(out: &mut Vec<Instance>) {
     put(out, RidgeYard, spot(YARD[0], 0.0, YARD[3]), outward(), Vec3::ONE);
     put(out, RidgePorch, spot(PORCH[0], 0.0, PORCH[3]), outward(), Vec3::ONE);
     put(out, RidgeKeep, AXIS + Vec3::Y * PORCH[3], outward(), Vec3::ONE);
+    // 문 안의 층계는 위에서 쏟아지는 등불 빛에 잠겨 있다.
+    out.push(instance(RidgeLit, AXIS + Vec3::Y * PORCH[3], outward(), Vec3::ONE, (hex(0xffb260) * 3.2).extend(1.0), PLAIN));
     put(out, FlyGate, spot(YARD[0], 0.0, YARD[3]), outward(), Vec3::ONE);
     for (n, (far, lanes, snag)) in COURSE.snags.iter().enumerate() {
         match snag {
@@ -195,7 +202,6 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             out.push(instance(Box, at + outward() * Vec3::new(0.05, 0.0, z), outward(), Vec3::new(0.06, high, 0.07), hex(0x1c1a18).extend(1.0), PLAIN));
         }
     };
-    pane(out, 6.2, 2.2, 4.4, 2.9);
     pane(out, PORCH[1] - 0.35, 7.7, 2.7, 1.8);
     pane(out, PORCH[1] - 0.35, 14.7, 2.7, 1.8);
     for (y, size, power) in [(2.0, 4.5, 0.5), (2.4, 9.0, 0.28), (7.6, 5.0, 0.35), (14.6, 5.0, 0.35)] {

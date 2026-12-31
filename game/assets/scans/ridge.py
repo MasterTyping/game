@@ -442,9 +442,11 @@ def eave():
             z = g.split(2 * half(r1), 0.8, 1.5) - half(r1)
             for a, b in zip(z, z[1:]):
                 m = stone(r1 - r0 - 0.014, 0.26, b - a - 0.014, 30, 0.03, 0.12, 6, slot="Mossy" if g.dice.random() < 0.3 else "Hewn")
-                cut.append(m.move((r0 + r1) / 2, -0.20 + g.dice.uniform(-0.02, 0.0), (a + b) / 2))
+                cut.append(m.move((r0 + r1) / 2, -0.13 + g.dice.uniform(-0.02, 0.0), (a + b) / 2))
         for r in np.arange(10.1, EDGE_AT, 0.36):
-            cut.append(v.wood(block(0.345, 0.07, 2 * half(r) + 0.05, "Dark"), "Dark", "z").tint(g.dice.uniform(0.6, 1)).move(r, -0.37 + g.dice.uniform(-0.01, 0.01), 0))
+            cut.append(v.wood(block(0.345, 0.07, 2 * half(r) + 0.05, "Dark"), "Dark", "z").tint(g.dice.uniform(0.6, 1)).move(r, -0.30 + g.dice.uniform(-0.01, 0.01), 0))
+        sheet = [(9.9, -0.10, -half(9.9)), (9.9, -0.10, half(9.9)), (EDGE_AT - 0.1, -0.10, half(EDGE_AT)), (EDGE_AT - 0.1, -0.10, -half(EDGE_AT))]
+        cut.append(quads(sheet, [(0, 1, 2, 3)], "Rubble", [(x / 3, z / 3) for x, _, z in sheet]).tint(0.6))  # 돌 틈을 메운 흙
         for r in (12.6, 15.6):  # 버팀목의 머리를 잇는 도리
             cut.append(beam((r, -0.95, -half(r) - 0.1), (r, -0.95, half(r) + 0.1), 0.26, 0.28, "Oak", (1, 0, 0), 1))
         out += [m.spin(q) for m in cut]
@@ -519,35 +521,19 @@ def pier():
 
 
 def stair():
-    """탑 속에서 올라온 층계의 머리. 벽을 뚫고 나온 널집 층계가 지붕의 끝까지 비스듬히 오르고, 끝에서 돌아서면 낮은 문이 지붕의 안쪽을 본다."""
+    """탑 속에서 올라온 층계의 머리. 벽을 뚫고 나온 널집 층계가 지붕의 끝까지 비스듬히 오르고, 끝에서 돌아서면 하늘로 트인 디딤돌이 지붕으로 올라선다. 둘레의 돌은 허리에 못 미쳐, 뒤에서 보는 눈과 올라오는 사람 사이를 가리지 않는다."""
     out, front, back, wide = [], 16.35, 19.4, 1.38
-    lid = lambda x: 2.62 - (x - front) * 0.34  # 지붕이 밖으로 낮아진다
     for s in (-1, 1):
-        y = -0.55
-        while y < 2.2:  # 문설주와 두 벽
-            h = g.dice.uniform(0.32, 0.46)
-            x = front
-            while x < back - 0.15:
-                w = min(g.dice.uniform(0.55, 1.0), back - x)
-                top = min(y + h, lid(x + w / 2) - 0.08)
-                if top - y > 0.10:
-                    out.append(stone(w - 0.012, top - y - 0.012, 0.42, 46).move(x + w / 2, (y + top) / 2, s * wide))
-                x += w
-            y += h
-    y = -0.55
-    while y < lid(back) - 0.15:  # 뒷벽
-        h = min(g.dice.uniform(0.34, 0.5), lid(back) - 0.08 - y)
+        for y, h, slot in ((-1.62, 0.52, None), (-1.10, 0.50, None), (-0.60, 0.56, None), (-0.04, 0.42, "Mossy")):  # 층계를 낀 두 벽
+            for a, b in zip(c := g.split(back - front + 0.2, 0.6, 1.1) + front - 0.1, c[1:]):
+                out.append(stone(b - a - 0.012, h - 0.010, 0.44, 46, slot=slot).move((a + b) / 2, y + h / 2, s * wide))
+        out.append(skinned(block(back - front, 1.66, 0.20), "Rubble").move((front + back) / 2, -0.80, s * (wide + 0.02)).tint(0.7))  # 돌 틈으로 하늘이 비치지 않는다
+    for y, h, slot in ((-1.62, 0.52, None), (-1.10, 0.50, None), (-0.60, 0.56, None), (-0.04, 0.42, "Mossy")):  # 뒷벽
         for a, b in zip(z := g.split(2 * wide + 0.4, 0.6, 1.1) - wide - 0.2, z[1:]):
-            out.append(stone(0.42, h - 0.012, b - a - 0.012, 46).move(back - 0.12, y + h / 2, (a + b) / 2))
-        y += h
-    out.append(beam((front + 0.12, 2.32, -wide - 0.35), (front + 0.12, 2.32, wide + 0.35), 0.30, 0.26, "Oak", (1, 0, 0), 1))
-    long = (back - front + 0.65) / math.cos(math.atan(0.34))
-    roof = [v.slope("Slate", 2 * wide + 0.8, long, [])]
-    roof += [block(0.10, 0.12, long, "Dark").move(x, -0.10, long / 2) for x in np.linspace(-wide, wide, 5)]
-    out.append(join(roof).turn(v.fall(0.34, 1)).spin(90).move(front - 0.25, lid(front - 0.25) + 0.06, 0))
-    for i in range(6):  # 어둠 속으로 내려가는 디딤돌
-        out.append(stone(0.46, 0.26, 2.3, 40).move(front + 0.42 + 0.42 * i, -0.18 - 0.26 * i, 0).tint(0.85 - 0.12 * i))
-    out.append(quads([(back - 0.36, -1.9, -1.2), (back - 0.36, -1.9, 1.2), (back - 0.36, 2.0, 1.2), (back - 0.36, 2.0, -1.2)], [(0, 1, 2, 3)], "Dark", [(0, 0), (1, 0), (1, 1), (0, 1)]).tint(0.16))
+            out.append(stone(0.42, h - 0.010, b - a - 0.012, 46, slot=slot).move(back - 0.12, y + h / 2, (a + b) / 2))
+    out.append(skinned(block(0.20, 1.66, 2 * wide), "Rubble").move(back - 0.10, -0.80, 0).tint(0.7))
+    for i in range(6):  # 밑으로 내려가는 디딤돌
+        out.append(stone(0.50, 0.30, 2.3, 60, 0.03, 0.10, 6, slot="Mossy" if i % 3 == 1 else "Hewn").move(front + 0.42 + 0.42 * i, -0.16 - 0.26 * i, 0).tint(1 - 0.07 * i))
     # 벽에서 나와 비스듬히 오르는 널집
     a, b = np.array((9.7, -7.4)), np.array((back - 0.1, -1.9))
     way = (b - a) / np.linalg.norm(b - a)
@@ -567,11 +553,111 @@ def stair():
     return aged(v.refine(join(out), 1.0), 744, moss=0.6, far=0.8, rays=18, dark=0.25)
 
 
+def floor():
+    """무대의 안쪽 바닥. 가운데의 탑을 도는 돌길로, 바깥 지붕이 떨어져도 남는다."""
+    out = []
+    for r0, r1 in zip(c := np.linspace(2.0, 10.0, 10), c[1:]):
+        a = g.split(2 * math.pi, 1.0 / r1, 1.7 / r1)
+        for p, q in zip(a, a[1:]):
+            m = stone(r1 - r0 - 0.014, 0.40, (q - p) * r1 - 0.014, 40, 0.03, 0.12, 6, slot="Mossy" if g.dice.random() < 0.3 else "Hewn")
+            m.p[..., 2] *= ((r0 + r1) / 2 + m.p[..., 0]) / r1  # 안쪽 변이 짧다
+            out.append(around(m, (r0 + r1) / 2, (p + q) / 2, -0.20 + g.dice.uniform(-0.02, 0.0)))
+    rim = np.linspace(0, 2 * math.pi, 33)
+    soil = [(r * math.cos(a), -0.10, -r * math.sin(a)) for r in (1.6, 9.95) for a in rim]
+    out.append(v.refine(quads(soil, [(k, k + 33, k + 34, k + 1) for k in range(32)], "Rubble", [(x / 3, z / 3) for x, _, z in soil]).tint(0.6), 1.2))  # 돌 틈을 메운 흙
+    return aged(join(out), 745, far=0.8, rays=14)
+
+
+def table():
+    """기와를 올려놓던 돌단. 원점은 윗면의 가운데다. 참나무 다리와 들보에 널을 깔고 닳은 돌을 얹었다."""
+    half, high, out = 1.73, 3.47, pavement(-1.73, 1.73, -1.73, 1.73)
+    out += [v.wood(block(0.33, 0.07, 2 * half - 0.06, "Dark"), "Dark", "z").tint(g.dice.uniform(0.6, 1)).move(x, -0.30, 0) for x in np.arange(-half + 0.18, half, 0.345)]
+    for s in (-1, 1):
+        out.append(beam((-half - 0.12, -0.46, s * 1.45), (half + 0.12, -0.46, s * 1.45), 0.26, 0.28, "Oak", detail=1))
+        out.append(beam((s * 1.45, -0.70, -half - 0.12), (s * 1.45, -0.70, half + 0.12), 0.24, 0.26, "Oak", (1, 0, 0), 1))
+        for t in (-1, 1):
+            out.append(beam((s * 1.45, -high - 0.5, t * 1.45), (s * 1.45, -0.58, t * 1.45), 0.32, 0.32, "Oak", (1, 0, 0), 2))
+            out.append(beam((s * 1.45, -1.65, t * 1.45), (s * 0.62, -0.62, t * 1.45), 0.17, 0.19, "Oak", detail=1))
+            out.append(beam((s * 1.45, -1.85, t * 1.45), (s * 1.45, -0.84, t * 0.62), 0.17, 0.19, "Oak", (1, 0, 0), 1))
+            out.append(stone(0.62, 0.34, 0.62, 60, slot="Mossy").move(s * 1.45, -high + 0.10, t * 1.45))
+    return aged(v.refine(join(out), 0.8), 746, moss=0.6, far=0.8, rays=16, dark=0.3)
+
+
+def shaft():
+    """무대의 가운데에 선 권양대. 줄을 감는 바퀴를 인 참나무 틀이 허리 높이의 둥근 돌 밑동에 섰다. 원점은 바닥이다. 속이 트여, 뒤에 선 사람을 가리지 않는다."""
+    radius, low, top = 2.10, 1.14, 9.1
+    out = []
+    for r, hold in ((radius, True), (radius - 0.55, False)):
+        y = -0.30
+        for h in (0.42, 0.36, 0.38) if hold else (1.20,):
+            n = round(2 * math.pi * r / 0.72)
+            shift = g.dice.uniform(0, 1)
+            out += [around(stone(0.50 if hold else 0.62, h - 0.012, 2 * math.pi * r / n - 0.012, 44, slot="Mossy" if g.dice.random() < 0.3 else "Hewn"), r - 0.27, 2 * math.pi * (i + shift) / n, y + h / 2) for i in range(n)]
+            y += h
+    n = 15  # 밑동의 갓돌
+    out += [around(stone(0.72, 0.30, 2 * math.pi * radius / n - 0.012, 60, slot="Mossy" if i % 3 == 1 else "Hewn"), radius - 0.30, 2 * math.pi * i / n, low - 0.15) for i in range(n)]
+    out.append(skinned(block(2.9, 0.3, 2.9), "Rubble").move(0, low - 0.24, 0).tint(0.7))
+    foot = lambda k, y: np.array(((1.72 - 0.05 * y) * math.cos(math.pi * (k + 0.5) / 3), y, -(1.72 - 0.05 * y) * math.sin(math.pi * (k + 0.5) / 3)))
+    for k in range(6):
+        out.append(beam(foot(k, low - 0.1), foot(k, top), 0.27, 0.27, "Oak", detail=2))
+        for y in (4.7, 7.0, top - 0.12):  # 기둥을 두른 도리
+            out.append(beam(foot(k, y), foot(k + 1, y), 0.20, 0.24, "Oak", detail=1))
+        out.append(beam(foot(k, 4.8), foot(k + 1, 6.9), 0.13, 0.15, "Oak", detail=1))
+        out.append(beam(foot(k + 1, 7.1), foot(k, 8.9), 0.13, 0.15, "Oak", detail=1))
+    out.append(beam((0, low - 0.1, 0), (0, top, 0), 0.34, 0.34, "Oak", detail=2))  # 줄을 감은 굴대
+    for y in np.arange(low + 0.5, low + 1.9, 0.10):
+        a = np.linspace(0, 2 * math.pi, 15)
+        out.append(v.rope([(0.33 * math.cos(q), y + 0.10 * q / (2 * math.pi), 0.33 * math.sin(q)) for q in a], 0.052))
+    for a in (0, 90):  # 굴대를 미는 가로대
+        out.append(beam((-1.35, low + 0.32, 0), (1.35, low + 0.32, 0), 0.15, 0.15, "Oak", detail=1).spin(a + 20))
+    return aged(v.refine(join(out), 0.8), 747, moss=0.6, far=0.8, rays=16, dark=0.3)
+
+
+def tube():
+    """바람 대롱. 쇠테를 두른 참나무 대롱에 삼줄을 매었다. 원점은 한가운데이고 길이는 1이다."""
+    n, out = 14, []
+    for r0, r1, lo, hi, slot in ((0.150, 0.135, -0.5, 0.5, "Oak"), (0.168, 0.168, -0.44, -0.36, "Iron"), (0.168, 0.168, 0.36, 0.44, "Iron"), (0.160, 0.160, -0.05, 0.03, "Iron")):
+        a = np.linspace(0, 2 * math.pi, n + 1)
+        rim = lambda r, y: [(r * math.cos(q), y, r * math.sin(q)) for q in a]
+        inner = 0.105 if slot == "Oak" else 0.13
+        loops = [rim(r0, lo), rim(r1, hi), rim(inner, hi), rim(inner, lo), rim(r0, lo)]
+        points = [p for loop in loops for p in loop]
+        k = np.arange(len(points)).reshape(5, n + 1)
+        faces = [(k[i, j], k[i + 1, j], k[i + 1, j + 1], k[i, j + 1]) for i in range(4) for j in range(n)]
+        out.append(quads(points, faces, slot, [(q * 0.3, p[1]) for loop in loops for q, p in zip(a, loop)]))
+    out.append(v.rope(v.curve([(0.16, 0.40, 0), (0.42, 0.62, 0.05), (0.52, 0.05, 0.10), (0.40, -0.50, 0.05), (0.16, -0.40, 0)], 24), 0.020))
+    return aged(smooth(join(out), 40), 751, moss=0.0, far=0.4, rays=16)
+
+
+def lit():
+    """탑의 문 안. 불빛 속으로 오르는 돌층계다. 원점은 `RidgeKeep`과 같고, 그림은 제 빛으로 밝힌다."""
+    out, back, front, half = [], 5.98, 9.75, 1.47
+    for i in range(9):
+        x = front - 0.42 * (i + 0.5)
+        out.append(stone(0.46, 0.30 + 0.24 * i, 2 * half, 70, 0.03, 0.10, 6).move(x, 0.12 * i - 0.03, 0).tint(1 - 0.04 * i))
+    for s in (-1, 1):  # 두 벽
+        y = -0.1
+        while y < 4.6:
+            h = g.dice.uniform(0.36, 0.52)
+            for a, b in zip(c := g.split(3.1, 0.6, 1.1) + back, c[1:]):  # 문설주의 돌 틈으로 비치지 않게 문에서 물러난다
+                out.append(stone(b - a - 0.012, h - 0.012, 0.30, 30).move((a + b) / 2, y + h / 2, s * (half + 0.13)))
+            y += h
+    y = 1.9
+    while y < 4.7:
+        h = g.dice.uniform(0.36, 0.52)
+        for a, b in zip(c := g.split(2 * half, 0.6, 1.1) - half, c[1:]):
+            out.append(stone(0.30, h - 0.012, b - a - 0.012, 30).move(back, y + h / 2, (a + b) / 2))
+        y += h
+    out.append(skinned(block(front - back, 0.2, 2 * half + 0.3), "Rubble").move((front + back) / 2, 4.72, 0))
+    return aged(join(out), 750, moss=0.0, far=1.0, rays=18)
+
+
 MODELS = {
     **{f"RidgeRun{n}": (lambda n=n: stretch(n)) for n in range(RUNS)},
     "RidgeHeapA": lambda: chimney(0), "RidgeHeapB": lambda: chimney(1), "RidgeBeam": fallen, "RidgeGantry": gantry, "RidgeLeaf": leaf, "RidgeStand": stand,
     "RidgeYard": lambda: terrace((YARD[0] + GATE, *YARD[1:]), 720, 0).move(-YARD[0], 0, 0), "RidgePorch": lambda: terrace(PORCH, 730, 1).move(-PORCH[0], 0, 0), "RidgeKeep": keep, "RidgePile": lambda: pile(0), "RidgeSled": sled,
     "RidgeEave": eave, "RidgeKerb": kerb, "RidgeFlue": flue, "RidgePier": pier, "RidgeStair": stair,
+    "RidgeFloor": floor, "RidgeTable": table, "RidgeShaft": shaft, "RidgeLit": lit, "RidgeTube": tube,
 }
 
 

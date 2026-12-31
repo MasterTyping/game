@@ -176,6 +176,11 @@ impl Piece {
         !self.here && self.ticks > 0 && self.part == 0.0
     }
 
+    /// 떨어지기까지 버틴 정도(0~1). 틈이 이만큼 벌어진다.
+    pub fn strain(&self) -> f32 {
+        if self.shakes() { (self.ticks as f32 / (self.late + SHAKE) as f32).min(1.0) } else { 0.0 }
+    }
+
     /// 한 틱 움직인다. `snap`이면 제 단계의 자리로 바로 간다.
     fn step(&mut self, phase: u32, snap: bool) {
         let here = self.phases.contains(&phase);

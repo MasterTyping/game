@@ -1291,6 +1291,11 @@ pub enum Shape {
     RidgeFlue,
     RidgePier,
     RidgeStair,
+    RidgeFloor,
+    RidgeTable,
+    RidgeShaft,
+    RidgeLit,
+    RidgeTube,
     // 너새. 저만의 뼈대를 따른다.
     NeosaeHead,
     Neosae,

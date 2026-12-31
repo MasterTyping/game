@@ -164,6 +164,22 @@ pub fn doom(out: &mut Vec<Instance>, at: Vec3, turn: Quat, half: Vec3, far: f32)
     light(out, Box, at + Vec3::Y * 0.06, turn, (half * 2.0).with_y(0.01), (Vec3::new(far, slice, 0.0), 1.0), (RUNE, tinted(12, 0, 0.0)));
 }
 
+/// 무너질 돌바닥. 붉은 빛 없이, `part`(0~1)가 커질수록 검은 틈이 벌어지고 틈마다 돌가루가 인다.
+pub fn crack(out: &mut Vec<Instance>, at: Vec3, turn: Quat, half: Vec3, far: f32, part: f32) {
+    if part <= 0.0 {
+        return;
+    }
+    let slice = (half.z / (far + half.x)).atan();
+    light(out, Box, at + Vec3::Y * 0.09, turn, (half * 2.0).with_y(0.01), (Vec3::new(far, slice, part), 1.0), (RUNE, tinted(12, 0, 0.0)));
+    for i in 0..5u32 {
+        let seed = (at.x * 13.0 + at.z * 7.0) as i32 as u32 ^ i * 977;
+        let life = (part * 5.0 + random(seed)).fract();
+        let round = seed.wrapping_add((part * 5.0 + random(seed)) as u32 * 31);
+        let spot = Vec3::new((random(round + 1) - 0.5) * 1.8 * half.x, 0.1 + life * 0.9, (random(round + 2) - 0.5) * 1.3 * half.z);
+        puff(out, at + turn * spot, 0.9 + 1.1 * part, hex(0x6a645a), (round, life));
+    }
+}
+
 /// 땅에서 터지는 흙먼지. 바닥의 `at`에서 `p`(0~1)를 따라 피었다 스러진다.
 pub fn burst(out: &mut Vec<Instance>, at: Vec3, size: f32, color: u32, (seed, p): (u32, f32)) {
     if p < 1.0 {

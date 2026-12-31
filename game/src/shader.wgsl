@@ -2976,6 +2976,13 @@ fn shine(in: Varying) -> vec4f {
                 let coal = noise(vec3f(in.world.xz * 2.4, scene.eye.w * 0.9));
                 let gap = smoothstep(wide * 1.5, wide * 0.8, crack);
                 let halo = exp(-crack / wide * 0.9);
+                if (tint.z > 0.0) {
+                    // 너새의 지붕. 돌이 무게를 못 이겨 갈라질 뿐이라 빛나지 않고, 틈이 점점 벌어진다.
+                    let open = wide * (0.25 + 1.35 * tint.z);
+                    let split = smoothstep(open * 1.25, open * 0.75, crack);
+                    let dust = exp(-crack / wide * 0.6) * 0.35 * tint.z;
+                    return vec4f(vec3f(0.30, 0.28, 0.25) * dust * (1.0 - split) + vec3f(0.006), max(dust, split * 0.96)) * near;
+                }
                 let light = ember(WARN, halo * halo * 0.30 + gap * (0.35 + 1.9 * coal * coal));
                 return vec4f(light + vec3f(0.012, 0.010, 0.010), clamp(0.86 + halo * 0.10 + gap, 0.0, 0.97)) * near;
             }

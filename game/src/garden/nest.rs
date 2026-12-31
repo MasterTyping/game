@@ -20,11 +20,7 @@ use crate::models::{Rig, hex, instance, random};
 use crate::render::{Instance, PLAIN, STONE, WHOLE};
 use crate::roof::crown;
 use crate::shapes::Shape::{self, *};
-use crate::theatre::stone;
 
-const WALL: u32 = 0x868c90;
-const TRIM: u32 = 0xb4b8ba;
-const PAVE: u32 = 0x8f9698;
 const SLATE: [u32; 3] = [0x7d8894, 0x8d98a3, 0x6d7883];
 const ROOF: u32 = 0x3e464f;
 /// 저녁 하늘과 잿빛 지붕 앞에서 또렷한, 볕에 바랜 밧줄의 빛.
@@ -89,31 +85,18 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 
 /// 탑의 안쪽 지붕과 가운데 탑, 돌단과 줄을 받친 팔. 다섯째 방의 탑 위에도 이대로 올린다.
 pub fn shell(out: &mut Vec<Instance>, center: Vec3) {
-    let mut rig = Rig { material: STONE, ..Rig::new(out, center, Quat::IDENTITY) };
-    let wide = CORE * 2.02;
-    rig.part(Cylinder, [0.0, -0.45, 0.0], [wide, 0.9, wide], PAVE);
-    let [thick, high] = TOWER;
-    rig.part(Cylinder, [0.0, high / 2.0, 0.0], [thick * 2.0, high, thick * 2.0], WALL);
-    for (y, grow) in [(0.3, 0.7), (6.6, 0.3), (high, 0.8)] {
-        rig.part(Cylinder, [0.0, y, 0.0], [thick * 2.0 + grow, 0.6, thick * 2.0 + grow], TRIM);
-    }
-    for n in 0..4 {
-        let turn = Quat::from_rotation_y(n as f32 * FRAC_PI_2 + 0.4);
-        gothic::window(out, center + turn * Vec3::Z * (thick - 0.05) + Vec3::Y * 4.0, turn, [1.1, 2.6], TRIM, None);
-        let side = turn * Quat::from_rotation_y(PI / 4.0);
-        gothic::pillar(out, center + side * Vec3::Z * (thick - 0.1), side, 8.5, false, TRIM);
-    }
-    gothic::roof(out, center + Vec3::Y * (high + 0.3), thick * 2.5, 7.0, ROOF);
+    let large = Vec3::splat(crown::SCALE);
+    let set = |out: &mut Vec<Instance>, shape, at| out.push(instance(shape, at, Quat::IDENTITY, large, Vec3::ONE.extend(1.0), PLAIN));
+    set(out, RidgeFloor, center);
+    // 줄을 감는 권양대. 속이 트여 뒤에 선 사람을 가리지 않는다.
+    set(out, RidgeShaft, center);
+    gothic::roof(out, center + Vec3::Y * (TOWER[1] - 0.4), TOWER[0] * 1.75, 2.6, ROOF);
 
-    let [far, top, half] = DECK;
+    let [far, top, _] = DECK;
     for (n, turn) in DECKS.into_iter().enumerate() {
         let at = center + spot(turn, far) + Vec3::Y * top;
-        stone(out, HillDeck, at, Quat::IDENTITY, Vec3::new(half / 2.6, 1.0, half / 2.6));
-        // 탑에서 내쌓은 부벽(`RidgePier`)에 선 네 다리. 바깥 지붕이 떨어져도 돌단은 여기에 선다.
-        let mut rig = Rig { material: STONE, ..Rig::new(out, at, Quat::IDENTITY) };
-        for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-            rig.part(Box, [x * (half - 0.35), -top / 2.0 - 0.3, z * (half - 0.35)], [0.6, top, 0.6], WALL);
-        }
+        // 탑에서 내쌓은 부벽(`RidgePier`)에 선다. 바깥 지붕이 떨어져도 남는다.
+        set(out, RidgeTable, at);
         let [reel, tip] = ends(center, n);
         // 돌단에 선 장대가 바람기둥 바깥으로 팔을 뻗어 줄을 받친다.
         let foot = center + spot(turn + 0.1, 20.6) + Vec3::Y * top;
@@ -125,7 +108,7 @@ pub fn shell(out: &mut Vec<Instance>, center: Vec3) {
         pole(out, VilBrace, foot.lerp(head, 0.6), head.lerp(tip, 0.45), 1.2);
         wheel(out, tip, turn + DRAFT, 0.34);
         out[first..].iter_mut().for_each(|i| i.form = WHOLE);
-        pole(out, VilPost, center + spot(turn + DRAFT, thick - 0.3) + Vec3::Y * (WHEEL - 0.3), center + spot(turn + DRAFT, RIMMED + 0.3) + Vec3::Y * (WHEEL - 0.3), 1.3);
+        pole(out, VilPost, center + spot(turn + DRAFT, TOWER[0] - 1.2) + Vec3::Y * (WHEEL - 0.3), center + spot(turn + DRAFT, RIMMED + 0.3) + Vec3::Y * (WHEEL - 0.3), 1.3);
         wheel(out, reel, turn + DRAFT, 0.45);
     }
 }
@@ -147,8 +130,8 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, floor: &Floor, boss: &Boss,
         // 사람의 머리 위로 넘어간다.
         let at = lie.lerp(stand, folded) + Vec3::Y * 3.0 * (folded * PI).sin();
         let turn = b.rot * Quat::from_rotation_z(folded * FRAC_PI_2);
-        // 정원의 날개보다 비바람에 바랜 잿빛 나무다.
-        out.push(instance(HillSail, at, turn, Vec3::new(long / 4.6, 1.0, half / 2.2), Vec4::new(1.0, 1.25, 1.3, 1.0), PLAIN));
+        // 정원의 날개보다 비바람에 바랜 잿빛 나무다. 접혀 있을 때는 널이 포개져 좁다.
+        out.push(instance(HillSail, at, turn, Vec3::new(long / 4.6, 1.0, half / 2.2 * (1.0 - 0.72 * folded)), Vec4::new(1.0, 1.25, 1.3, 1.0), PLAIN));
         // 탑 꼭대기에서 바깥 끝을 매단 사슬. 이야기의 낮은 화면에서는 얼굴을 가로지르므로 뺀다.
         if world.cinema(1.0).is_none() {
             let first = out.len();
