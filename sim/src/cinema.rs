@@ -437,8 +437,9 @@ impl World {
     }
 
     /// 새 자리에 선 사람의 등 뒤 낮은 곳에서 놀던 화면으로 물러난다. 놀던 화면이 멀거나 물러날 길이 막히면 걸어 나오는 앞모습을 비추고 자른다.
+    /// 너새의 지붕에서는 층계의 머리가 돌단의 다리 사이라 가까이서는 늘 가린다. 놀던 화면이 처음부터 너새와 둘을 함께 담는다.
     pub(crate) fn walk_out(&self, wait: u32, all: u32) -> Option<Take> {
-        let i = self.players.iter().position(Option::is_some).filter(|_| !self.calm)?;
+        let i = self.players.iter().position(Option::is_some).filter(|_| !self.calm && !crate::garden::nest::here(self))?;
         let (body, to) = (self.hero(i)?, self.cameras[i].pose());
         let pivot = body.foot + Vec3::Y * 1.1;
         let off = to.eye - pivot;
@@ -464,12 +465,15 @@ impl World {
         let who = match scene {
             Scene::Won(place) if talk.fallen().is_some() => Some(Speaker::Boss(place)),
             _ if look.is_some() => None,
+            _ if talk.leaving().is_some() => Some(talk.line().who),
             _ => (!waiting).then(|| talk.line().who),
         };
         if self.cinema.framed == Some((scene, who, look)) {
             return;
         }
-        let first = talk.opening() && self.cinema.framed.is_none_or(|f| f.0 != scene || f.1.is_none());
+        let leaving = talk.leaving().is_some();
+        // 쓰러지는 것을 이미 멀리서 본 너새는 첫마디부터 다가가 얼굴을 본다.
+        let first = talk.opening() && scene != Scene::Won(Place::Roof) && self.cinema.framed.is_none_or(|f| f.0 != scene || f.1.is_none());
         if let (true, Scene::Boss(_) | Scene::Won(_), Some(b)) = (first, scene, self.level.floor.as_mut().and_then(|f| f.boss.as_mut())) {
             let near = self.players.iter().flatten().map(|p| p.pos).min_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos)));
             b.face(near.unwrap_or(b.pos));
@@ -484,7 +488,7 @@ impl World {
             // 말이 끊긴 침묵. 주저앉는 둘과 허리의 등을 낮고 가까이서 본다.
             _ if hush => self.heroes_shot(b, tale::BEAT, |t| Take { eye: [Vec3::new(0.75, -0.02, 4.4), Vec3::new(0.55, 0.0, 3.5)], look: [t.pivot - Vec3::Y * 0.25; 2], ..t }),
             _ => self.heroes_take(b, 100),
-        }), |who| if talk.wait > 0 { self.fall_take(self.place()) } else { self.speak(scene, who, first) });
+        }), |who| if leaving { self.leave_take() } else if talk.wait > 0 { self.fall_take(self.place()) } else { self.speak(scene, who, first) });
         // 이 자리에 없는 이의 목소리면 보던 것을 이어 본다.
         if let Some(take) = take.or_else(|| self.cinema.take.is_none().then(|| self.learner().map(|b| self.heroes_take(b, 400))).flatten()) {
             self.film(Some(take));
@@ -523,6 +527,15 @@ impl World {
         // 앞이 다 막혔을 때만 등 뒤까지 돌아가 본다.
         let places: Vec<Take> = [&[0.0, 0.35, 0.8, 1.4][..], &[2.2, 3.0]].into_iter().flat_map(|turns| around(take, turns)).collect();
         Some(self.place_eye(take, None, true, &places))
+    }
+
+    /// 날개로 떠나는 너새를 배웅하는 둘의 등 뒤에서 올려다본다.
+    fn leave_take(&self) -> Option<Take> {
+        let boss = self.body(Speaker::Boss(self.place()))?;
+        let feet: Vec<Vec3> = (0..2).filter_map(|i| self.hero(i)).map(|b| b.foot).collect();
+        let back = (feet.iter().sum::<Vec3>() / feet.len() as f32 - boss.foot).with_y(0.0);
+        let take = Take { pivot: boss.head(), front: back.normalize_or(boss.front), eye: [Vec3::new(0.35, -0.10, back.length() + 5.0), Vec3::new(0.30, -0.12, back.length() + 5.5)], look: [boss.head() - Vec3::Y * 0.4, boss.head() + Vec3::Y * 5.0], lens: [48.0, 56.0], low: boss.foot.y + LOW, wait: 20, all: tale::LEAVE - 30 };
+        Some(self.place_eye(take, None, true, &around(take, &[0.0, 0.3, 0.7, 1.2])))
     }
 
     /// 말하는 이의 몸. 목소리만 들리면 `None`이다.
@@ -567,6 +580,7 @@ impl World {
     fn speak(&self, scene: Scene, who: Speaker, first: bool) -> Option<Take> {
         let body = self.body(who)?;
         let boss = matches!(scene, Scene::Boss(_) | Scene::Won(_));
+        let neosae = scene.guests().any(|o| o == Speaker::Boss(Place::Roof));
         let person = matches!(who, Speaker::One | Speaker::Two);
         let near = |a: &Body, b: &Body| a.foot.distance(body.foot).total_cmp(&b.foot.distance(body.foot));
         let other = if person {
@@ -583,7 +597,9 @@ impl World {
         let from = self.players.iter().position(Option::is_some).map_or(Vec3::ZERO, |i| self.cameras[i].eye());
         let front = gap.try_normalize().filter(|_| person || !boss).unwrap_or(body.front);
         // 둘이 나란히 서서 말하면 얼굴이 있는 쪽에 선다.
-        let toward = if alone { body.front } else { from - body.foot };
+        let mate = self.hero(if who == Speaker::One { 1 } else { 0 }).filter(|_| person && neosae);
+        // 너새와 말할 때는 짝이 앞을 막지 않고 뒤에 서게 비춘다.
+        let toward = if let Some(m) = mate { body.foot - m.foot } else if alone { body.front } else { from - body.foot };
         let side = 1f32.copysign(toward.dot(Vec3::Y.cross(front)));
         // 덩치 큰 보스는 어깨 너머가 아니라 옆에서 피해 듣는 사람을 본다.
         let blocked = boss && person;
@@ -591,7 +607,17 @@ impl World {
         // 말 상자가 아래를 덮으므로 말하는 이를 화면의 위쪽에 둔다.
         let aim = |far: f32| body.head() - Vec3::Y * far * 0.13;
         let take = |eye: [Vec3; 2], lens: [f32; 2], all| Take { pivot: body.head(), front, eye, look: eye.map(|e| aim(e.z)), lens, low: body.foot.y.min(other.foot.y) + LOW, wait: 0, all };
-        let take = if first && boss && !person {
+        // 너새의 무대와 상머리에서는 듣는 이가 화면의 끝에 잘려 걸리지 않게, 그 앞으로 나와 말하는 얼굴을 본다.
+        let take = if neosae && !person {
+            let far = body.tall * 1.25;
+            if first {
+                take([Vec3::new(side * 0.75, -0.05, body.tall * 2.2), Vec3::new(side * 0.42, 0.0, far)], [54.0, 46.0], 170)
+            } else {
+                take([Vec3::new(side * 0.5, 0.04, far * 1.08), Vec3::new(side * 0.38, 0.02, far * 0.94)], [48.0, 45.0], 420)
+            }
+        } else if neosae && !boss {
+            take([Vec3::new(side * 0.75, 0.06, 2.8), Vec3::new(side * 0.62, 0.04, 2.5)], [48.0, 45.0], 420)
+        } else if first && boss && !person {
             // 보스를 처음 보일 때는 발밑에서 올려다보며 크게 돌아 다가간다.
             take([Vec3::new(side * 0.95, -0.12, body.tall * 2.9), Vec3::new(side * 0.22, -0.02, body.tall * 1.75)], [58.0, 48.0], 230)
         } else {
@@ -1088,6 +1114,33 @@ pub(crate) mod tests {
         while w.paused() {
             assert!(w.cuts() && w.cinema(1.0).is_none_or(|p| p.eye.distance(first.eye) + p.target.distance(first.target) + (p.lens - first.lens).abs() < 0.001));
             w.step([IDLE; 2]);
+        }
+    }
+
+    /// 너새와 말하는 동안 혼자든 둘이든 말하는 이의 얼굴 쪽에서, 물러나 파묻히지 않은 자리에서 비춘다.
+    #[test]
+    fn neosae_and_the_two_are_seen_from_the_front() {
+        for players in [&[0][..], &[1], &[0, 1]] {
+            let mut w = World::new(crate::garden::nest::level());
+            w.story = true;
+            w.face_boss(0);
+            players.iter().for_each(|&i| w.join(i));
+            w.cut_cameras();
+            while w.talk.is_none() {
+                w.step([w.bot(0), w.bot(1)]);
+            }
+            let mut lines = 0;
+            while let Some(who) = w.talk.as_ref().map(|t| t.line().who) {
+                let (body, take) = (w.body(who).unwrap(), w.cinema.take.unwrap());
+                let way = (take.at(take.all as f32).eye - body.foot).with_y(0.0);
+                assert!(way.normalize().dot(body.front) > 0.45 && way.length() > 2.0, "{players:?} {who:?} {way}");
+                lines += 1;
+                while w.talk.as_ref().is_some_and(|t| t.line().who == who) {
+                    let jump = !w.players.iter().flatten().any(|p| p.held.jump);
+                    w.step([Input { jump, ..IDLE }; 2]);
+                }
+            }
+            assert!(lines > 3);
         }
     }
 }

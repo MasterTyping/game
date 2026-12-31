@@ -557,7 +557,8 @@ impl Puppet {
         a.at = b.pos;
         let far = moved.length() > JUMP;
         let left = around(a.now.yaw, yaw(b.facing));
-        let turn = if far { left } else { (left * 0.25).clamp(-SPIN, SPIN) };
+        // 말을 꺼낼 때는 화면도 잘리므로, 너새가 등을 보인 채 첫마디를 하지 않게 곧바로 돌아서 있다.
+        let turn = if far || role == Role::Neosae && fresh && talk { left } else { (left * 0.25).clamp(-SPIN, SPIN) };
         let heading = a.now.yaw + turn;
         let m = &mut a.moves;
         m.clock += DT;

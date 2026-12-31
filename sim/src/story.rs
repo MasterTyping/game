@@ -304,6 +304,11 @@ impl Talk {
         (self.scene == Scene::Won(Place::Roof) && self.line == tale::HUSH).then(|| tale::BEAT - self.wait + self.age)
     }
 
+    /// 말을 마친 너새가 날아오르는 것을 배웅하는 중이면 그 틱.
+    pub fn leaving(&self) -> Option<u32> {
+        (self.scene == Scene::Won(Place::Roof) && self.over()).then(|| tale::LEAVE.checked_sub(self.wait)).flatten()
+    }
+
     /// 할 말이 있는 장면인지.
     pub(crate) fn any(scene: Scene, solo: bool) -> bool {
         Talk::new(scene, solo).spoken().next().is_some()
@@ -334,12 +339,12 @@ impl Talk {
         self.shown() >= self.line().text.chars().count()
     }
 
-    /// 글자가 나오는 중이면 모두 보여 주고, 다 나왔으면 다음 대사로 넘어간다. 끝났으면 `false`.
     /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
     fn glance(scene: Scene, line: usize) -> u32 {
         if tale::look(scene, line).is_some() { tale::GLANCE } else { 0 }
     }
 
+    /// 글자가 나오는 중이면 모두 보여 주고, 다 나왔으면 다음 대사로 넘어간다. 끝났으면 `false`.
     pub fn advance(&mut self) -> bool {
         if !self.typed() {
             self.ticks = self.line().text.chars().count() as u32 * TYPE_TICKS;
@@ -349,7 +354,7 @@ impl Talk {
         self.ticks = 0;
         self.age = 0;
         let last = self.scene == Scene::Won(Place::Roof) && self.line == self.spoken().count();
-        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER } else { Self::glance(self.scene, self.line) };
+        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER + tale::LEAVE } else { Self::glance(self.scene, self.line) };
         self.wait > 0 || !self.over()
     }
 }

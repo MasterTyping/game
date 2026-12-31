@@ -27,14 +27,16 @@ pub(crate) const HUSH: usize = 3;
 pub(crate) const BEAT: u32 = 150;
 /// 마지막 말이 끝나고 둘이 말없이 마주 보는 틱.
 pub(crate) const AFTER: u32 = 100;
+/// 떠나는 너새를 배웅하는 틱.
+pub(crate) const LEAVE: u32 = 130;
 /// 말을 꺼내기 전에 눈에 띈 것을 말없이 비추는 틱.
 pub(crate) const GLANCE: u32 = 50;
 /// 진 너새가 지붕에 내려서는 데 걸리는 틱. 화면이 쓰러지는 너새를 비추는 동안 끝난다.
 const LAND: f32 = 60.0;
 /// 둘이 진 너새에게서 떨어져 서는 거리와 둘의 사이.
 const AWAY: [f32; 2] = [4.6, 1.5];
-/// 싸우기 전에 둘이 말하러 나와 서는 자리. 너새가 떠 있는 데에서 잰다. 층계 곁의 돌단과 바람기둥을 비켜 서로가 트여 보인다.
-const FRONT: [Vec3; 2] = [Vec3::new(-2.6, 0.0, 5.2), Vec3::new(-1.1, 0.0, 5.7)];
+/// 싸우기 전에 둘이 말하러 나와 서는 자리. 너새가 떠 있는 데에서 잰다. 층계 곁의 돌단과 바람기둥과 짝에게 막히지 않고 저마다 앞에서 비칠 만큼 벌려 선다.
+const FRONT: [Vec3; 2] = [Vec3::new(-2.87, 0.0, 6.06), Vec3::new(-0.55, 0.0, 6.69)];
 /// 침묵 속에서 두 등이 가물거리는 때. 1초 사이를 두어 눈이 부신 깜박임이 되지 않게 한다.
 const DIPS: [f32; 2] = [46.0, 106.0];
 
@@ -174,6 +176,9 @@ impl World {
         let [left, right] = [1.0, -1.0].map(|side| [AWAY[0], AWAY[0] + AWAY[1]].map(|far| c + Quat::from_rotation_y(side * far / out.length()) * out));
         let feet = if left[0].distance(near) < right[0].distance(near) { left } else { right };
         self.line_up(feet, at);
+        if let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()) {
+            b.facing = (feet[0].midpoint(feet[1]) - at).normalize();
+        }
         self.shots.clear();
         // 멈춘 세상에서는 숫자도 늙지 않아, 말이 다 끝난 뒤에 마지막 한 방이 도로 떠오른다.
         self.notices.retain(|n| !matches!(n.event, Event::Damage(_) | Event::Weak(_)));
@@ -187,6 +192,8 @@ impl World {
         let feet = FRONT.map(|off| at + off);
         b.facing = (feet[0] - at).normalize();
         self.line_up(feet, at);
+        // 한 틱이라도 놀던 화면이 끼지 않게 곧바로 비춘다.
+        self.film_fall();
     }
 
     /// 두 사람을 `feet`에 세워 `at`을 보게 하고, 화면도 그 등 뒤로 자른다. 방울에 싸인 사람은 꺼낸다.
@@ -374,6 +381,11 @@ mod tests {
                     assert!(!w.notices.iter().any(|n| matches!(n.event, Event::Damage(_) | Event::Weak(_))));
                     assert!(w.shots.is_empty() && w.heroes.iter().all(|h| h.hp > 0.0));
                     after += u32::from(talk.over());
+                    // 진 너새는 처음부터 앞모습으로 말한다.
+                    if talk.wait == 0 && talk.age > 1 && talk.line().who == Speaker::Boss(Place::Roof) {
+                        let way = (w.cinema(1.0).unwrap().eye - b.pos).with_y(0.0);
+                        assert!(way.normalize().angle_between(b.facing) < 0.9 && way.length() > 3.0, "{players:?} {from} {way}");
+                    }
                 }
                 if talk.wait > 0 && let Some(t) = talk.hush() {
                     hush.push(t);
@@ -387,7 +399,9 @@ mod tests {
             }
             assert!(w.talk.is_none() && w.lamp() == 1.0);
             assert_eq!(last.map(|l| (l.who, l.text)), Some((Speaker::Boss(Place::Roof), "그물은 그 뒤에 쳤어.")));
-            assert_eq!((fell, hush, after), (FALL, (0..BEAT).collect(), AFTER));
+            // 배웅은 버튼으로 넘길 수 있다.
+            assert!((AFTER..AFTER + 3).contains(&after), "{after}");
+            assert_eq!((fell, hush), (FALL, (0..BEAT).collect()));
             let dips = lights.windows(3).filter(|l| l[1] < 0.2 && l[1] < l[0] && l[1] <= l[2]).count();
             assert_eq!((dips, lights[0], lights[BEAT as usize - 1]), (2, 1.0, 1.0));
             // 말을 마치면 사라지지 않고 날개로 떠난다.

@@ -1373,6 +1373,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Some(t) if t == SNAP + 14 => Some(Effect::Land(1)),
         _ => None,
     });
+    // 떠나는 너새의 날갯짓. 천천히 차고 올라 빨라진다.
+    if world.talk.as_ref().and_then(|t| t.leaving()).is_some_and(|t| matches!(t, 1 | 45 | 75 | 100)) {
+        heard.push(Effect::Cast(sim::spell::Spell::Gust));
+    }
     if (now.menu, now.sheet, now.bag) != (before.menu, before.sheet, before.bag) {
         heard.push(Effect::Select);
     }
