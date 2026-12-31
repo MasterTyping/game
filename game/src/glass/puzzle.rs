@@ -9,7 +9,7 @@ use sim::glass::puzzle::{CHAINS, EYE, EYES, FLOOR, GOODS, RIM, RING, SHELF, SILL
 use sim::glass::{AXIS, PUZZLE, lamps, polar, spot, turn};
 use sim::level::Switch;
 
-use super::{beam, facing, glass, pool, round, tangent};
+use super::{FACE, beam, facing, glass, pool, round, tangent};
 use crate::crystal::light::MOONLIGHT;
 use crate::devices;
 use crate::fx;
@@ -63,6 +63,10 @@ fn kind(a: f32) -> Option<usize> {
 pub fn decor(out: &mut Vec<Instance>) {
     let axis = AXIS[PUZZLE];
     round(out, axis, WALL, |_| FLOOR + STEP, kind);
+    // 문의 양옆을 메우는 좁은 칸
+    for a in [167.8, 192.2] {
+        put(out, GlaBay1, axis + Vec3::Y * (FLOOR + STEP), turn(a), Vec3::new(WALL / FACE, 1.0, 0.44));
+    }
     for n in 1..3 {
         round(out, axis, WALL, |_| FLOOR + STEP - 12.0 * n as f32, |_| Some(1));
     }
@@ -104,7 +108,7 @@ fn carried(fell: f32, tilt: Quat, (at, rot): (Vec3, Quat)) -> (Vec3, Quat) {
     let middle = AXIS[PUZZLE] + Vec3::Y * FLOOR;
     let [r, a] = polar(PUZZLE, at);
     if r < RIM {
-        let lean = tilt * Quat::from_axis_angle(Vec3::new(0.8, 0.0, 0.6), 0.10 * fell);
+        let lean = tilt * Quat::from_axis_angle(Vec3::new(0.8, 0.0, 0.6), 0.03 * fell);
         return (middle + lean * (at - middle) - Vec3::Y * sunk(fell), lean * rot);
     }
     let a = (a / 30.0).round() * 30.0;
@@ -159,13 +163,13 @@ fn deck(out: &mut Vec<Instance>, spin: Quat, tilt: Quat, fell: f32) {
     // 유리는 달을 받는 정도가 자리마다 다르다.
     let mut pane = |shape: Shape, (at, rot): (Vec3, Quat), moon: f32| {
         let (at, rot) = carried(fell, tilt, (at, rot));
-        glass(out, shape, at, rot, Vec3::ONE, moon, 0.82);
+        glass(out, shape, at, rot, Vec3::ONE, moon, 0.66);
     };
     for (n, a) in EYES.into_iter().enumerate() {
-        pane([PuzShards0, PuzShards1, PuzShards2, PuzShards3][n], (spot(PUZZLE, SHELF.0, a, FLOOR), turn(a)), 0.8);
+        pane([PuzShards0, PuzShards1, PuzShards2, PuzShards3][n], (spot(PUZZLE, SHELF.0, a, FLOOR), turn(a)), 0.45);
     }
     for (shape, n) in [(PuzBenchGlass, 0), (PuzPictureGlass, 1), (PuzCrateGlass, 3), (PuzCrateGlass, 4)] {
-        pane(shape, goods(n), 0.8);
+        pane(shape, goods(n), 0.55);
     }
 }
 
@@ -264,14 +268,20 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         if let Some(s) = s.filter(|_| fell == 0.0) {
             for d in [-45.0, -15.0, 15.0] {
                 let a = ((CHAINS[n] + d) / 30.0).round() * 30.0 + 15.0;
-                out.push(instance(Box, spot(PUZZLE, (RIM + TIER) / 2.0, a, FLOOR + 0.012), turn(a), Vec3::new(TIER - RIM - 0.2, 0.004, 0.05), (hex(DEEP) * 0.9 * sag(s).clamp(0.0, 1.0)).extend(1.0), GLOW));
+                // 널의 끝이 고르지 않아 군데군데 굵기가 다르게 샌다.
+                for k in 0..7u32 {
+                    let luck = |n: u32| random(a as i32 as u32 * 31 + k * 7 + n);
+                    let long = (TIER - RIM) / 7.0;
+                    let size = Vec3::new(long * 1.02, 0.004, 0.010 + 0.030 * luck(1));
+                    out.push(instance(Box, spot(PUZZLE, RIM + long * (k as f32 + 0.5), a, FLOOR + 0.012), turn(a), size, (hex(DEEP) * (0.15 + 0.30 * luck(2)) * sag(s).clamp(0.0, 1.0)).extend(1.0), GLOW));
+                }
             }
         }
     }
     machine(out, spin, time);
     if world.solo() && let [hub, rider] = light::of(world, PUZZLE).1 && hub.faces(rider.glass()) && !hub.grips.contains(&true) && fell == 0.0 {
         // 혼자 놓은 가운데 거울은 고리의 거울에 건 끈이 끌고 돈다.
-        devices::cord(out, CordRope, hub.glass() - Vec3::Y * 0.62, rider.glass() - Vec3::Y * 0.62, 0.8);
+        devices::cord(out, CordRope, hub.glass() - Vec3::Y * 0.62, rider.glass() - Vec3::Y * 0.62, 0.4);
     }
     if fell > 0.0 {
         for k in 0..12 {
@@ -283,11 +293,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             let at = spot(PUZZLE, 9.6 * luck(0).sqrt(), 360.0 * luck(1), FLOOR - 0.2 - sunk((fell - 0.12 * luck(2)).max(0.0)));
             put(out, if k % 2 == 0 { GlaPlank0 } else { GlaPlank1 }, at, Quat::from_scaled_axis(Vec3::new(luck(3) - 0.5, luck(4) * 2.0, luck(5) - 0.5) * (3.0 + 5.0 * fell)), Vec3::new(0.7 + 1.6 * luck(6), 1.0, 0.7));
         }
-        for k in 0..10u32 {
-            let at = spot(PUZZLE, 8.0 * random(k + 40).sqrt(), 137.0 * k as f32, 2.1);
-            let p = (fell - 0.90 - 0.2 * random(k + 60)) / 0.7;
+        // 판이 물에 닿는 0.93초에 둘레를 따라 물이 솟는다.
+        for k in 0..26u32 {
+            let at = spot(PUZZLE, 7.4 + 3.2 * random(k + 40), 13.8 * k as f32 + 24.0 * random(k + 80), 2.1);
+            let p = (fell - 0.93 - 0.10 * random(k + 60)) / 0.7;
             if p > 0.0 {
-                fx::splash(out, at, 6.0, (k, p));
+                fx::splash(out, at, 3.0 + 5.0 * random(k + 120).powi(2), (k, p));
+                gutter::mist(out, at + Vec3::Y * 0.8, 4.5, 0.4 * (1.0 - p).max(0.0), (k, p.min(1.0)));
             }
         }
     }
@@ -303,8 +315,8 @@ fn machine(out: &mut Vec<Instance>, spin: Quat, time: f32) {
     let lip = spout();
     let toward = turn(a) * Vec3::NEG_X;
     super::stream(out, [lip - toward * 2.0 + Vec3::Y * 0.17, lip + Vec3::Y * 0.10], 0.28, 0.0, 0.0, 0.8);
-    for (k, wide) in [(0.0, 0.30), (1.0, 0.18)] {
-        gutter::fall(out, lip + toward * (0.05 + 0.05 * k) + Vec3::Y * 0.10, toward, [wide, 2.1], 3.0 * k, 0.8);
+    for (k, wide) in [(0.0, 0.46), (1.0, 0.28)] {
+        gutter::fall(out, lip + toward * (0.05 + 0.05 * k) + Vec3::Y * 0.10, toward, [wide, 2.1], 3.0 * k, 1.6);
     }
     for k in 0..4 {
         let part = (time * 1.3 + k as f32 / 4.0).fract();
@@ -352,7 +364,7 @@ pub const SOUNDS: [super::Sound; 8] = [
     // 덮개가 운다. 갈라지기 앞의 열두 틱은 고요하다.
     (0.55, &[Note::new(&WOOD, 0.0, 0.25, 130.0, 96.0, 0.6), Note::new(&WOOD, 0.14, 0.25, 104.0, 82.0, 0.5), Note::new(&IRON, 0.05, 0.3, 210.0, 170.0, 0.3)]),
     // 돌쩌귀가 꺾이고, 널이 벽을 치고, 가운데의 판이 물에 떨어진다.
-    (0.9, &[Note::new(&TAIKO, 0.0, 0.7, 74.0, 38.0, 0.9), Note::new(&WOOD, 0.0, 0.2, 190.0, 120.0, 0.7), Note::new(&WOOD, 0.09, 0.2, 240.0, 150.0, 0.5), Note::new(&IRON, 0.05, 0.3, 380.0, 240.0, 0.4), Note::new(&WOOD, 0.46, 0.3, 120.0, 80.0, 0.8), Note::new(&WOOD, 0.55, 0.25, 150.0, 100.0, 0.5), Note::new(&TAIKO, 0.95, 0.8, 60.0, 34.0, 0.7), Note::new(&HISS, 0.95, 1.0, 900.0, 300.0, 0.7)]),
+    (0.65, &[Note::new(&TAIKO, 0.0, 0.7, 74.0, 38.0, 0.9), Note::new(&WOOD, 0.0, 0.2, 190.0, 120.0, 0.7), Note::new(&WOOD, 0.09, 0.2, 240.0, 150.0, 0.5), Note::new(&IRON, 0.05, 0.3, 380.0, 240.0, 0.4), Note::new(&WOOD, 0.46, 0.3, 120.0, 80.0, 0.8), Note::new(&WOOD, 0.55, 0.25, 150.0, 100.0, 0.5), Note::new(&TAIKO, 0.95, 0.8, 60.0, 34.0, 0.7), Note::new(&HISS, 0.95, 1.0, 900.0, 300.0, 0.7)]),
     super::QUIET,
     super::QUIET,
 ];
