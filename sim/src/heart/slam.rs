@@ -33,8 +33,8 @@ const MOST: f32 = 0.013;
 /// 혼자면 첫 톱니에 저절로 걸려 이만큼 쉰다.
 pub const REST: u32 = 480;
 /// 날아다니는 2P는 이보다 빠르게 떨어지면 내려찍은 것과 같다. 이보다 살살 떨어지면 방이 조금 흔들려, 더 세게 떨어지면 될 것을 알린다.
-pub(super) const THUD: f32 = 16.0;
-pub(super) const TAP: f32 = 7.0;
+pub(crate) const THUD: f32 = 16.0;
+pub(crate) const TAP: f32 = 7.0;
 /// 짝이 위아래로 이만큼 넘게 떨어져 있으면 혼자인 것과 같다.
 const FAR: f32 = 7.0;
 /// 살살 밟혔을 때 붙는 빠르기. 2도쯤 기울었다가 돌아온다.
@@ -123,6 +123,8 @@ pub struct Cradle {
     struck: bool,
     /// 둘이 저마다 마지막으로 찍은 틱.
     pub hits: [Option<u32>; 2],
+    /// 짝이 쉬고 있어 혼자인 것처럼 거든다.
+    pub(crate) help: bool,
 }
 
 impl Cradle {
@@ -226,7 +228,7 @@ pub(crate) fn hang(l: &mut Level, hang: Hang) {
         Some(l.switches.len() - 1)
     };
     let lamps = [lamp(l, 0.0), if kind == (Kind::Catch { both: true }) || kind == Kind::Wheel { lamp(l, 1.0) } else { None }];
-    let cradle = Cradle { set, at, half, kind, open, group, ring: l.anchors.len(), count, lamps, ledge, angle: 0.0, speed: 0.0, goal: 0.0, way: 1.0, hold: Hold::Free, struck: false, hits: [None; 2] };
+    let cradle = Cradle { set, at, half, kind, open, group, ring: l.anchors.len(), count, lamps, ledge, angle: 0.0, speed: 0.0, goal: 0.0, way: 1.0, hold: Hold::Free, struck: false, hits: [None; 2], help: false };
     l.floor_mut().sets[set].value = cradle.value();
     l.floor_mut().sets[set].was = cradle.value();
     (0..count).for_each(|n| l.anchors.push(Hook { pos: cradle.hung(n), group: None }));
@@ -234,6 +236,7 @@ pub(crate) fn hang(l: &mut Level, hang: Hang) {
 }
 
 /// `n`번 방을 서쪽이 들린 톱니에 물려 굳은 채로 놓는다. 이미 푼 방을 이정표에서 되살릴 때 쓴다.
+#[cfg(test)]
 pub(crate) fn catch(l: &mut Level, n: usize) {
     let c = &mut l.floor_mut().heart.cradles[n];
     (c.angle, c.goal, c.hold) = (-FRAC_PI_6, -FRAC_PI_6, Hold::Pawl);
@@ -363,7 +366,7 @@ pub(crate) fn deed(w: &mut World, i: usize, deed: Deed) {
     let Some(n) = floor.heart.cradles.iter().position(on) else { return };
     let near = |p: &Player| (p.pos.y - pos.y).abs() < FAR;
     // 층층이 오르는 방에서는 먼저 올라가 버린 짝이 덩굴을 매 줄 수 없다.
-    let alone = w.solo() || floor.heart.cradles[n].kind == Kind::Wheel && !w.players[1 - i].as_ref().is_some_and(near);
+    let alone = w.solo() || floor.heart.cradles[n].help || floor.heart.cradles[n].kind == Kind::Wheel && !w.players[1 - i].as_ref().is_some_and(near);
     // 덩굴을 매 줄 사람이 곁에 없거나 아직 덩굴을 모르면 다음 톱니에 저절로 걸린다.
     let auto = alone || !w.can(Skill::Earth);
     let c = &mut w.level.floor_mut().heart.cradles[n];

@@ -47,7 +47,7 @@ pub(super) fn leap(w: &World, i: usize, goal: Vec3) -> Input {
 }
 
 /// `from`에 서서 `at` 쪽을 보는 스틱과, 다 돌아섰는지.
-pub(super) fn line_up(w: &World, i: usize, from: Vec3, at: Vec3) -> (Vec2, bool) {
+pub(crate) fn line_up(w: &World, i: usize, from: Vec3, at: Vec3) -> (Vec2, bool) {
     let Some(p) = &w.players[i] else { return (Vec2::ZERO, false) };
     let to = (at - p.pos).with_y(0.0).normalize_or(Vec3::X);
     // 등지고 왔으면 더 가까이 가서 돌아선다.

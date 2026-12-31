@@ -255,6 +255,7 @@ fn walking_surfaces() {
     let mut roads: Vec<_> = (0..FOOT).flat_map(|n| roads(w.level.floor_mut(), n)).collect();
     roads.extend(&*cellar::BACK);
     cellar::recall(&mut w.level, &HEARD);
+    court::solve(&mut w.level);
     let mut holes = vec![];
     for (n, line) in roads.into_iter().enumerate() {
         let (mut far, mut gap) = (0.0, 0.0);
@@ -612,6 +613,10 @@ fn leaping_off_the_road_gains_nothing() {
             for k in 0..8 {
                 let mut w = wake(&[0], FIRST[room], 0.0);
                 let way = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X;
+                // 매달린 방의 비탈과 윗길은 방이 물린 다음에만 있다.
+                if room == COURT && court::part(2).iter().chain(court::part(3)).any(|p| *p == from) {
+                    court::solve(&mut w.level);
+                }
                 w.players[0].as_mut().unwrap().seat(from + Vec3::Y * 0.6, way);
                 w.cut_cameras();
                 let begin = far(from);
@@ -655,7 +660,6 @@ fn leaping_off_the_road_gains_nothing() {
         }
     }
     println!("가장 멀리 건너뛴 길 {most:?}, 다음 방으로 넘어가며 건너뛴 길 {skipped:?}");
-    // shortcut: 윗길의 창살이 아직 없어 매달린 방을 건너뛴다, A 갈래가 창살을 세우면 마당도 45로 줄인다
-    assert!(skipped[COURT] < 60.0 && skipped[ATTIC..].iter().all(|&s| s < 45.0), "{skipped:?}");
+    assert!(skipped.iter().all(|&s| s < 45.0), "{skipped:?}");
     assert!(bad.is_empty(), "{} {:?}", bad.len(), &bad[..bad.len().min(40)]);
 }
