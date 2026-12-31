@@ -396,7 +396,7 @@ impl App {
             // 1P 패드가 끊겼다 다시 연결된 경우 캐릭터는 그대로 있다.
             if self.world.players[i].is_some() {
                 self.world.regrip(i);
-            } else if self.world.menu.is_some() || self.world.talk.as_ref().is_some_and(|t| t.scene != Scene::Start && !t.scene.both()) {
+            } else if self.world.menu.is_some() || self.world.talk.as_ref().is_some_and(|t| t.scene != Scene::Start) {
                 // 메뉴나 대화를 넘기려다 둘째 사람을 부르지 않게 한다.
                 return;
             } else {
@@ -775,8 +775,8 @@ impl App {
         // 문을 지나는 동안에는 규칙이 멈춰도 걷고, 이야기하거나 능력을 배우는 동안에는 땅에 선 채 숨 쉬고 기뻐한다.
         let paused = self.world.paused() && !self.world.strolling();
         let glad = self.world.cheering();
-        // 줄 끊기는 소리에 두 등이 가물거리면 둘 다 무릎이 꺾인다.
-        let sag = self.world.talk.as_ref().and_then(|t| t.hush()).is_some_and(|t| t >= SNAP);
+        // 줄 끊기는 소리에 두 등이 가물거리면 둘 다 무릎이 꺾인다. 막 깨어났을 때에도 아직 일어서지 않았다.
+        let sag = self.world.bedside().is_some() || self.world.talk.as_ref().and_then(|t| t.hush()).is_some_and(|t| t >= SNAP);
         for (i, animator) in self.animators.iter_mut().enumerate() {
             animator.human = self.world.place() == Place::Roof;
             animator.sag = sag;

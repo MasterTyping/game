@@ -646,7 +646,7 @@ impl Puppet {
             let body = look.frame("Hips").to_scale_rotation_translation().1;
             let slack = a.before.slack + (a.now.slack - a.before.slack) * t;
             nest::reel(s.out, b, look.grip("HandL", neosae_moves::GRIP).w_axis.truncate(), body, slack * slack);
-            if a.scene.4 == neosae::Way::Tiles {
+            if a.scene.4 == neosae::Way::Tiles && !a.scene.3 {
                 nest::held(s.out, b, look.grip("HandR", neosae_moves::TILE));
             }
             // 엉덩방아를 찧은 자리에서 먼지가 낮게 인다.

@@ -121,7 +121,8 @@ pub(crate) struct Cinema {
     cut: bool,
     /// 지금 비추는 말하는 이.
     /// 옷을 갈아입느라 말이 없으면 `None`이다.
-    framed: Option<(Scene, Option<Speaker>)>,
+    /// 얼굴이 아니라 다른 것을 비추면 그것이 있는 자리도 적는다.
+    framed: Option<(Scene, Option<Speaker>, Option<tale::Look>)>,
 }
 
 impl Cinema {
@@ -459,13 +460,14 @@ impl World {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
         // 새 옷을 갈아입는 동안에는 입는 사람을 비춘다.
+        // 본 것을 두고 하는 말은 얼굴이 아니라 그것을 비춘다.
+        let look = tale::look(scene, talk.at());
         let who = match scene {
             Scene::Won(place) if talk.fallen().is_some() => Some(Speaker::Boss(place)),
-            // 본 것을 두고 하는 말은 얼굴이 아니라 그것을 비춘다.
-            Scene::Sight(..) => None,
+            _ if look.is_some() => None,
             _ => (!waiting).then(|| talk.line().who),
         };
-        if self.cinema.framed == Some((scene, who)) {
+        if self.cinema.framed == Some((scene, who, look)) {
             return;
         }
         let first = talk.opening() && self.cinema.framed.is_none_or(|f| f.0 != scene || f.1.is_none());
@@ -473,10 +475,12 @@ impl World {
             let near = self.players.iter().flatten().map(|p| p.pos).min_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos)));
             b.face(near.unwrap_or(b.pos));
         }
-        let hush = talk.hush().is_some();
-        self.cinema.framed = Some((scene, who));
-        let take = who.map_or_else(|| self.learner().map(|b| match scene {
-            Scene::Sight(_, n) => self.sight_take(b, tale::look(n)),
+        let (hush, over) = (talk.hush().is_some(), talk.over());
+        self.cinema.framed = Some((scene, who, look));
+        let take = who.map_or_else(|| self.learner().map(|b| match look {
+            Some(look) => self.sight_take(b, look),
+            // 말이 다 끝나고 마주 보는 둘을 옆에서 본다.
+            None if over => self.heroes_shot(Body { front: self.apart().unwrap_or(b.front), ..b }, tale::AFTER, |t| Take { eye: [Vec3::new(0.25, 0.06, 4.6), Vec3::new(0.05, 0.04, 4.2)], ..t }),
             // 말이 끊긴 침묵. 주저앉는 둘과 허리의 등을 낮고 가까이서 본다.
             _ if hush => self.heroes_shot(b, tale::BEAT, |t| Take { eye: [Vec3::new(0.75, -0.02, 4.4), Vec3::new(0.55, 0.0, 3.5)], look: [t.pivot - Vec3::Y * 0.25; 2], ..t }),
             _ => self.heroes_take(b, 100),
@@ -487,15 +491,22 @@ impl World {
         }
     }
 
-    /// 눈에 띈 것을 본다. `near`가 있으면 그만큼 다가가 정면에서, 없으면 사람의 어깨 너머로 멀리 본다.
-    fn sight_take(&self, body: Body, (thing, near): (Vec3, Option<f32>)) -> Take {
+    /// 눈에 띈 것을 본다. `near`가 있으면 그 거리와 옆과 위로 돈 각에서, 없으면 사람의 어깨 너머로 멀리 본다.
+    fn sight_take(&self, body: Body, (thing, near): tale::Look) -> Take {
         let front = (body.foot - thing).with_y(0.0).normalize_or(-body.front);
-        if let Some(far) = near {
+        if let Some([far, turn, up]) = near {
             let look = [thing - Vec3::Y * far * 0.08; 2];
-            let take = Take { pivot: thing, front, eye: [Vec3::new(0.35, 0.02, far * 1.15), Vec3::new(0.12, 0.02, far)], look, lens: [48.0, 45.0], low: body.foot.y + LOW, wait: 0, all: 300 };
+            let take = Take { pivot: thing, front, eye: [Vec3::new(turn * 1.5, up, far * 1.15), Vec3::new(turn, up, far)], look, lens: [48.0, 45.0], low: body.foot.y + LOW, wait: 0, all: 300 };
             return self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4]));
         }
         self.heroes_shot(Body { front, ..body }, 400, |t| Take { look: [0.35, 0.55].map(|part| t.pivot.lerp(thing, part)), ..t })
+    }
+
+    /// 나란히 선 둘을 잇는 선에 수직인 쪽. 진 보스가 있는 쪽이다. 혼자면 `None`이다.
+    fn apart(&self) -> Option<Vec3> {
+        let (a, b, boss) = (self.hero(0)?, self.hero(1)?, self.level.floor.as_ref()?.boss.as_ref()?);
+        let side = (b.foot - a.foot).with_y(0.0).cross(Vec3::Y).normalize_or(a.front);
+        Some(side * 1f32.copysign(side.dot(boss.pos - a.foot)))
     }
 
     /// 지는 보스. 공중에서 졌으면 물러서서 내려앉는 자리까지 함께 담는다.
@@ -524,6 +535,9 @@ impl World {
                     let beaten = b.hp <= 0.0;
                     let (tall, drop) = stature(b.kind, beaten);
                     let foot = b.pos - Vec3::Y * drop;
+                    if beaten && b.kind == Place::Roof {
+                        return Some(Body { foot: tale::landing(b) - Vec3::Y * drop, tall, front: b.facing });
+                    }
                     // 떠 있다가 진 골렘과 공주는 바닥으로 내려앉는다.
                     if let Some(g) = self.level.ground_below(b.pos).filter(|_| beaten && matches!(b.kind, Place::Crystal | Place::Throne)) {
                         // 그림이 둘을 남쪽으로 돌려 앉힌다.

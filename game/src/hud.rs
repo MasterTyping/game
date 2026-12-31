@@ -181,7 +181,7 @@ fn eyes(picture: usize) -> ([f32; 4], f32) {
         HANGYEOL..SEORI => ([0.203, 0.547, 0.375, 0.545], 0.3),
         SEORI..ONE_NEW => ([0.300, 0.536, 0.431, 0.540], 0.3),
         ONE_NEW..TWO_NEW => ([0.300, 0.525, 0.470, 0.475], 0.2),
-        TWO_NEW..NEOSAE => ([0.340, 0.655, 0.475, 0.625], 0.2),
+        TWO_NEW..NEOSAE => ([0.373, 0.596, 0.510, 0.571], 0.2),
         NEOSAE..SEOGI => ([0.381, 0.510, 0.639, 0.510], 0.2),
         SEOGI..JANGYEO => ([0.375, 0.489, 0.570, 0.489], 0.25),
         JANGYEO.. => ([0.400, 0.542, 0.589, 0.522], 0.2),
@@ -219,7 +219,11 @@ fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<((usize, u3
     ui.rect(at, Vec2::splat(size), shade(0.13), 0.0);
     ui.rect(at + size * 0.04, Vec2::splat(size * 0.92), shade(0.5), size);
     match turn {
-        Some(((from, _), change)) => ui.face([from, picture], at, Vec2::splat(size), eyes(picture), change),
+        Some(((from, _), change)) => {
+            // 새 층의 두 주인공은 앞머리가 눈을 덮어, 눈을 감기면 머리카락까지 눌린다.
+            let blink = if (ONE_NEW..NEOSAE).contains(&picture) { 0.0 } else { change.blink };
+            ui.face([from, picture], at, Vec2::splat(size), eyes(picture), Change { blink, ..change });
+        }
         None => ui.picture(picture, at, Vec2::splat(size), 0.0, Vec4::ONE),
     }
     ui.frame(Style::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), unit, Vec4::ONE);
@@ -1243,8 +1247,9 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
     }
 }
 
+/// 놀던 화면 위에 빈 상자가 먼저 뜨지 않게, 화면이 말하는 이에게 간 다음에 그린다.
 fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option<Device>; 2], pad: &Binds, k: f32) {
-    let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0) else { return };
+    let Some(talk) = world.talk.as_ref().filter(|t| t.wait == 0 && world.cinema(0.0).is_some()) else { return };
     let line = talk.line();
     let look = |mood: Mood| {
         let (name, (picture, own)) = person(world, worn, line.who, mood as usize);

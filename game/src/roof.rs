@@ -20,7 +20,7 @@ use crate::models::{Rig, Theme, hex, instance, random};
 use crate::render::{EARTH, GLOW, Instance, LEAF, NET, PLAIN, SCAN, STONE};
 use crate::shapes::Shape::{self, *};
 use crate::works::Works;
-use crate::{roof_air, worn};
+use crate::{roof_air, rooms, worn};
 
 pub const THEME: Theme = Theme {
     floor: (STONE, 0x9ea2a4),
@@ -528,6 +528,10 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let flames: Vec<Vec3> = LAMPS.iter().map(|at| *at + FLAME).collect();
     for (n, at) in flames.iter().enumerate() {
         worn::fire(out, *at - Vec3::Y * 0.05, 0.22, 1.0, time, n as u32 * 7);
+    }
+    // 깨어난 두 사람의 머리맡에 놓인 등. 허리에 차고 나면 없다.
+    for (n, at) in world.bedside().into_iter().flatten().enumerate() {
+        rooms::lamp(out, at + Vec3::Y * 0.167, Quat::from_rotation_y(0.5 + n as f32), 0.11);
     }
     roof_air::air(out, world, time, t, &[], &flames);
     roof_air::drips(out, world, time, &EAVES);

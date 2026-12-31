@@ -284,9 +284,19 @@ impl Talk {
         Some(FALL - left)
     }
 
+    /// 몇째 대사인지.
+    pub(crate) fn at(&self) -> usize {
+        self.line
+    }
+
     /// 아직 첫 대사인지.
     pub(crate) fn opening(&self) -> bool {
         self.line == 0
+    }
+
+    /// 말이 다 끝나고 남은 침묵을 비추는 중인지.
+    pub(crate) fn over(&self) -> bool {
+        self.line >= self.spoken().count()
     }
 
     /// 너새가 말을 끊은 뒤 흐른 틱. 마지막 한마디를 하는 동안에도 이어서 센다.
@@ -300,7 +310,8 @@ impl Talk {
     }
 
     pub fn line(&self) -> &'static Line {
-        self.spoken().nth(self.line).expect("대사가 남아 있을 때만 대화 중이다")
+        // 말이 끝난 뒤의 침묵에서는 마지막 말이다.
+        self.spoken().take(self.line + 1).last().expect("할 말이 있을 때만 대화 중이다")
     }
 
     /// 말하는 이가 이 장면에서 바로 전에 지은 표정. 처음 말하면 `Calm`이다.
@@ -332,8 +343,9 @@ impl Talk {
         self.line += 1;
         self.ticks = 0;
         self.age = 0;
-        self.wait = if self.hush().is_some() { tale::BEAT } else { 0 };
-        self.line < self.spoken().count()
+        let last = self.scene == Scene::Won(Place::Roof) && self.line == self.spoken().count();
+        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER } else { 0 };
+        self.wait > 0 || !self.over()
     }
 }
 

@@ -993,6 +993,7 @@ impl World {
         if self.players.iter().all(Option::is_none) {
             return;
         }
+        self.land();
         if self.step_fade(inputs) || self.step_talk(inputs) || self.step_reel(inputs) || self.step_menu(inputs) {
             return;
         }
@@ -1084,7 +1085,25 @@ impl World {
         // 변신하다 말이 시작되면 말이 끝난 뒤까지 묶어 두지 않는다.
         self.players.iter_mut().flatten().for_each(|p| p.morph = 0);
         if talk.wait > 0 {
+            let struck = talk.scene == Scene::Won(Place::Roof) && talk.fallen() == Some(0);
+            let relit = talk.scene == Scene::Sight(Place::Roof, 0);
             talk.wait -= 1;
+            let landed = talk.scene == Scene::Won(Place::Roof) && talk.wait == 0 && talk.opening();
+            if talk.wait == 0 && talk.over() {
+                self.talk = None;
+            }
+            if landed {
+                // 내려서는 것을 멀리서 보았으니, 말하는 얼굴은 다가가서 본다.
+                self.unfilm();
+            }
+            if struck {
+                self.gather();
+            }
+            if relit {
+                // 수문이 마저 열리는 동안 등이 도로 붙는다. 꺼진 것을 알아볼 만큼 늦춘다.
+                let slow = self.talk.as_ref().is_some_and(|t| t.wait % 3 == 0);
+                self.step_gates(|_, g| slow && g.group == roof::gutter::LOW);
+            }
             self.hold(inputs);
             self.roll(1);
             self.frame_talk();
@@ -1100,9 +1119,10 @@ impl World {
         }
         if skip || next && !talk.advance() {
             self.talk = None;
-        }
-        if self.talk.as_ref().is_some_and(|t| t.hush() == Some(0)) {
-            self.gather();
+        } else if talk.over() && let [Some(a), Some(b)] = &mut self.players {
+            // 남은 침묵에서 둘은 서로를 본다.
+            let way = (b.pos - a.pos).with_y(0.0).normalize_or(a.facing);
+            (a.facing, b.facing) = (way, -way);
         }
         self.hold(inputs);
         self.roll(1);
