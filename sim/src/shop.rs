@@ -6,6 +6,7 @@ use crate::camera::View;
 use crate::castle::{Door, Floor, Good, Place, Wind};
 use crate::cinema::{GRACE, pressed};
 use crate::chat::{CHAT_REACH, Folk};
+use crate::garden::nest;
 use crate::level::{Block, Level, Look};
 use crate::rpg::{Event, Party, Ware};
 use crate::story::{Scene, Speaker};
@@ -877,21 +878,33 @@ impl World {
 
     /// 문턱에서 제자리까지 걸어 나온다. `left`는 남은 길의 비율이다. 상점 문에서 멀리 있던 사람은 그대로 선다.
     fn emerge(&mut self, left: f32) {
+        // 너새의 무대에는 탑 속의 층계를 밟고 올라선다.
+        let stage = nest::here(self);
+        let far = if stage { nest::RISE } else { EMERGE };
         let floor = self.level.floor.as_ref();
         let ends: Vec<Vec3> = floor.iter().flat_map(|f| f.passages.iter().flat_map(|d| d.ends.map(|e| e.0)).chain(f.doors.iter().map(|d| d.pos))).collect();
         for p in self.players.iter_mut().flatten().filter(|p| p.active() && ends.iter().any(|e| e.distance(p.safe) < 2.5)) {
             p.prev_pos = p.pos;
-            p.pos = p.safe - p.facing * EMERGE * left;
+            p.pos = p.safe - p.facing * far * left;
+            if stage {
+                p.pos.y -= nest::below(p.pos);
+            }
             p.ground = Some(Vec3::Y);
-            p.vel = if left > 0.0 { p.facing * 2.0 } else { Vec3::ZERO };
+            p.vel = if left > 0.0 { p.facing * 2.0 * far / EMERGE } else { Vec3::ZERO };
         }
     }
 
     /// 문 가까이 있는 사람은 `left`틱 동안 문으로 걸어 들어간다.
     fn stroll(&mut self, door: Vec3, out: Vec3, left: u32) {
-        for p in self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some()) {
-            let across = out.cross(Vec3::Y);
-            let sill = door - out * SILL + across * (p.pos - door).dot(across).clamp(-ASIDE, ASIDE);
+        let across = out.cross(Vec3::Y);
+        let off = self.players.each_ref().map(|p| p.as_ref().filter(|_| self.level.floor.as_ref().is_some_and(|f| f.place == Place::Roof)).map(|p| (p.pos - door).dot(across)));
+        for (i, p) in self.players.iter_mut().enumerate().filter_map(|(i, p)| Some((i, p.as_mut()?))).filter(|(_, p)| p.active() && p.ground.is_some()) {
+            // 새 1층에서는 둘이 겹쳐 하나로 보이지 않게 저마다의 쪽으로 나란히 들어간다.
+            let aside = match off {
+                [Some(a), Some(b)] => if (i == 0) == (a <= b) { -ASIDE } else { ASIDE },
+                _ => (p.pos - door).dot(across).clamp(-ASIDE, ASIDE),
+            };
+            let sill = door - out * SILL + across * aside;
             let way = (sill - p.pos).with_y(0.0);
             p.prev_pos = p.pos;
             if way.length() < 0.05 || way.length() > NEAR || (door.y - p.pos.y).abs() > 1.5 {

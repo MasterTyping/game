@@ -1184,10 +1184,12 @@ impl World {
         // 상자는 그 방의 퍼즐이므로 두고 간다.
         self.level.crates.iter_mut().for_each(|c| c.held = false);
         self.level.floor_mut().garden.trip = None;
+        // 너새의 층계에서는 옆에서 보아도 겹치지 않게 앞뒤로 엇갈려 오른다.
+        let stage = at == garden::nest::START;
         for (p, way) in self.players.iter_mut().zip([-1.0, 1.0]) {
             let Some(p) = p else { continue };
             p.grind = None;
-            p.seat(at + out * 1.2 + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
+            p.seat(at + out * if stage { 1.6 - way * 0.5 } else { 1.2 } + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
         }
         // 앞 방에서 비출 것은 두고 간다.
         self.cinema.drop_cues();

@@ -63,6 +63,11 @@ fn ramp(t: f32, from: u32, to: u32) -> f32 {
 pub fn gate(c: &Curtain, t: f32, calm: bool) -> Veil {
     let now = c.before as f32 + (c.ticks - c.before) as f32 * t;
     let b = c.beats;
+    if c.room && c.to == Place::Roof {
+        // 새 1층의 방에는 저마다의 문이 있다. 낯선 성문을 겹치지 않고 어두워졌다 밝아지기만 한다.
+        let shown = ramp(now, b.dim, b.shut) * (1.0 - ramp(now, b.open, b.open + 24));
+        return Veil { show: Vec4::new(shown, 0.0, 0.0, place(c.to)), beat: Vec4::new(1.0, 1.0, 0.0, 0.0), ..Veil::default() };
+    }
     let opening = ((now - b.open as f32) / (b.clear - b.open) as f32).clamp(0.0, 1.0);
     let crest = ramp(now, b.swap + 2, b.swap + (b.open - b.swap) / 2 + 2) * (1.0 - ramp(now, b.open + 8, b.clear));
     if calm {

@@ -586,7 +586,8 @@ impl World {
     fn veils(&self, pivot: Vec3, folks: bool) -> Vec<Block> {
         let body = |center: Vec3, half: Vec3| Block { center, half, rot: Quat::IDENTITY, look: Look::Prop };
         let floor = self.level.floor.as_ref();
-        let lamps = floor.iter().flat_map(|f| &f.camps).map(|c| body(*c + Vec3::Y * 1.4, Vec3::new(0.8, 1.4, 0.8)));
+        // 너새의 무대의 등불은 이정표에서 비켜 서 있다. 이정표에 선 것으로 보면 막 올라선 사람의 앞이 늘 막힌다.
+        let lamps = floor.iter().flat_map(|f| f.camps.iter().filter(|c| f.place != Place::Roof || f.room(**c) != crate::garden::nest::ROOM)).map(|c| body(*c + Vec3::Y * 1.4, Vec3::new(0.8, 1.4, 0.8)));
         let ends = floor.iter().flat_map(|f| f.passages.iter().flat_map(|d| d.ends).chain(f.doors.iter().map(|d| (d.pos, Vec3::Z))));
         let arches = ends.map(|(at, out)| Block { rot: Quat::from_rotation_arc(Vec3::Z, out), ..body(at - out * 0.6 + Vec3::Y * 2.0, Vec3::new(1.9, 2.0, 1.1)) });
         let foes = self.level.enemies.iter().filter(|e| e.alive).map(|e| body(e.pos, Vec3::splat(1.0)));
@@ -611,7 +612,9 @@ impl World {
             let half = Vec3::new(b.half.x, (b.half.x.min(b.half.z) * 0.42).min(1.8).min(gap * 0.25), b.half.z);
             (half.y > 0.2).then(|| Block { center: foot - Vec3::Y * half.y, half, ..*b })
         });
-        lamps.chain(arches).chain(heroes).chain(others).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
+        // 눈이 바람기둥 속에 들면 날리는 것이 코앞을 덮는다.
+        let drafts = floor.iter().flat_map(|f| f.winds.iter().filter(|w| f.place == Place::Roof && f.room(w.pos) == crate::garden::nest::ROOM)).map(|w| body(w.pos + Vec3::Y * w.height / 2.0, Vec3::new(w.radius + 0.6, w.height / 2.0, w.radius + 0.6)));
+        lamps.chain(arches).chain(drafts).chain(heroes).chain(others).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
     }
 
     /// 눈이 지나는 길이 트인 정도. 1이면 비추는 것이 내내 보이고 눈이 벽에 닿지 않는다.

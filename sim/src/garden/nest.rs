@@ -20,6 +20,11 @@ pub const SPAN: [f32; 2] = SPANS[ROOM];
 pub const ROOM: usize = 5;
 /// 탑 속의 계단을 다 올라 나오는 자리. 바깥 지붕의 서쪽 끝이다.
 pub(crate) const START: Vec3 = Vec3::new(SPAN[0] + 4.6, 0.0, 0.0);
+/// 문턱에서 걸어 올라오는 거리와, 맨 위 디딤돌이 있는 자리, 디딤돌의 기울기. `ridge.py`의 `stair`와 같아야 한다.
+pub(crate) const RISE: f32 = 4.2;
+const STEP: [f32; 2] = [SPAN[0] + 3.4, 0.62];
+/// 가운데에 선 권양대의 돌 밑동의 높이. 그 위의 틀은 속이 트였다.
+pub const DRUM: f32 = 1.7;
 
 /// 떨어지는 뭉치와 거기서 남는 더미, 낱장의 크기. 그림도 이것으로 가려낸다.
 pub const HEAP: f32 = 1.11;
@@ -97,6 +102,11 @@ pub(crate) fn build(l: &mut Level) {
 /// 사람들이 너새의 무대에 있는지. 앞의 다섯 방에서는 너새가 잠들어 있고 방의 장치가 돈다.
 pub fn here(w: &World) -> bool {
     w.place() == Place::Roof && w.room() == Some(ROOM)
+}
+
+/// 층계의 `p`에 선 발이 지붕보다 낮은 만큼.
+pub(crate) fn below(p: Vec3) -> f32 {
+    (STEP[0] - p.x).max(0.0) * STEP[1]
 }
 
 /// 바람기둥 셋의 밑동.
@@ -532,7 +542,7 @@ mod tests {
                 if before != w.room() {
                     came += 1;
                     assert_eq!((before, w.room()), (Some(4), Some(ROOM)), "{who:?}");
-                    assert!(w.players.iter().flatten().all(|p| p.active() && p.pos.distance(START) < 2.0), "{who:?}");
+                    assert!(w.players.iter().flatten().all(|p| p.active() && p.pos.distance(START) < 2.5), "{who:?}");
                 }
                 assert!(w.finished.is_none() || boss(&mut w).hp <= 0.0 && w.level.floor.as_ref().unwrap().signed, "{who:?}");
             }
@@ -544,6 +554,55 @@ mod tests {
                 assert!(w.tick < 60 * 700);
             }
             assert!(w.party.cleared.contains(&Place::Roof), "{who:?}");
+        }))));
+    }
+
+    /// 레일에서 내릴 때도, 문으로 들어갈 때도, 층계로 올라설 때도 둘은 겹치지 않는다. 올라서는 동안과 그 뒤에 화면은 두 사람을 가리지 않고 담는다.
+    #[test]
+    fn they_go_through_the_door_side_by_side_and_in_sight() {
+        std::thread::scope(|all| [false, true].into_iter().flat_map(|calm| [&[0][..], &[1], &[0, 1]].map(|who| (calm, who))).for_each(|(calm, who)| drop(all.spawn(move || {
+            let mut w = wake(who[0], 13, 0.0, calm);
+            who[1..].iter().for_each(|&i| w.join(i));
+            let gap = |w: &World| match &w.players {
+                [Some(a), Some(b)] => a.pos.distance(b.pos),
+                _ => f32::MAX,
+            };
+            let (mut rode, mut before, mut jump) = (false, 0.0, 0f32);
+            while w.room() != Some(ROOM) {
+                before = gap(&w);
+                w.step([w.bot(0), w.bot(1)]);
+                assert!(w.time() < 60 * 200);
+                if rode && w.trip().is_none() && w.room() != Some(ROOM) {
+                    assert!(gap(&w) > 0.8, "내려설 때 {}", gap(&w));
+                }
+                rode = w.trip().is_some();
+                if w.room() != Some(ROOM) {
+                    jump = jump.max(w.cameras[who[0]].eye().distance(w.prev_cameras[who[0]].eye()));
+                }
+            }
+            println!("{calm} {who:?} 눈이 한 틱에 {jump:.2}m");
+            assert!(jump < 1.5, "{calm} {who:?} 화면이 튄다 {jump}");
+            assert!(before > 0.9, "들어갈 때 {before}");
+            // 보이지 않는 울은 빼고, 층계를 두른 낮은 벽은 `ridge.py`의 자리대로 본다.
+            let curb = |x: f32, z: f32, half: [f32; 2]| crate::level::Block { center: Vec3::new(START.x + x, -0.9, z), half: Vec3::new(half[0], 1.5, half[1]), rot: glam::Quat::IDENTITY, look: Look::Prop };
+            let walls = [curb(-3.4, 2.35, [2.3, 0.25]), curb(-3.4, -2.35, [2.3, 0.25]), curb(-5.5, 0.0, [0.25, 2.6])];
+            let mut hidden = 0;
+            for t in 0..200 {
+                w.step([Input::IDLE; 2]);
+                assert!(gap(&w) > 0.9, "올라설 때 {}", gap(&w));
+                let pose = w.cinema(1.0).unwrap_or(w.cameras[who[0]].pose());
+                // 막이 걷히기 전에는 아무것도 보이지 않는다.
+                if w.curtain().is_some_and(|c| c.ticks <= c.beats.open) {
+                    continue;
+                }
+                for p in w.players.iter().flatten() {
+                    let to = p.pos + Vec3::Y * 0.3 - pose.eye;
+                    assert!(to.angle_between(pose.target - pose.eye) < 0.7, "{calm} {who:?} {t}: 화면 밖 {}", p.pos);
+                    hidden += w.level.blocks.iter().filter(|b| b.solid() && !matches!(b.look, Look::Barrier | Look::Unseen)).chain(&walls).any(|b| b.ray(pose.eye, to).is_some_and(|(far, _)| far < 1.0)) as u32;
+                }
+            }
+            println!("{calm} {who:?} 가린 틱 {hidden}");
+            assert!(hidden < 6, "{calm} {who:?} {hidden}");
         }))));
     }
 

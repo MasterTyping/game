@@ -101,6 +101,8 @@ const BEHIND: Vec3 = Vec3::new(0.0, 4.3, 8.4);
 /// 뛰는 빠르기와 떨어지는 가속. 빠르기 15에서 12m를 난다.
 const HOP: f32 = 10.4;
 const FALL: f32 = 26.0;
+/// 레일의 끝에서 이만큼 앞부터 나란히 선다.
+const BERTH: f32 = 9.0;
 /// 옆 가닥으로 공중제비를 돌아 넘어가는 틱과, 그동안 몸을 끌어내리는 가속. 70cm쯤 뜬다.
 const SWAP: u32 = 24;
 const TUCK: f32 = 36.0;
@@ -300,6 +302,7 @@ impl World {
     pub(crate) fn grind(&mut self, i: usize, input: Input) -> bool {
         let solo = self.solo();
         let mate = self.trip().is_some_and(|t| self.players[1 - i].as_ref().is_some_and(|p| p.active()) && t.riders[1 - i].lost == 0);
+        let beside = self.trip().is_some_and(|t| self.players[1 - i].is_some() && t.riders[0].lane == t.riders[1].lane);
         let Some(Trip { course, far, open, riders, .. }) = self.level.floor.as_mut().and_then(|f| f.garden.trip.as_mut()) else { return false };
         let (Some(p), r) = (&mut self.players[i], &mut riders[i]) else { return false };
         let (course, far, before) = (*course, *far + ahead(i, solo), std::mem::replace(&mut r.held, input));
@@ -342,7 +345,9 @@ impl World {
                 }
             }
             spun = r.flip;
-            let off = r.lane as f32 - 1.0 - r.side;
+            // 뜰에 내려서기 전에는 같은 가닥에 탄 둘이 양옆으로 비켜, 겹치지 않고 나란히 선다.
+            let apart = if course.lands && beside { ((far - course.length()) / BERTH + 1.0).clamp(0.0, 1.0) * [-0.32, 0.32][i] } else { 0.0 };
+            let off = r.lane as f32 - 1.0 + apart - r.side;
             if r.swap > 0 {
                 // 넘어가는 것은 앞에서 빠르고, 도는 것은 고르다.
                 r.side += off * (2.0 / r.swap as f32).min(1.0);

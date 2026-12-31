@@ -10,7 +10,7 @@ struct Veil {
     light: vec4f,
     // 어둠이 덮은 정도, 구름이 덮은 정도, 구름을 뚫고 나아간 거리, 가는 곳의 번호
     show: vec4f,
-    // 문이 어둠에서 드러난 정도, 빈칸 둘, 입자가 흩날리는 정도
+    // 문이 어둠에서 드러난 정도, 성문 없이 어둡기만 하면 1, 빈칸, 입자가 흩날리는 정도
     beat: vec4f,
 }
 
@@ -484,7 +484,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let p = (at.xy * 2.0 - size) * vec2f(1.0, -1.0) / size.y;
     var out = vec4f(0.0);
     let door = veil.show.x;
-    if door > 0.0 {
+    if veil.beat.y > 0.0 {
+        out = vec4f(0.0, 0.0, 0.0, door);
+    } else if door > 0.0 {
         // 좁은 창에서는 문설주까지 보이게 조금 물러나고, 아주 넓은 창에서는 벽이 모자라지 않게 다가간다.
         let aspect = size.x / size.y;
         let half_high = min(clamp(1.35 / aspect, 1.0, 1.075), 2.44 / aspect);
