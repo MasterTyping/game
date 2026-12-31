@@ -608,10 +608,12 @@ mod tests {
                 w.step([Input::IDLE; 2]);
                 if w.place() != Place::Well { continue; }
                 seen[w.level.floor.as_ref().unwrap().well.scene as usize] += 1;
-                if seen[1] == 60 && w.players[1].is_none() { w.join(1); }
+                // 하나는 장면을 기다리는 사이에, 하나는 장면 가운데에 짝이 들어온다.
+                if seen[1 - n] == [60, 10][n] && w.players[1].is_none() { w.join(1); }
+                assert!(w.reveal.is_none() || w.level.floor.as_ref().unwrap().well.scene > 0, "{n} {t}");
                 assert!(t < 699 || (at(&w, 0).y - RADIUS - STOREY * 2.0).abs() < 0.1, "{n} {}", at(&w, 0));
             }
-            assert!(seen[1] >= 100 && seen[2] >= 100, "{n} {seen:?}");
+            assert!(w.players[1].is_some() && seen[1] >= 100 && seen[2] >= 100, "{n} {seen:?}");
         }
     }
 
