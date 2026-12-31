@@ -11,5 +11,10 @@ const LOFT: Hall = Hall { dim: 0.78, ..OPEN };
 // 달려온 골짜기가 1.5배로 멀어져 발밑에 있으니(`roof::crown`) 구름바다도 그만큼 내려간다: (-25 - 81) * 1.5.
 const CROWN: Hall = Hall { pit: -159.0, ..OPEN };
 
+/// 당목의 종탑. 벽은 `belfry`가 모형으로 세운다.
+pub const BELFRY: [Hall; 6] = [OPEN, INSIDE, INSIDE, INSIDE, OPEN, OPEN];
+// 탑 속이라 볕은 틈으로만 든다.
+const INSIDE: Hall = Hall { dim: 0.7, ..OPEN };
+
 /// 우물 마당. 볕은 열린 덮개와 창으로만 든다.
 pub const WELL: [Hall; 1] = [Hall { dim: 0.95, ..OPEN }];

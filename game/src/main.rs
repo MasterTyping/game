@@ -3,6 +3,7 @@
 mod anim;
 mod arms;
 mod ari;
+mod belfry;
 mod clock;
 mod critters;
 mod crystal;
@@ -1314,7 +1315,7 @@ fn track(world: &World) -> Track {
         Place::Heart | Place::Throne if fighting => Track::Finale,
         _ if fighting => Track::Boss,
         Place::Hub | Place::Shop => Track::Hub,
-        Place::Garden | Place::Rooms | Place::Roof | Place::Well => Track::Garden,
+        Place::Garden | Place::Rooms | Place::Roof | Place::Well | Place::Belfry => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Crystal => Track::Crystal,
         Place::Heart | Place::Throne => Track::Heart,
@@ -1478,7 +1479,7 @@ fn level() -> Level {
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {

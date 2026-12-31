@@ -105,7 +105,7 @@ pub fn polar(room: usize, p: Vec3) -> [f32; 2] {
 }
 
 /// 두 각의 사이(도).
-pub(crate) fn between(a: f32, b: f32) -> f32 {
+pub fn between(a: f32, b: f32) -> f32 {
     ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
 }
 
@@ -328,7 +328,7 @@ pub(crate) fn forward(w: &World, i: usize) -> Input {
 }
 
 /// 방마다의 길. 첫 것이 혼자 가는 길이고, 둘이면 1P가 첫 것을, 2P가 다음 것을 간다.
-fn roads(floor: &Floor, room: usize) -> &'static [[Vec<Vec3>; 2]] {
+pub fn roads(floor: &Floor, room: usize) -> &'static [[Vec<Vec3>; 2]] {
     match room {
         // 종탑을 지나온 사람에게 첫 방은 돌아가는 길이다.
         PORCH if floor.visited[PEAL] => &porch::BACK,

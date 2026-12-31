@@ -52,7 +52,7 @@ const ALL: [Species; 16] = {
 /// `nth`는 같은 종류의 적 가운데 몇 번째인지다. 저장하지 않으므로 배치가 바뀌면 함께 바뀐다.
 pub fn pick(place: Place, kind: EnemyKind, nth: usize) -> Species {
     let floor = match place {
-        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well => 0,
+        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry => 0,
         Place::Clock => 1,
         Place::Crystal => 2,
         Place::Heart | Place::Throne => 3,

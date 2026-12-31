@@ -2525,6 +2525,9 @@ def write(path, meshes, sheets):
 
     out = {"asset": {"version": "2.0", "generator": "village.py"}, "scene": 0, "meshes": [], "nodes": [], "materials": [], "textures": [], "images": []}
     for slot in SLOTS:
+        if slot not in sheets:  # 함께 실리는 다른 GLB의 그림을 이름으로 빌린다
+            out["materials"].append({"name": slot, "pbrMetallicRoughness": {"metallicFactor": 0}})
+            continue
         base, skin = sheets[slot]
         cut = slot in CUT
         for name, data, alpha in ((slot, base, cut), (slot + "Skin", encode(np.clip(skin, 0, 1)), False)):

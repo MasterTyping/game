@@ -138,6 +138,16 @@ def passage(half, high):
     return out
 
 
+def boards(half, high):
+    """문을 막은 비계목 셋."""
+    out = []
+    out.append(beam((-half - 0.75, 0.05, 0.42), (half + 0.35, high - 0.35, 0.10), 0.24, 0.20, "Oak", (0, 0, 1), 1))
+    out.append(beam((half + 0.75, 0.05, 0.34), (-half - 0.30, high - 0.75, 0.16), 0.22, 0.20, "Oak", (0, 0, 1), 1))
+    out.append(beam((-half - 0.6, 1.25, 0.20), (half + 0.6, 1.32, 0.20), 0.20, 0.18, "Oak", (0, 1, 0), 1))
+    out += [block(0.09, 0.09, 0.05, "Iron").spin(45, "z").move(s * (half + 0.2), 1.28, 0.32) for s in (-1, 1)]
+    return out
+
+
 def opening(a, y, half, spring):
     out = [framed(flat_path(4), 4, y * 0, half, spring, 60)]
     high = spring + half + 0.15
@@ -146,11 +156,8 @@ def opening(a, y, half, spring):
     else:
         out += recess(half, high, 0.9)
         out.append(g.leaf(2 * half + 0.3, high).move(0, 0, 0).spin(180).move(0, 0, -0.62))
-    if a != 189 and y > 8:  # 비계목 둘을 엇질러 박아 막았다. 위층의 밧줄이 풀려야 걷힌다
-        out.append(beam((-half - 0.75, 0.05, 0.42), (half + 0.35, high - 0.35, 0.10), 0.24, 0.20, "Oak", (0, 0, 1), 1))
-        out.append(beam((half + 0.75, 0.05, 0.34), (-half - 0.30, high - 0.75, 0.16), 0.22, 0.20, "Oak", (0, 0, 1), 1))
-        out.append(beam((-half - 0.6, 1.25, 0.20), (half + 0.6, 1.32, 0.20), 0.20, 0.18, "Oak", (0, 1, 0), 1))
-        out += [block(0.09, 0.09, 0.05, "Iron").spin(45, "z").move(s * (half + 0.2), 1.28, 0.32) for s in (-1, 1)]
+    if a not in (171, 189) and y > 8:  # 비계목 둘을 엇질러 박아 막았다. 위층의 밧줄이 풀려야 걷힌다
+        out += boards(half, high)
     if y == 0:
         out += [beam((-half - 0.5, h, -0.35), (half + 0.5, h, -0.35), 0.22, 0.2, "Oak", (0, 1, 0), 1) for h in (0.9, 1.9)]
     m = join(out)
@@ -730,6 +737,7 @@ MODELS = {
     "WellBalconyA": lambda: balcony(RIM, None, 8), "WellBalconyB": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 16, (-1, 1)), "WellGallery": lambda: balcony(SHALLOW, None, 0),
     "WellCrown": crown, "WellCover": leaf, "WellTable": table, "WellBowl": bowl, "WellFull": lambda: bowl(True), "WellStall": stall, "WellStack": stack,
     "CastleSouth": lambda: far(turret(2.6, False), 81), "CastleNorth": lambda: far(turret(-2.6, True), 82), "CastleNave": lambda: far(nave(), 83), "CastleCrane": crane, "CastleLights": lights,
+    "WellBar": lambda: hung(join(boards(1.10, 3.45)), 171, 0),
 }
 
 

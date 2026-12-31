@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKi
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, weather, well, works, worn};
+use crate::{belfry, clock, crystal, devices, dressing, forms, fx, garden, golem, hall, heart, hub, roof, rooms, shops, spells, punch, theatre, throne, weather, well, works, worn};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -259,6 +259,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Rooms => rooms::decor(&mut out, level),
             Place::Roof => roof::decor(&mut out, level),
             Place::Well => well::decor(&mut out),
+            Place::Belfry => belfry::decor(&mut out),
             Place::Shop => shops::decor(&mut out, floor.keep),
         }
     } else {
@@ -323,7 +324,7 @@ pub(crate) fn theme(place: Place) -> &'static Theme {
         Place::Crystal => &crystal::THEME,
         Place::Heart => &heart::THEME,
         Place::Throne => &throne::THEME,
-        Place::Roof | Place::Well => &roof::THEME,
+        Place::Roof | Place::Well | Place::Belfry => &roof::THEME,
     }
 }
 
@@ -549,7 +550,7 @@ fn doorway(out: &mut Vec<Instance>, world: &World, foot: Vec3, turn: Quat, color
 /// 방과 방을 잇는 문. 스위치로 여는 문은 스위치와 같은 색이다.
 fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     // 바위 문 사이는 저절로 건너므로 빛나는 문을 세우지 않는다.
-    if floor.place == Place::Roof {
+    if matches!(floor.place, Place::Roof | Place::Belfry) {
         return;
     }
     for door in &floor.passages {
@@ -1314,7 +1315,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 방금 켜진 뒤 지난 틱. 이어 하는 판에서는 다 켜져 있다.
         let age = || world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
         if old {
-            let at = if floor.place == Place::Well { well::shrine(i, at) } else { sim::roof::shrine(i, at) };
+            let at = match floor.place { Place::Well => well::shrine(i, at), Place::Belfry => sim::belfry::shrine(i, at), _ => sim::roof::shrine(i, at) };
             // 너새의 무대의 등롱은 딛고 선 지붕과 함께 떨어진다.
             let down = if floor.place == Place::Roof && floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
             if let Some(down) = down {
@@ -1531,7 +1532,7 @@ pub fn actors(
         let size = 2.3 * (1.0 - rest.powi(3) * 0.3 + 0.25 * (rest * PI).sin());
         out.push(instance(Globe, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
     }
-    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && world.place() != Place::Roof) {
+    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && !matches!(world.place(), Place::Roof | Place::Belfry)) {
         rooms::orb_film(&mut out, s.pos, time);
     }
     for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && world.place() != Place::Roof) {
@@ -1679,6 +1680,7 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 // 둘째 방의 바퀴와 셋째 방의 발걸이는 `roof::gutter`와 `roof::loft`가 그린다.
                 SwitchKind::Orb(_) | SwitchKind::Vane if world.place() == Place::Roof && s.group >= sim::roof::gutter::WIND => {}
                 SwitchKind::Orb(_) if world.place() == Place::Roof => roof::gear(rig.out, at, on, time),
+                SwitchKind::Orb(_) | SwitchKind::Touch if world.place() == Place::Belfry => belfry::gear(rig.out, s, on, time),
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {
                     if !on {

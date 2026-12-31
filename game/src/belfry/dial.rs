@@ -1,0 +1,33 @@
+//! 당목의 무대의 모습. 자리와 규칙은 `sim::belfry::dial`, 모형은 `assets/scans/bel_dial.py`가 정한다.
+
+use glam::{Quat, Vec3};
+use sim::World;
+use sim::belfry::{AXIS, DIAL, OUTER, STOREY, turn};
+
+use crate::render::Instance;
+use crate::roof::put;
+use crate::shapes::Shape::{self, *};
+
+/// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
+pub const PARTS: &[(Shape, &str)] = &[(DiaHour, "DiaHour"), (DiaMid, "DiaMid"), (DiaPath, "DiaPath")];
+
+/// 움직이지 않는 것.
+pub fn decor(out: &mut Vec<Instance>) {
+    let axis = AXIS[DIAL];
+    (0..12).for_each(|n| put(out, DiaHour, axis, turn(n as f32 * 30.0), Vec3::ONE));
+    put(out, DiaMid, axis, Quat::IDENTITY, Vec3::ONE);
+    put(out, DiaPath, axis - Vec3::X * 33.5, Quat::IDENTITY, Vec3::ONE);
+    // 나온 탑. 큰 문이 길의 끝에 선다.
+    let tower = axis - Vec3::X * (39.0 + OUTER);
+    for k in 0..8 {
+        let a = k as f32 * 45.0;
+        for n in -1..6 {
+            put(out, if k == 0 && n == 0 { BelOuterGate } else { BelOuter }, tower + Vec3::Y * STOREY * n as f32, turn(a), Vec3::ONE);
+        }
+    }
+    put(out, BelDoor, axis - Vec3::X * (39.0 + OUTER - 44.0), turn(180.0), Vec3::ONE);
+    (0..24).for_each(|k| put(out, BelParapet, tower + Vec3::Y * STOREY * 6.0, turn(k as f32 * 15.0), Vec3::ONE));
+}
+
+/// 매 프레임 그리는 장치.
+pub fn scene(_: &mut Vec<Instance>, _: &World, _: f32, _: f32) {}
