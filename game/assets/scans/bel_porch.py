@@ -312,12 +312,12 @@ def leather(w, h, seed, worn):
     straps += [v.bar(np.array((s * w * 0.47, -0.30 - h * 0.42, 0.04)), np.array((s * w * (0.52 + 0.1 * worn), -0.30 - h * (0.55 + 0.25 * worn), 0.03)), 0.03, "Dark") for s in (-1, 1)]
     m = join([v.smooth(m, 60)] + straps)
     if worn:
-        m.tint(0.80, 0.56, 0.38)
+        m.tint(0.46, 0.31, 0.21)
         n = g.solid_noise(m.p * (1, 0.5, 1), 2.4, seed) + 0.8 * (m.p[..., 1] < -0.75)
         g.blend(m, b.ease(0.0, 1.0, n) * 0.75, (0.20, 0.16, 0.13))
     else:  # 뻣뻣한 새것. 어깨에 먼지만 앉았다
-        m.tint(1.55, 1.18, 0.80)
-        g.blend(m, b.ease(-0.75, -0.30, m.p[..., 1] + 0.1 * g.solid_noise(m.p, 5.0, seed)) * 0.6, (1.35, 1.28, 1.15))
+        m = skinned(m, "Hewn", 2.5).tint(0.86, 0.66, 0.42)
+        g.blend(m, b.ease(-0.75, -0.30, m.p[..., 1] + 0.1 * g.solid_noise(m.p, 5.0, seed)) * 0.6, (1.16, 1.30, 1.55))
     m.c = np.clip(m.c, 0, 1)
     return m
 
@@ -351,11 +351,96 @@ def weight():
     return join([b.finish(m, 2320), oiled(v.refine(join(metal), 0.4), 2321)])
 
 
+# --- 발치의 가로대와 벽의 옷 -----------------------------------------------------------
+
+def post():
+    """가로대를 문 기둥. 원점은 바닥이고 가로대의 축이 0.95 높이다. x가 계단으로 드는 쪽이다."""
+    m = [beam((x, 0, 0), (x, 2.35, 0), 0.17, 0.26, "Oak", detail=2) for x in (-0.22, 0.22)]
+    m += [beam((-0.34, 2.28, 0), (0.34, 2.28, 0), 0.24, 0.16, "Oak", detail=1), beam((-0.9, 0.08, 0), (0.9, 0.08, 0), 0.24, 0.18, "Dark", detail=1)]
+    m += [beam((s * 0.82, 0.14, 0), (s * 0.24, 1.25, 0), 0.13, 0.14, "Dark", detail=1) for s in (-1, 1)]
+    metal = [lay([(-0.40, 0), (-0.40, 0.055), (0.40, 0.055), (0.40, 0)], "Iron", 12).move(0, 0.95, 0)] + [iron(0.05, 0.30, 0.30).move(s * 0.32, 0.95, 0) for s in (-1, 1)]
+    rock = [stone(0.55, 0.30, 0.62, 80, 0.05, 0.15, 8, "Mossy" if s < 0 else "Hewn").move(s * 0.72, 0.12, 0) for s in (-1, 1)]
+    return join([wooden(m, 2330), oiled(v.refine(join(metal), 0.4), 2331), b.finish(rock, 2332)])
+
+
+def bar():
+    """누운 계단의 발치를 막는 살문. 원점이 축이고 +z로 뻗는다. 반대쪽 끝의 돌이 무게를 던다."""
+    m = [beam((0, 0, -0.95), (0, 0, 4.85), 0.15, 0.20, "Oak", detail=2), beam((0, -0.66, 0.42), (0, -0.66, 4.75), 0.10, 0.13, "Oak", detail=2)]
+    m += [beam((0, 0.02, z), (0, -0.76, z), 0.07, 0.11, "Dark", (0, 0, 1), 1).tint(g.dice.uniform(0.7, 1.0)) for z in np.arange(0.55, 4.8, 0.52)]
+    m.append(beam((0.06, -0.60, 0.5), (0.06, -0.06, 4.5), 0.05, 0.10, "Dark", detail=1))
+    metal = [iron(0.19, 0.24, 0.08).move(0, 0, z) for z in (-0.42, 0.34, 2.4, 4.6)] + [v.hoop(0.10, 0.045).move(0, 0.18, 4.6)]
+    metal += [iron(0.05, 0.34, 0.06).move(x, -0.20, -0.72) for x in (-0.13, 0.13)]
+    return join([wooden(m, 2340), oiled(v.refine(join(metal), 0.4), 2341), b.finish([stone(0.52, 0.42, 0.44, 90, 0.05, 0.16, 9).move(0, -0.52, -0.72)], 2342)])
+
+
+def lime(seed, window):
+    """45도짜리 벽에 남은 누런 회. 습기에 들떠 너덜너덜하게 떨어지고 막돌이 드러났다. 원점은 탑의 축이고 층의 바닥이 y 0이다."""
+    r, step = b.WALL - 0.13, 0.30
+    arc, high = np.radians(np.linspace(-21.2, 21.2, 52)), np.arange(2.30, 6.50, step)
+    a, y = np.meshgrid(arc, high)
+    p = np.stack([r * np.cos(a), y, -r * np.sin(a)], -1)
+    f = 0.10 + g.solid_noise(p, 0.30, seed) + 0.55 * g.solid_noise(p, 0.9, seed + 1) + 0.25 * g.solid_noise(p, 2.4, seed + 2)
+    f += 0.45 * np.minimum(1, (y - 2.3) / 0.9) - 0.35 + 0.2 * (y > 5.6)
+    if window:
+        f = np.minimum(f, 2.2 * (np.hypot(r * np.sin(a) / 1.0, (y - 3.85) / 1.75) - 1))
+    tris, rim = [], []
+    for j in range(len(high) - 1):
+        for i in range(len(arc) - 1):
+            for t in (((j, i), (j, i + 1), (j + 1, i + 1)), ((j, i), (j + 1, i + 1), (j + 1, i))):
+                poly, cut = [], []
+                for k in range(3):
+                    u, w = t[k], t[(k + 1) % 3]
+                    if f[u] >= 0:
+                        poly.append(p[u])
+                    if (f[u] >= 0) != (f[w] >= 0):
+                        cut.append(p[u] + (p[w] - p[u]) * f[u] / (f[u] - f[w]))
+                        poly.append(cut[-1])
+                tris += [(poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1)]
+                if len(cut) == 2:  # 떨어진 가의 두께
+                    back = [q * (1 + 0.13 / r, 1, 1 + 0.13 / r) for q in cut]
+                    rim += [(cut[0], cut[1], back[1]), (cut[0], back[1], back[0]), (cut[1], cut[0], back[1]), (cut[0], back[0], back[1])]
+    face = quads(np.array(tris).reshape(-1, 3), [(k, k + 1, k + 2) for k in range(0, 3 * len(tris), 3)], "Hewn")
+    if (face.n[:, 0] * -face.p[:, 0]).sum(-1).mean() < 0:  # 안을 본다
+        face = quads(np.array(tris).reshape(-1, 3), [(k, k + 2, k + 1) for k in range(0, 3 * len(tris), 3)], "Hewn")
+    face = v.smooth(skinned(face, "Hewn", 5.0), 60)
+    # 위는 등의 그을음, 아래는 습기, 사이로 흘러내린 물때
+    n = 0.6 * g.solid_noise(face.p, 0.5, seed + 3) + 0.5 * g.solid_noise(face.p * (1, 0.12, 1), 1.9, seed + 4)
+    g.blend(face, b.ease(4.6, 6.6, face.p[..., 1] + 0.9 * n) * 0.75, (0.42, 0.36, 0.30))
+    g.blend(face, b.ease(0.1, 0.9, n) * 0.55, (0.58, 0.50, 0.40))
+    g.blend(face, b.ease(3.6, 2.4, face.p[..., 1] + 0.6 * n) * 0.6, (0.62, 0.64, 0.50))
+    edge = skinned(quads(np.array(rim).reshape(-1, 3), [(k, k + 1, k + 2) for k in range(0, 3 * len(rim), 3)], "Hewn"), "Hewn").tint(0.55, 0.50, 0.42)
+    return join([face, edge])
+
+
+def dado():
+    """45도짜리 벽의 발에 두른 판자. 종지기들이 줄 타래를 걸던 데다. 몇 장은 떨어졌다. 원점은 탑의 축이고 바닥이 y 0이다."""
+    m, metal, goods, a = [], [], [], -20.6
+    r = b.WALL - 0.24
+    while a < 20.6:
+        w = g.dice.uniform(0.24, 0.38)
+        wide = math.degrees(w / r)
+        if g.dice.random() > 0.12:
+            top = 2.12 if g.dice.random() > 0.10 else g.dice.uniform(0.9, 1.7)
+            m.append(hung(beam((0, 0.03, 0), (0, top, 0), w - 0.02, 0.05, "Dark" if g.dice.random() < 0.4 else "Oak", (0, 0, 1), 1).tint(g.dice.uniform(0.55, 1.0)).spin(g.dice.normal(0, 0.6), "z"), a + wide / 2, 0, r))
+        a += wide
+    for q in np.arange(-21, 20.9, 6.0):
+        for y, h, d in ((0.16, 0.24, 0.14), (1.30, 0.13, 0.10), (2.16, 0.12, 0.22)):
+            m.append(beam(at(r - 0.06, q - 0.1, y), at(r - 0.06, q + 6.1, y), d, h, "Oak", (0, 1, 0), 1))
+    for q in (-15.0, -11.5, 6.0, 13.0):  # 못에 걸린 줄 타래
+        metal.append(hung(iron(0.05, 0.05, 0.34).move(0, 0, 0.22), q, 1.86, r))
+        z, long = g.dice.uniform(0.24, 0.32), g.dice.uniform(1.5, 1.9)
+        for k in range(4):
+            coil = turned([(z + 0.03 * math.sin(t), 0.03 * math.cos(t)) for t in np.linspace(0, 2 * math.pi, 6)], "Dark", 18).spin(90, "x").scale(1, long, 1).tint(1.0, 0.86, 0.66)
+            goods.append(hung(coil.spin(g.dice.uniform(-5, 5), "z").move(0.02 * k - 0.03, 1.88 - z * long, 0.15 + 0.05 * k), q, 0, r))
+    return join([wooden(m, 2350, 0.7), oiled(v.refine(join(metal), 0.4), 2351)] + goods)
+
+
 MODELS = {
     "PorBankOut": lambda: bank(OUTER, 1, 2100), "PorBankIn": lambda: bank(INNER, 0, 2140), "PorSill": sill,
     "PorFold": fold, "PorSole": sole, "PorHead": lambda: head(1), "PorHeadB": lambda: head(-1),
     "PorShaft": shaft, "PorSheave": sheave, "PorGantry": gantry, "PorElbow": elbow,
     "PorGrille": grille, "PorThroat": throat, "PorCradle": cradle, "PorRack": rack, "PorWeight": weight,
+    "PorPost": post, "PorBar": bar, "PorLime": lambda: lime(2360, False), "PorLimeB": lambda: lime(2380, True), "PorDado": dado,
 }
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::belfry::porch::{BANKS, BELL, BROAD, FLIGHTS, HANGS, KEYS, LANES, LOOSE, RACK, RING, SHAFT_AT, SLIP, STAND, lifts, stand};
+use sim::belfry::porch::{BANKS, BELL, BROAD, FLIGHTS, HANGS, KEYS, LANES, LOOSE, RACK, RING, SHAFT_AT, SLIP, STAND, bar, lifts, stand};
 use sim::belfry::{AXIS, FLIGHT, GATE, PORCH, STOREY, UPPER, WALL, mirror, spot, turn};
 #[cfg(test)]
 use sim::belfry::{between, polar};
@@ -38,6 +38,11 @@ pub const PARTS: &[(Shape, &str)] = &[
     (PorCradle, "PorCradle"),
     (PorRack, "PorRack"),
     (PorWeight, "PorWeight"),
+    (PorPost, "PorPost"),
+    (PorBar, "PorBar"),
+    (PorLime, "PorLime"),
+    (PorLimeB, "PorLimeB"),
+    (PorDado, "PorDado"),
 ];
 
 /// 종의 고리가 입보다 높은 만큼.
@@ -50,9 +55,11 @@ const ELBOWS: [[f32; 3]; 4] = [[20.4, 326.0, 12.7], [20.4, 345.6, 12.3], [20.4, 
 const LOAD: [f32; 2] = [11.35, 2.97];
 /// 벽의 창(`BelWall2`) 가운데 이 방에서 보이는 것의 각과 가운데 높이. 안개 낀 낮빛이 든다.
 const WINDOWS: [[f32; 2]; 2] = [[45.0, 10.6], [270.0, 10.6]];
+/// 회의 빛깔. 돌의 그림을 밝고 누렇게 바랜다.
+const LIME: Vec3 = Vec3::new(2.1, 1.75, 1.25);
 const DAY: u32 = 0xc4d2dc;
-/// 들보에 사슬로 매단 등의 고리. 두 계단의 머리와 종의 두 옆을 비춘다.
-const HUNG: [Vec3; 4] = [Vec3::new(0.0, 9.3, 11.0), Vec3::new(0.0, 9.3, -11.0), Vec3::new(-5.6, 6.6, 0.0), Vec3::new(6.6, 7.2, 0.0)];
+/// 들보에 사슬로 매단 등의 고리. 두 계단의 머리와 종 곁을 비춘다. 들어선 데서 두 문을 보는 줄은 비운다.
+const HUNG: [Vec3; 4] = [Vec3::new(0.0, 9.3, 11.0), Vec3::new(0.0, 9.3, -11.0), Vec3::new(-3.6, 9.0, -6.2), Vec3::new(3.6, 9.0, -6.2)];
 
 /// 움직이지 않는 것.
 pub fn decor(out: &mut Vec<Instance>) {
@@ -65,6 +72,15 @@ pub fn decor(out: &mut Vec<Instance>) {
     put(out, VilArch, BANKS[0][0] + way * 0.2, Quat::from_rotation_y((-way.x).atan2(-way.z)), Vec3::ONE);
     put(out, PorRack, spot(PORCH, RACK[0], RACK[1], 0.0), turn(RACK[1]), Vec3::ONE);
     out.last_mut().unwrap().color *= Vec3::splat(2.2).extend(1.0);
+    // 벽의 발에 두른 판자와 그 위에 남은 누런 회. 문이 있는 데는 비었다.
+    for a in [45.0, 90.0, 135.0, 225.0, 270.0, 315.0] {
+        put(out, PorDado, axis, turn(a), Vec3::ONE);
+        for y in if a == 315.0 { &[0.0][..] } else { &[0.0, STOREY] } {
+            let window = *y > 0.0 && WINDOWS.iter().any(|w| w[0] == a);
+            put(out, if window || a == 135.0 { PorLimeB } else { PorLime }, axis + Vec3::Y * *y, turn(a), Vec3::ONE);
+            out.last_mut().unwrap().color *= LIME.extend(1.0);
+        }
+    }
     // 천장의 두 들보와 거기에 매단 등
     put(out, PorGantry, axis, Quat::IDENTITY, Vec3::ONE);
     for at in HUNG {
@@ -129,6 +145,16 @@ fn stair(out: &mut Vec<Instance>, room: usize, side: f32, up: f32) -> Vec3 {
     foot + rot * Vec3::new(STAND[0] - 1.15, 0.6, 0.0)
 }
 
+/// 계단의 발치를 막는 가로대와 그 기둥. 계단과 같은 사슬 도르래에 매여 함께 오르내린다.
+fn gate(out: &mut Vec<Instance>, room: usize, side: f32, up: f32) {
+    let (at, rot) = bar(side, 1.0 - up);
+    let at = at - AXIS[PORCH] + AXIS[room];
+    let face = if side > 0.0 { Quat::IDENTITY } else { Quat::from_rotation_y(FRAC_PI_2 * 2.0) };
+    put(out, PorPost, at.with_y(0.0), stand(side, 0.0).1 * face, Vec3::ONE);
+    put(out, PorBar, at, rot * face, Vec3::ONE);
+    devices::cord(out, CordChain, at + rot * Vec3::new(0.0, 0.28, 4.6 * side), AXIS[room] + Vec3::new(0.95 * side, SHAFT_AT + 0.05, 16.3 * side + 0.27 * side), 1.0);
+}
+
 /// 앉거나 매달린 큰 종. `sunk`가 1이면 받침에 앉았다.
 fn bell(out: &mut Vec<Instance>, room: usize, sunk: f32, sway: f32) -> Vec3 {
     let top = AXIS[room] + Vec3::Y * (HANGS[0] + (HANGS[1] - HANGS[0]) * sunk + CROWN);
@@ -172,6 +198,7 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
         // 이 방을 푼 다음의 모습: 종이 내려앉으며 오른쪽 계단을 세워 두었다.
         if room != PORCH {
             stair(out, room, side, side.max(0.0));
+            gate(out, room, side, side.max(0.0));
         }
     }
     if room != PORCH {
@@ -203,6 +230,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     // 두 계단과, 고삐처럼 모여 도르래를 넘어 북에 반대로 감긴 사슬
     for (side, up) in [(1.0, right), (-1.0, left)] {
         let tip = stair(out, PORCH, side, up);
+        gate(out, PORCH, side, up);
         let wide = stand(side, 0.0).1 * Vec3::Z * 2.03;
         let pulley = axis + Vec3::new(0.95 * side, SHAFT_AT + 0.05, 16.3 * side);
         let knot = tip + (pulley - tip).normalize() * 3.6;
@@ -278,22 +306,26 @@ pub fn glow(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
     let axis = AXIS[PORCH];
     // 둑길에서 드는 데와 두 창으로 안개 낀 낮빛이 번진다.
     let inside = world.players.iter().flatten().map(|p| ((24.0 - p.pos.with_y(0.0).distance(axis)) / 6.0).clamp(0.0, 1.0)).fold(0.0, f32::max);
-    mood.low *= 1.0 + 1.0 * inside;
-    mood.high *= 1.0 + 1.3 * inside;
+    mood.low *= 1.0 + 1.7 * inside;
+    mood.high *= 1.0 + 1.9 * inside;
+    // 화면마다 가까운 등 열만 비추므로, 사람에게서 먼 벽등은 서서히 거두어 두 문과 종의 빛이 멀리서도 남게 한다.
+    lamps.retain_mut(|l| {
+        let far = world.players.iter().flatten().map(|p| p.pos.distance(l.at)).fold(f32::MAX, f32::min);
+        l.color *= ((13.0 - far) / 4.0).clamp(0.0, 1.0);
+        far < 13.0
+    });
     let warm = Vec3::new(1.0, 0.68, 0.36);
     let mut light = |at: Vec3, radius: f32, color: Vec3| lamps.push(Lamp { at, radius, color, seed: at.x + at.z });
-    for at in HUNG {
-        light(axis + at - Vec3::Y * 0.8, 19.0, warm * 60.0);
+    // 두 계단의 머리에 매단 등
+    for at in &HUNG[..2] {
+        light(axis + *at - Vec3::Y * 0.8, 19.0, warm * 60.0);
     }
-    // 종 앞의 등은 놋쇠에 되비쳐 통의 한가운데를 넓게 비춘다.
+    // 종 곁의 두 등은 놋쇠에 되비쳐 통의 한가운데를 넓게 비춘다.
     light(axis + Vec3::new(-7.0, 6.4, 0.0), 32.0, warm * 120.0);
-    for a in DOORWAY {
-        light(spot(PORCH, 19.4, a, STOREY + 3.0), 13.0, warm * 26.0);
-    }
-    for [a, y] in WINDOWS {
-        light(spot(PORCH, 17.4, a, y - 1.2), 14.0, Vec3::new(0.86, 0.90, 0.94) * 22.0);
-    }
-    light(axis + Vec3::new(20.2, 1.5, 0.0), 13.0, Vec3::new(1.0, 0.56, 0.24) * (16.0 + 26.0 * lifts(world, t)[1]));
+    light(spot(PORCH, 18.2, 0.0, STOREY + 3.2), 18.0, warm * 110.0);
+    light(axis + Vec3::new(20.2, 1.5, 0.0), 16.0, Vec3::new(1.0, 0.56, 0.24) * (44.0 + 34.0 * lifts(world, t)[1]));
+    // 무게추는 등이 닿지 않는 벽에 걸려 있다. 그 밑의 이정표 등이 비춘다.
+    light(spot(PORCH, 18.6, 322.0, STOREY + 2.4), 9.0, warm * 22.0);
 }
 
 const fn note(voice: &'static crate::sound::Voice, at: f32, len: f32, from: f32, to: f32, gain: f32) -> Note {

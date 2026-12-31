@@ -1418,6 +1418,11 @@ pub enum Shape {
     PorCradle,
     PorRack,
     PorWeight,
+    PorPost,
+    PorBar,
+    PorLime,
+    PorLimeB,
+    PorDado,
     // 저울 우물
     // 돌 켜는 통
     // 당직 숙소
