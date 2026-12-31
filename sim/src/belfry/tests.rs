@@ -152,6 +152,14 @@ fn forward_alone_reaches_the_next_machine() {
     }))));
 }
 
+/// 방을 나가던 쪽과 들어선 쪽이 반대여도 화면이 새 방의 앞을 본다. 첫 이정표에서 끝까지 앞만 누르고 간다.
+#[test]
+fn forward_alone_walks_the_whole_floor() {
+    let mut w = wake(&[0], 0, 0.0);
+    assert!(run(&mut w, 60 * 120, |w, i| if i == 0 { forward(w, i) } else { Input::IDLE }, |w| w.finished.is_some()), "{:?}", places(&w));
+    assert_eq!(w.falls, 0);
+}
+
 /// 짝이 어느 방에서 들어오든 떠나든 길이 막히지 않는다.
 #[test]
 fn partner_may_join_or_leave() {

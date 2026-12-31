@@ -71,8 +71,6 @@ pub const FLIP_TICKS: u32 = 22;
 const FALL_SPEED: f32 = 30.0;
 const GRACE_TICKS: u32 = 6; // 코요테 타임과 점프 버퍼
 const FLOOR_NORMAL_Y: f32 = 0.7;
-/// 이보다 누운 면은 느린 걸음으로도 오른다. 25도쯤이다.
-const STEEP_NORMAL_Y: f32 = 0.9;
 const SNAP: f32 = 0.4;
 
 // 전투 조절값.
@@ -700,15 +698,8 @@ impl Player {
             && let Some(g) = level.ground_below(self.pos)
             && g.normal.y > FLOOR_NORMAL_Y
             && g.dist <= RADIUS / g.normal.y + snap
-            // 가파른 덩굴이나 계단에 첫발을 올린 사람을 평지로 도로 붙이면 거기에 묻혀 제자리에 갇힌다.
-            && (g.look == Look::Vine || !level.blocks.iter().any(|b| {
-                let at = self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist);
-                match b.look {
-                    Look::Vine => b.push_out(at, RADIUS + 0.02).is_some(),
-                    Look::Stage => b.push_out(at, RADIUS - 0.005).is_some_and(|(n, _)| (FLOOR_NORMAL_Y..STEEP_NORMAL_Y).contains(&n.y)),
-                    _ => false,
-                }
-            }))
+            // 가파른 덩굴에 첫발을 올린 사람을 평지로 도로 붙이면 덩굴에 묻혀 제자리에 갇힌다.
+            && (g.look == Look::Vine || !level.blocks.iter().any(|b| b.look == Look::Vine && b.push_out(self.pos + Vec3::Y * (RADIUS / g.normal.y - g.dist), RADIUS + 0.02).is_some()))
         {
             self.pos.y += RADIUS / g.normal.y - g.dist;
             self.ground = Some(g.normal);
@@ -1252,6 +1243,8 @@ impl World {
             p.grind = None;
             p.seat(at + out * if stage { 1.6 - way * 0.5 } else { 1.2 } + out.cross(Vec3::Y) * way * 0.9 + Vec3::Y * RADIUS, out);
         }
+        // 보던 쪽으로 앞을 정하는 화면이 떠난 방의 쪽을 이어받아 뒤를 보지 않게 한다.
+        self.cameras.iter_mut().for_each(|c| c.dir = out);
         // 앞 방에서 비출 것은 두고 간다.
         self.cinema.drop_cues();
         self.cut_cameras();

@@ -20,7 +20,7 @@ pub const WIND: [[f32; 2]; 2] = [[194.0, 468.0], [28.0, CROWN]];
 /// 마당에 올라서는 아귀의 각. 한 바퀴 뒤의 눈이 바닥을 뚫지 않고 따라 올라올 만큼 비어 있다.
 pub const HATCH: [f32; 2] = [-14.0, 108.0];
 /// 마당의 바닥이 비어 있는 안팎의 반지름.
-pub const MOUTH: [f32; 2] = [5.6, 12.4];
+pub const MOUTH: [f32; 2] = [5.6, 13.2];
 
 /// 종탑을 올라 마당을 돌고 지붕 길을 내려와 윗문까지. 한 줄로 이어진다.
 pub static LINES: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {

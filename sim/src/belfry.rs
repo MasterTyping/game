@@ -161,10 +161,18 @@ pub fn flight(room: usize, side: f32, from: f32, low: f32) -> [Vec3; 2] {
     [spot(room, LANE, side * from, low), spot(room, LANE, side * (from + FLIGHT), low + STOREY)]
 }
 
+/// 계단 발치에 비스듬히 괸 디딤돌의 두 끝. 28도의 비탈은 가만히 섰다 걷는 사람을 바닥에 도로 붙여 막으므로 기울기를 둘로 나눈다.
+pub fn sill([foot, top]: [Vec3; 2]) -> [Vec3; 2] {
+    let along = (top - foot).normalize();
+    [foot - along.with_y(0.0).normalize() * 1.1, foot + along * 1.1]
+}
+
 /// 두 나선의 계단 한 짝. 발치와 꼭대기의 쐐기 틈은 층계참이 덮는다.
 pub(crate) fn flights(l: &mut Level, room: usize, [from, low]: [f32; 2]) {
     for side in [1.0, -1.0] {
-        board(l, flight(room, side, from, low), STAIR, 0.0, Look::Stage);
+        let ends = flight(room, side, from, low);
+        board(l, ends, STAIR, 0.0, Look::Stage);
+        board(l, sill(ends), STAIR, 0.0, Look::Stage);
         for (a, y) in [(from, low), (from + FLIGHT, low + STOREY)] {
             let ends = if y == low { [a - 8.0, a + 2.0] } else { [a - 2.0, a + 8.0] };
             let ends = if side > 0.0 { ends } else { [mirror(ends[1]), mirror(ends[0])] };
@@ -331,6 +339,12 @@ fn roads(floor: &Floor, room: usize) -> &'static [[Vec<Vec3>; 2]] {
         PEAL => &peal::LINES,
         _ => &dial::LINES,
     }
+}
+
+/// `p`에서 가장 가까운 길까지의 거리.
+#[cfg(test)]
+pub(crate) fn off(floor: &Floor, p: Vec3) -> f32 {
+    roads(floor, floor.room(p)).iter().map(|line| nearest(&line[0], p).1.distance(p)).fold(f32::MAX, f32::min)
 }
 
 /// `p`에서 깨어난 사람이 볼 쪽.

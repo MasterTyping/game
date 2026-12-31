@@ -624,7 +624,7 @@ impl Swing {
 pub struct Camera {
     focus: Vec3,
     /// 화면이 향하는 쪽.
-    dir: Vec3,
+    pub(crate) dir: Vec3,
     /// 스틱을 위로 기울이면 가는 쪽. 보통 `dir`과 같다.
     pub(crate) heading: Vec3,
     /// 스틱을 기울인 채 구역을 넘어, 놓거나 돌릴 때까지 예전 방향에서 어긋나지 않는다.
@@ -1355,7 +1355,7 @@ mod tests {
     /// 설 수 있는 자리에서 두 번 뛰어도 화면이 돌지 않는다. 경계는 뛰어 닿는 높이보다 위에 있다.
     #[test]
     fn no_jump_turns_the_view() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             let solid: Vec<&Block> = level.blocks.iter().filter(|b| b.solid()).collect();
@@ -1364,9 +1364,12 @@ mod tests {
                 for (x, z) in steps(b.half.x).flat_map(|x| steps(b.half.z).map(move |z| (x, z))) {
                     let off = Vec3::new(x, b.half.y + 0.51, z);
                     // 우물 마당과, 문이 비스듬한 셋째 방과 둥근 넷째 방은 큰 상자까지 돌아가 있어, 돌리지 않으면 허공을 잰다.
-                    let p = b.center + if place == Place::Well || place == Place::Roof && floor.room(b.center) >= 2 { b.rot * off } else { off };
+                    let p = b.center + if matches!(place, Place::Well | Place::Belfry) || place == Place::Roof && floor.room(b.center) >= 2 { b.rot * off } else { off };
                     let Some(here) = floor.zone(p, None).filter(|_| solid.iter().all(|c| c.push_out(p, 0.45).is_none())) else { continue };
                     if place == Place::Roof && nearest(crate::roof::track(p), p).1.distance(p) > 6.0 {
+                        continue;
+                    }
+                    if place == Place::Belfry && crate::belfry::off(&floor, p) > 2.0 {
                         continue;
                     }
                     // 마당에서 계단으로 뛰어오르면 계단을 따라 돈다. 우물 마당은 길 위에서 뛸 때만 본다.
@@ -1383,7 +1386,7 @@ mod tests {
                     // 우물 마당은 보던 쪽으로 길의 차례를 고르므로 뛰기 전에 보던 쪽에서 잰다.
                     let before = floor.zones[here].view.dir(p);
                     let after = floor.zones[there].view;
-                    let turned = before.angle_between(if place == Place::Well { after.turn(top, before) } else { after.dir(top) }).to_degrees();
+                    let turned = before.angle_between(if matches!(place, Place::Well | Place::Belfry) { after.turn(top, before) } else { after.dir(top) }).to_degrees();
                     assert!(turned < 40.0, "{place:?} {} {p} {here}->{there} {turned:.0}도", floor.room(p));
                 }
             }
@@ -1407,7 +1410,7 @@ mod tests {
     /// 화면의 수는 방과, 둘이 함께 보겠다고 적은 구역이 정한다. 그 밖에는 붙어 있든 끝에서 끝까지 벌어지든 바뀌지 않는다.
     #[test]
     fn distance_never_changes_the_number_of_screens() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry]) {
             for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
@@ -1454,7 +1457,7 @@ mod tests {
     /// 한 화면인 방은 설 수 있는 곳이 모두 그 화면에 들어온다.
     #[test]
     fn shared_rooms_fit_on_one_screen() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             for &(room, view) in &floor.shared {
@@ -1491,7 +1494,7 @@ mod tests {
     /// 봇이 온 방을 지나는 동안 화면이 튀거나 홱 돌거나 뒤통수에 붙지 않는다.
     #[test]
     fn no_room_jolts_the_camera() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry]) {
             for (people, calm) in [(2, false), (1, false), (1, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -2051,7 +2054,7 @@ mod tests {
             assert_eq!(w.view(0).unwrap().dir(Vec3::X * 9.0), view.dir(Vec3::X * 9.0));
         }
         // 층마다 제 화면을 지키겠다고 적지 않은 구역은 모두 가까이에서, 적은 구역은 적은 그대로 본다.
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry]) {
             let w = World::new(Level::of(place));
             for (n, zone) in w.level.floor.as_ref().unwrap().zones.iter().enumerate() {
                 let (view, shown) = (zone.view, w.view(n).unwrap());

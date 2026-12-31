@@ -109,7 +109,7 @@ pub(crate) fn level(l: &mut Level) {
     l.switch(SwitchKind::Orb(Skill::Hook), ORB, axis + v(-58.0, 1.4, 11.3));
     meet(l, PORCH, 1);
     // 갈림에 들기 전에는 어느 쪽을 보고 있었든 탑 안이 앞이다.
-    l.shot(axis + v(-24.0, -3.0, -3.0), axis + v(-14.6, 3.0, 3.0), View::Chase { way: Way::Line(Vec3::X), shot: IN });
+    l.shot(axis + v(-24.0, -3.0, -3.0), axis + v(-14.6, 9.0, 3.0), View::Chase { way: Way::Line(Vec3::X), shot: IN });
     l.shot(v(-10.0, -12.0, -60.0), v(axis.x - WALL - 1.0, 60.0, 60.0), View::Chase { way: Way::Stairs(&LINES), shot: ACROSS });
     stairs(l, PORCH, &LINES, IN);
 
