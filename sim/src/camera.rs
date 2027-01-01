@@ -1205,8 +1205,8 @@ impl World {
                     camera.knot = [goal, Vec3::ZERO];
                 }
                 // 너새는 키가 커서 가운데만 담으면 머리나 발이 판에 가린다.
-                // 그렝이는 머리 위에 덮개돌까지 매달므로, 위쪽 판 밑으로 내려오게 그만큼 위를 담는다.
-                let keep = floor.is_some_and(|f| f.place == Place::Keep);
+                // 그렝이는 머리 위에 덮개돌까지 매달므로, 위쪽 판 밑으로 내려오게 그만큼 위를 담는다. 볕뉘는 머리 위로 줄을 잡고 매달린다.
+                let keep = floor.is_some_and(|f| matches!(f.place, Place::Keep | Place::Steeple));
                 let spots = [a, b, foe, middle + camera.knot[0], foe + Vec3::Y * if keep { 3.0 } else { 1.6 }, foe - Vec3::Y * 1.6];
                 Some(shown.embrace(around(&camera, middle), &spots[..if nest || keep { 6 } else { 3 }]))
             } else if let ([Some(a), Some(b)], true, View::Chase { .. } | View::Side { .. }) = (pair, joint, shown) {

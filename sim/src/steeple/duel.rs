@@ -5,9 +5,11 @@ use glam::Vec3;
 
 use super::{stage, tale};
 use crate::boss::{Arena, Beat, Boss};
+use crate::castle::Place;
 use crate::heart::NOTICE;
 use crate::keep::tale::call;
 use crate::rpg::Event;
+use crate::story::{Scene, Speaker};
 use crate::throne::{GLINT, GLINT_AT};
 use crate::{World, heart};
 
@@ -54,10 +56,14 @@ const FLASH: u32 = 54;
 /// 이 싸움의 첫 알림 번호.
 const CUE: u8 = 72;
 
+/// 이긴 뒤 구르던 등이 지팡이로 돌아오기까지의 틱. 그 뒤로는 덮개를 씌운다.
+pub const BACK: u32 = 110;
+
 /// 싸움이 기억하는 것.
 #[derive(Clone, Default, Debug)]
 pub struct Works {
     guarded: bool,
+    beaten: bool,
     /// 바람개비와 유리 가운데 하나만 멎어 있은 틱.
     alone: u32,
 }
@@ -173,10 +179,6 @@ pub(crate) fn step(w: &mut World) {
     if caught {
         cues.push((7, b.pos));
     }
-    if b.hp <= 0.0 && let Some(&friend) = pair.last() {
-        // 이긴 뒤에는 매듭이 떨어진 등을 줄로 당겨 돌려준다. 혼자면 남은 사람이 한다.
-        b.mark = friend;
-    }
     let guards = || floor.props.iter().filter(|p| p.kind.guards());
     if guards().count() < 2 {
         works.alone = 0;
@@ -201,6 +203,28 @@ pub(crate) fn step(w: &mut World) {
     if caught {
         call(w, tale::CAUGHT);
     }
+    after(w);
+}
+
+/// 이긴 뒤의 볕뉘: 줄에서 내려서고, 등을 돌려받고, 덮개를 씌운다. 말하는 동안에는 규칙이 멈추므로 대화도 틱마다 부른다.
+/// `Boss::ticks`가 그 일의 시각이다. 둘째 말에 등이 돌아오고, 마지막 말에 덮개를 씌운다.
+pub(crate) fn after(w: &mut World) {
+    let friend = w.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos).last();
+    let most = match w.talk.as_ref().filter(|t| t.scene == Scene::Won(Place::Steeple)) {
+        Some(t) if t.at() == 0 => 0,
+        Some(t) if t.at() == 1 || t.line().who != Speaker::Byeotnwi => BACK,
+        _ => u32::MAX,
+    };
+    let Some(floor) = &mut w.level.floor else { return };
+    let Some(b) = floor.boss.as_mut().filter(|b| b.kind == Place::Steeple && b.hp <= 0.0) else { return };
+    if !std::mem::replace(&mut floor.steeple.duel.beaten, true) {
+        b.act(act::DRIFT);
+    }
+    b.ticks = (b.ticks + 1).min(most.max(b.ticks));
+    b.prev_pos = b.pos;
+    b.pos.y = b.pos.y.min((b.pos.y - 0.12).max(b.home.y));
+    // 매듭이 줄을 던져 등을 돌려준다. 혼자면 남은 사람이 한다.
+    b.mark = friend.unwrap_or(b.mark);
 }
 
 /// 동작이 이 틱에 내는 소리. `body`는 겹친 것이 아니라 몸으로 하는 동작인지다.
@@ -231,7 +255,7 @@ mod tests {
     use crate::Input;
     use crate::boss::PropKind;
     use crate::boss::tests::{field, follows_the_curve, staged};
-    use crate::castle::Place;
+    use crate::boss::tests::{carry, spot};
     use crate::steeple::tests::{ALL, CAMPS, places, wake};
 
     #[test]
@@ -306,6 +330,106 @@ mod tests {
             assert!(dropped(&w), "{who:?} {gap}");
             wait(&mut w, 260);
             assert!(!dropped(&w));
+        }
+    }
+
+    fn her(w: &mut World) -> &mut Boss {
+        w.level.floor_mut().boss.as_mut().unwrap()
+    }
+
+    /// 줄에 매달려 있을 때 져도 땅에 내려서고, 마지막 말을 할 때에야 덮개를 씌운다. 말을 건너뛰어도 씌운다.
+    #[test]
+    fn she_comes_down_and_covers_the_lamp() {
+        for (act, t) in [(act::SWING, 200), (act::MAUL, 40), (act::ROPE, 20), (act::PAIR, 60)] {
+            for skip in [false, true] {
+                let mut w = staged(Place::Steeple, 9, (act, 1), &[0, 1]);
+                (0..t).for_each(|_| w.step([Input::IDLE; 2]));
+                let b = her(&mut w);
+                assert!(hung(b) > 1.0 || act == act::PAIR, "{act}");
+                (b.hp, b.shield, b.guard) = (1.0, 0, false);
+                let at = b.pos;
+                w.story = true;
+                w.strike_boss(1e6, None, at);
+                (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+                assert!(w.talk.is_some() && hung(her(&mut w)) == 0.0 && her(&mut w).ticks == 0, "{act}");
+                for n in 0..3000 {
+                    let press = n > 60 && n % 2 == 0;
+                    w.step([Input { dash: skip && press, jump: !skip && press, ..Input::IDLE }, Input::IDLE]);
+                    if let Some(t) = &w.talk {
+                        assert!(w.level.floor.as_ref().unwrap().boss.as_ref().unwrap().ticks <= BACK || t.at() == 4, "{act}");
+                    }
+                }
+                assert!(w.talk.is_none() && her(&mut w).ticks > BACK && hung(her(&mut w)) == 0.0, "{act}");
+            }
+        }
+    }
+
+    /// 줄을 타다 맞으면 내려와 비틀거리고, 망치는 보인 자리에 내려와 박힌다.
+    #[test]
+    fn hanging_ends_in_a_chance() {
+        let mut w = staged(Place::Steeple, 0, (act::SWING, 1), &[0]);
+        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
+        for _ in 0..9 {
+            let at = her(&mut w).pos;
+            w.strike_boss(10.0, None, at);
+        }
+        assert!(her(&mut w).dazed > 100);
+        let mut w = staged(Place::Steeple, 3, (act::MAUL, 3), &[0, 1]);
+        let ends = [Vec3::new(-10.0, 0.5, -4.5), Vec3::new(10.0, 0.5, 4.5)].map(|at| spot(&w, at));
+        let mut blows = 0;
+        while her(&mut w).dazed == 0 {
+            w.players.iter_mut().flatten().zip(ends).for_each(|(p, at)| p.pos = at);
+            w.step([Input::IDLE; 2]);
+            let b = her(&mut w);
+            if b.act == act::MAUL && b.ticks % act::BLOW == act::BLOW_AT {
+                assert!((b.pos - b.mark).with_y(0.0).length() < 0.01 && hung(b) < 0.01);
+                blows += 1;
+            }
+        }
+        assert_eq!(blows, 3);
+    }
+
+    /// 틈을 한 번도 만들지 못해도 평타만으로 이긴다.
+    #[test]
+    fn plain_shots_win() {
+        let mut w = staged(Place::Steeple, 0, (act::DRIFT, 1), &[0]);
+        for tick in 0..60 * 600 {
+            w.step([Input::IDLE; 2]);
+            w.players[0].as_mut().unwrap().invulnerable = 100;
+            carry(&mut w);
+            let at = her(&mut w).pos;
+            if tick % 40 == 0 {
+                w.strike_boss(10.0, None, at);
+            }
+            if her(&mut w).hp <= 0.0 {
+                return;
+            }
+        }
+        panic!("이기지 못했다");
+    }
+
+    /// 솟은 턱 곁 어디에 서 있든 어느 쪽으로나 뛰어 빠져나온다.
+    #[test]
+    fn sills_trap_nobody() {
+        for from in [Vec3::ZERO, Vec3::new(9.0, 0.0, 9.0), Vec3::new(-12.0, 0.0, 3.0)] {
+            for n in 0..8 {
+                let mut w = staged(Place::Steeple, 7, (act::SILL, 3), &[0]);
+                let mut feet = spot(&w, from + Vec3::Y * 0.5);
+                let mut best = 0f32;
+                for t in 0..260 {
+                    let p = w.players[0].as_mut().unwrap();
+                    if t < 130 {
+                        // 턱이 다 솟을 때까지 그 자리에 선다.
+                        p.pos = feet;
+                    } else if t == 130 {
+                        feet = p.pos;
+                    }
+                    best = best.max((p.pos - feet).with_y(0.0).length());
+                    let go = glam::Vec2::from_angle(n as f32 * std::f32::consts::FRAC_PI_4);
+                    w.step([if t < 130 { Input::IDLE } else { Input { stick: go, jump: t % 30 < 12, ..Input::IDLE } }, Input::IDLE]);
+                }
+                assert!(best > 4.0, "{from} {n} {best}");
+            }
         }
     }
 

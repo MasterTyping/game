@@ -1117,6 +1117,9 @@ impl World {
         self.hand_over();
         keep::tale::perform(self);
         keep::supper::perform(self);
+        if self.talk.is_some() {
+            steeple::duel::after(self);
+        }
         let Some(talk) = &mut self.talk else { return false };
         // 변신하다 말이 시작되면 말이 끝난 뒤까지 묶어 두지 않는다.
         self.players.iter_mut().flatten().for_each(|p| p.morph = 0);
