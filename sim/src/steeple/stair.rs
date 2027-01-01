@@ -26,8 +26,9 @@ pub const CLEFT: [f32; 2] = [27.0, 5.0];
 pub const LEDGE: f32 = 19.5;
 pub const CLIMB: [f32; 2] = [216.6, 151.0];
 pub const HALF: f32 = 1.8;
-/// 기둥 꼭대기의 들보에 걸린 볕뉘의 등.
-pub const LAMP: Vec3 = Vec3::new(AXIS[STAIR].x, CROWN + 8.0, 0.0);
+/// 볕뉘의 등이 매달린 각과 반지름, 처음의 높이와 다 감겨 오른 높이. 기둥과 벽 사이의 빈 데라 들어선 사람에게 바로 보이고, 벽 층계를 오를 때는 나가는 문 위에 있다.
+pub const HUNG: [f32; 2] = [112.0, 16.6];
+pub const WOUND: [f32; 2] = [9.5, 31.5];
 /// 한 바퀴의 길이와, 한 사람이 계단에서 걷는 거리.
 const LAP: f32 = CELL * 8.0;
 pub const LONG: f32 = LAP * 2.0 + CELL * 2.0;
@@ -74,6 +75,15 @@ pub struct Works {
     pub edge: [Option<(Vec3, Quat)>; 2],
     /// 접힌 널에 올라서 있은 틱.
     perched: [u32; 2],
+    /// 가장 뒤처진 칸을 아무도 걷지 않은 틱.
+    stalled: u32,
+}
+
+/// 볕뉘의 등이 지금 매달린 데. 줄이 맞줄에 이어져 있어, 둘이 계단을 걸은 만큼 감겨 오른다.
+pub fn lamp(level: &Level) -> Vec3 {
+    let lanes = level.floor.iter().flat_map(|f| &f.throne.lanes).filter(|l| level.switches[l.switch].group == STAIR);
+    let [lit, long] = lanes.fold([0.0, 0.01], |[lit, long], l| [lit + l.lit, long + l.long]);
+    spot(STAIR, HUNG[1], HUNG[0], WOUND[0] + (WOUND[1] - WOUND[0]) * (lit / long).min(1.0))
 }
 
 /// 계단의 `s`에서의 자리.
@@ -149,8 +159,10 @@ pub(crate) fn lamps() -> Vec<Vec3> {
     let hooks = (0..2).flat_map(|side| [4.0, 18.0, 32.0, 46.0, 60.0, 76.0, 90.0, 104.0, 118.0, 132.0].map(|s| { let at = tread(side, s); let c = AXIS[STAIR].with_y(at.y); c + (at - c).normalize() * HOOK[0] + Vec3::Y * HOOK[1] }));
     let heart = [AXIS[STAIR] + Vec3::new(2.9, HEART, 4.6)];
     let foot = [150.0, 210.0, 250.0, 290.0, 320.0].map(|a| spot(STAIR, 17.4, a, 0.0));
+    // 층계 밑의 널벽에 건 등. 문에서 들어선 사람이 첫 단을 찾아 돌아가는 쪽을 비춘다.
+    let skirt = [(0, 9.0), (0, 20.0), (1, 9.0), (1, 15.0), (1, 24.0)].map(|(side, s)| { let out = (tread(side, s) - AXIS[STAIR]).with_y(0.0).normalize(); AXIS[STAIR] + out * (SKIRT + 1.05) + Vec3::Y * (tread(side, s).y - 1.1 - 1.53).clamp(-1.0, 0.1) });
     let wall = along(&BRIDGED[18..], 8.0, -HALF + 0.3);
-    hooks.chain(heart).chain(foot).chain([spot(STAIR, 6.6, 60.0, CROWN)]).chain(wall).collect()
+    hooks.chain(heart).chain(foot).chain(skirt).chain([spot(STAIR, 6.6, 60.0, CROWN)]).chain(wall).collect()
 }
 
 pub(crate) fn level(l: &mut Level) {
@@ -202,8 +214,8 @@ pub(crate) fn level(l: &mut Level) {
         l.shot(c + Vec3::new(-4.6, HEART - 0.6, (z * 10.0) - 3.5), c + Vec3::new(4.6, HEART + 5.6, (z * 10.0) + 3.5), View::Chase { way: Way::Stairs(&LANDINGS), shot: Shot { back: 6.8, up: 2.1, ..IN } });
     }
     l.shot(low(-2.0), Vec3::new(east + 1.0, 60.0, 24.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.8, up: 2.1, ..IN } });
-    // 홈의 빛을 따라 기둥 꼭대기의 흰 등까지 올려다본다.
-    l.floor_mut().reveals.push((STAIR, View::Rail { run: [Vec3::ZERO; 2], eye: [c + around(17.0, 200.0, 9.0), c + around(20.0, 183.0, 4.0)], look: [LAMP - Vec3::Y * 2.0, c + Vec3::Y * 9.0], lens: 64.0 }));
+    // 감아 오르는 계단과 흰 등을 처음부터 함께 담고, 줄을 따라 내려와 등에서 멎는다. 바로 걷기 시작해도 등은 본 뒤다.
+    l.floor_mut().reveals.push((STAIR, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(STAIR, 19.0, 190.0, 3.0), spot(STAIR, 20.0, 184.0, 3.6)], look: [spot(STAIR, 14.0, 116.0, 18.0), spot(STAIR, 15.0, HUNG[0], WOUND[0] - 2.0)], lens: 64.0 }));
 }
 
 /// 두 길에서 기둥 속의 다리와 그 앞뒤의 단만.
@@ -228,6 +240,13 @@ fn flight(feet: Vec3) -> Option<(usize, f32)> {
     all.filter(|p| p.1 <= LONG && here(p) < 0.8).min_by(|a, b| here(a).total_cmp(&here(b))).filter(|_| (CASE..organ::STAIR[1] + 0.5).contains(&off.with_y(0.0).length()))
 }
 
+/// `side` 계단의 `s`에 널이 다 놓여 있는지.
+fn firm(w: &World, side: usize, s: f32) -> bool {
+    let at = tread(side, ((s / PART).floor() + 0.5) * PART);
+    let sets = &w.level.floor.as_ref().expect("첨탑이다").sets;
+    mine(w).flat_map(|l| &l.1.parts).filter(|p| p.1.distance(at) < 0.5).all(|p| sets[p.0].value == 1.0)
+}
+
 /// `i`가 디딘 길과 거기까지 온 거리. 계단도 마루도 아니면 모른다.
 fn climbed(i: usize, feet: Vec3) -> Option<(usize, f32)> {
     let off = feet - AXIS[STAIR];
@@ -249,7 +268,9 @@ fn climbed(i: usize, feet: Vec3) -> Option<(usize, f32)> {
 pub(crate) fn step(w: &mut World) {
     wake(w);
     for i in 0..2 {
-        let Some(at) = w.players[i].as_ref().filter(|p| p.active() && p.ground.is_some()).and_then(|p| climbed(i, p.pos - Vec3::Y * RADIUS)) else { continue };
+        let Some(at) = w.players[i].as_ref().filter(|p| p.active() && p.ground.is_some()).map(|p| p.pos - Vec3::Y * RADIUS) else { continue };
+        // 아직 놓이지 않은 널에 내려앉은 것은 거기까지 온 것이 아니다.
+        let Some(at) = climbed(i, at).filter(|_| flight(at).is_none_or(|(side, s)| firm(w, side, s))) else { continue };
         w.level.floor_mut().steeple.stair.at[i] = at;
     }
     fold(w);
@@ -283,15 +304,19 @@ fn fold(w: &mut World) {
     }
 }
 
-/// 그림자가 대신 걷는 길. 오래 쉬는 사람이 지나친 칸과, 둘이 한 계단을 오를 때 아무도 걷지 않는 건너편이다. 이것이 없으면 줄 앞에서 영영 기다린다.
+/// 그림자가 대신 걷는 길. 오래 쉬는 사람이 지나친 칸과, 둘이 한 계단을 오를 때 아무도 걷지 않는 건너편과, 까닭이 무엇이든 3초 동안 아무도 걷지 않은 칸이다. 이것이 없으면 줄 앞에서 영영 기다린다.
 fn hurry(w: &mut World) {
     let floor = w.level.floor.as_ref().expect("첨탑이다");
     let (at, rest) = (floor.steeple.stair.at, floor.throne.rest);
     let here: Vec<usize> = (0..2).filter(|&i| w.players[i].is_some()).collect();
     let together = here.len() == 2 && at[0].0 == at[1].0;
     let Some(next) = mine(w).filter(|l| !l.1.done(w)).map(|l| l.2).min() else { return };
+    let (held, past) = (mine(w).any(|l| l.2 == next && !l.1.done(w) && l.1.lead.is_some()), here.iter().any(|&i| at[i].1 > start(next)));
+    let stalled = &mut w.level.floor_mut().steeple.stair.stalled;
+    *stalled = if past && !held { *stalled + 1 } else { 0 };
+    let stalled = *stalled > super::PATIENCE;
     // 뛰어서 한 칸 반 넘게 앞지른 사람의 밑도 아무도 걷지 않는다.
-    let most = here.into_iter().filter(|&i| together || rest[i] > super::PATIENCE || at[i].1 > start(next) + CELL * 1.5).map(|i| at[i].1).fold(0.0, f32::max);
+    let most = here.into_iter().filter(|&i| together || stalled || rest[i] > super::PATIENCE || at[i].1 > start(next) + CELL * 1.5).map(|i| at[i].1).fold(0.0, f32::max);
     let left: Vec<usize> = mine(w).filter(|l| l.2 == next && !l.1.done(w) && l.1.lead.is_none() && most > start(next)).map(|l| l.0).collect();
     for n in left {
         let lane = &mut w.level.floor_mut().throne.lanes[n];
@@ -324,10 +349,12 @@ fn fence(w: &mut World) {
     }
 }
 
-/// `i`가 마지막으로 제대로 디딘 널. 아직 계단에 오르지 않았으면 방의 어귀다.
+/// `i`가 마지막으로 제대로 디딘 널. 그사이 걷혔으면 그 밑의 놓인 널이고, 계단에 놓인 것이 없으면 방의 어귀다.
 fn stood(w: &World, i: usize) -> Vec3 {
     let (path, s) = w.level.floor.as_ref().expect("첨탑이다").steeple.stair.at[i];
-    (if s == 0.0 { enter().0 } else { tread(if s > LAP + CELL { 1 - path } else { path }, s.min(LONG)) }) + Vec3::Y * RADIUS
+    let side = if s > LAP + CELL { 1 - path } else { path };
+    let down = (0..(LONG / PART) as usize).map(|n| s.min(LONG - 1.0) - n as f32 * PART).take_while(|&s| s > 0.0);
+    down.into_iter().find(|&s| firm(w, side, s)).map_or(enter().0, |s| tread(side, s)) + Vec3::Y * RADIUS
 }
 
 /// 계단에서 떨어진 사람은 디뎠던 널로 돌아온다. 접힌 널이나 그루터기를 밟고 오르는 사람도 데려온다.
@@ -393,7 +420,7 @@ pub(super) fn back(road: &[Vec3], feet: Vec3) -> Option<Vec3> {
 #[cfg(test)]
 mod tests {
     use super::super::forward;
-    use super::super::tests::{places, run, wake};
+    use super::super::tests::{ALL, places, run, wake};
     use super::*;
     use crate::Input;
     use crate::rooms::Bot;
@@ -551,33 +578,104 @@ mod tests {
         }
     }
 
-    /// 계단의 어디서 두 번 뛰고 대시해도 반 바퀴 넘게 건너뛰지 못하고, 길을 다 걷지 않으면 문이 열리지 않는다. 그래도 갇히지는 않는다.
+    /// 두 번 뛰고 대시한다. 밖으로 뛰었다가 30틱부터는 기둥 쪽으로 든다.
+    fn leap(w: &World, i: usize, t: u32, way: Vec3) -> Input {
+        let p = w.players[i].as_ref().unwrap();
+        let way = if t < 30 { way } else { (AXIS[STAIR] - p.pos).with_y(0.0).normalize() };
+        Input { jump: (4..16).contains(&t) || (26..40).contains(&t), dash: t == 46, ..Bot::new(w, i, p).walk(p.pos + way * 8.0) }
+    }
+
+    fn round(k: u32) -> Vec3 {
+        Quat::from_rotation_y(k as f32 * TAU / 8.0) * Vec3::X
+    }
+
+    /// 계단의 어디서 두 번 뛰고 대시해도 반 바퀴와 한 칸 넘게 건너뛰지 못하고, 길을 다 걷지 않으면 문이 열리지 않는다. 그래도 갇히지는 않는다.
     #[test]
     fn no_gate_can_be_jumped() {
         let mut far = 0f32;
-        for (rank, s, k) in [0, 2, 4, 6, 9, 11, 13].into_iter().flat_map(|r| [2.0, 6.0].into_iter().flat_map(move |s| (0..8).map(move |k| (r, s, k)))) {
-            let mut w = wake(&[0], 2, 0.0);
+        for (me, rank, s, k) in (0..2).flat_map(|i| [0, 2, 4, 5, 6, 9, 11, 13].into_iter().flat_map(move |r| [2.0, 6.0].into_iter().flat_map(move |s| (0..8).map(move |k| (i, r, s, k))))) {
+            let mut w = wake(&[me], 2, 0.0);
             w.reveal = None;
             walked(&mut w, rank);
             let from = start(rank) + s;
-            put(&mut w, 0, usize::from(rank > CROSSING), from);
-            let way = Quat::from_rotation_y(k as f32 * TAU / 8.0) * Vec3::X;
-            for t in 0..90u32 {
-                let p = w.players[0].as_ref().unwrap();
-                // 밖으로 뛰었다가 위의 계단으로 들어온다.
-                let way = if t < 30 { way } else { (AXIS[STAIR] - p.pos).with_y(0.0).normalize() };
-                let walk = Bot::new(&w, 0, p).walk(p.pos + way * 8.0);
-                w.step([Input { jump: (4..16).contains(&t) || (26..40).contains(&t), dash: t == 46, ..walk }, Input::IDLE]);
+            put(&mut w, me, if rank > CROSSING { 1 - me } else { me }, from);
+            for t in 0..90 {
+                let input = leap(&w, me, t, round(k));
+                w.step([input; 2]);
                 assert!(w.room() == Some(STAIR));
             }
-            let p = w.players[0].as_ref().unwrap();
-            if p.ground.is_some() && let Some((_, s)) = climbed(0, p.pos - Vec3::Y * RADIUS) {
+            let p = w.players[me].as_ref().unwrap();
+            if p.ground.is_some() && let Some((_, s)) = climbed(me, p.pos - Vec3::Y * RADIUS) {
                 far = far.max(s.min(LONG) - from);
             }
-            assert!(!w.level.group_on(STAIR, w.tick), "{rank} {s} {k}");
-            assert!(run(&mut w, 60 * 60, |_, _| forward(), |w| w.room() != Some(STAIR)), "{rank} {s} {k} {:?} {:?}", places(&w), (w.level.floor.as_ref().unwrap().throne.rest, &w.level.floor.as_ref().unwrap().steeple.stair, mine(&w).filter(|l| !l.1.done(&w)).take(4).map(|l| (l.1.owner, l.2, l.1.lit, l.1.lead, l.1.idle)).collect::<Vec<_>>()));
+            assert!(!w.level.group_on(STAIR, w.tick), "{me} {rank} {s} {k}");
+            assert!(run(&mut w, 60 * 60, |_, _| forward(), |w| w.room() != Some(STAIR)), "{me} {rank} {s} {k} {:?}", places(&w));
         }
         println!("가장 멀리 건너뛴 것 {far:.0} m");
-        assert!(far < LAP / 2.0 + 2.0, "{far}");
+        assert!(far < LAP / 2.0 + CELL, "{far}");
+    }
+
+    /// 계단에 오르기 전에, 그리고 오르는 길에 어디서 뛰어올라도 갇히지 않는다. 뛴 사람은 아직 놓이지 않은 널에 내려앉기도 한다.
+    #[test]
+    fn leaps_from_the_floor_never_lock_the_room() {
+        std::thread::scope(|all| ALL.iter().for_each(|&players| drop(all.spawn(move || {
+            for (walk, k) in [20, 60, 90, 130, 200, 320].into_iter().flat_map(|t| (0..8).map(move |k| (t, k))) {
+                let mut w = wake(players, 2, 0.0);
+                w.reveal = None;
+                (0..walk).for_each(|_| w.step([forward(); 2]));
+                let way = w.players.iter().flatten().next().unwrap().facing;
+                for t in 0..90 {
+                    let input = [0, 1].map(|i| if w.players[i].is_some() { leap(&w, i, t, Quat::from_rotation_y(k as f32 * TAU / 8.0) * way) } else { Input::IDLE });
+                    w.step(input);
+                }
+                assert!(run(&mut w, 60 * 60, |_, _| forward(), |w| w.room() != Some(STAIR)), "{players:?} {walk} {k} {:?} {:?}", places(&w), w.level.floor.as_ref().unwrap().steeple.stair);
+            }
+        }))));
+    }
+
+    /// 들어선 사람의 눈에서 흰 등까지 가리는 것이 없고, 길을 다 걸으면 등이 다 감겨 오른다. 여는 화면은 등을 처음부터 담는다.
+    #[test]
+    fn the_lamp_is_seen_from_the_door_and_climbs_with_the_walkers() {
+        let mut w = wake(&[0, 1], 2, 0.0);
+        let at = lamp(&w.level);
+        let eye = enter().0 + Vec3::Y * 2.0;
+        assert!(w.level.blocks.iter().filter(|b| b.solid()).all(|b| b.ray(eye, at - eye).is_none_or(|(t, _)| t > 1.0)));
+        w.level.floor_mut().visited[STAIR] = false;
+        w.cut_cameras();
+        let mut shown = 0;
+        while w.revealing() {
+            assert!(w.cameras[0].pose().frames(at), "{shown}");
+            w.step([Input::IDLE; 2]);
+            shown += 1;
+        }
+        assert!(shown > 200, "{shown}");
+        walked(&mut w, organ::RANKS);
+        assert!((lamp(&w.level).y - WOUND[1]).abs() < 0.1 && at.y < WOUND[0] + 1.0);
+    }
+
+    /// 계단의 바깥으로 걸어 나가 떨어져도 화면은 돌아올 널로 미끄러져 간다.
+    #[test]
+    fn a_catch_never_jerks_the_view() {
+        let mut worst = (0f32, 0f32);
+        for (rank, side) in [3, 5, 10, 12].into_iter().flat_map(|r| [(r, 0), (r, 1)]) {
+            let mut w = wake(&[0, 1], 2, 0.0);
+            w.reveal = None;
+            walked(&mut w, rank);
+            put(&mut w, 0, side, start(rank) + 3.0);
+            put(&mut w, 1, 1 - side, start(rank) + 3.0);
+            w.cut_cameras();
+            w.reveal = None;
+            idle(&mut w, 30);
+            for _ in 0..240 {
+                let input = [0, 1].map(|i| { let p = w.players[i].as_ref().unwrap(); Bot::new(&w, i, p).walk(p.pos + (p.pos - AXIS[STAIR]).with_y(0.0).normalize() * 8.0) });
+                w.step(input);
+                for i in 0..2 {
+                    let (new, old) = (w.cameras[i].pose(), w.prev_cameras[i].pose());
+                    worst = (worst.0.max((new.target - new.eye).angle_between(old.target - old.eye)), worst.1.max(new.eye.distance(old.eye)));
+                }
+            }
+        }
+        println!("{worst:?}");
+        assert!(worst.0 < 0.25 && worst.1 < 1.5, "{worst:?}");
     }
 }

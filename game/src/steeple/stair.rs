@@ -6,9 +6,10 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Mat4, Quat, Vec3};
 use sim::World;
+use sim::camera::smooth;
 use sim::level::{Level, Switch};
-use sim::steeple::stair::{BRIDGED, CLEFT, CLIMB, COT, CROWN, DAVITS, HALF, HEART, LAMP, LONG, SKIRT, SPANDREL, SPARES, TOP, WALL, out as way_out, panel};
-use sim::steeple::{AXIS, STAIR, beside, lamps, spot};
+use sim::steeple::stair::{BRIDGED, CLEFT, CLIMB, COT, CROWN, DAVITS, HALF, HEART, HUNG, LONG, SKIRT, SPANDREL, SPARES, TOP, WALL, lamp as goal, out as way_out, panel};
+use sim::steeple::{AXIS, STAIR, beside, lamps, polar, spot};
 use sim::throne::organ::{BRIDGE, CASE, DEEP, SILL, stair_at};
 use sim::throne::steps::{Lane, PART};
 
@@ -39,6 +40,9 @@ pub const PARTS: &[(Shape, &str)] = &[
     (SteDrape, "SteDrape"),
     (SteSpares, "SteSpares"),
     (SteHeart, "SteHeart"),
+    (SteShaft0, "SteShaft0"),
+    (SteShaft1, "SteShaft1"),
+    (SteShaft2, "SteShaft2"),
 ];
 
 /// 디딤판 한 장. 바깥쪽에서도 이웃과 틈이 없게 길다.
@@ -48,6 +52,14 @@ const ARM: [f32; 2] = [4.45, 0.72];
 /// 팔 끝의 고리와 그 밑 도르래의 바퀴. `ste_stair.py`의 `cathead`와 `steeple.py`의 `sheave`다.
 const RING: Vec3 = Vec3::new(0.0, -0.12, -0.95);
 const WHEEL: f32 = 0.95;
+/// 널을 놓고 난 줄을 기둥에 매어 두는 말뚝. 디딤판에서 잰 자리다.
+const CLEAT: Vec3 = Vec3::new(ARM[1] + 0.25, 1.35, -0.16);
+/// 지나온 널은 반 바퀴 위, 짝의 계단으로 곧장 달려 올라간다. 두 계단이 반 바퀴 어긋나 있어 꼭 그 위가 짝의 앞이다.
+const OVER: f32 = PART * 16.0;
+/// 도르래 줄의 굵기.
+const LINE: f32 = 0.5;
+/// 등의 줄이 걸린 들보의 높이.
+const ROOF: f32 = CROWN + 17.0;
 /// 벽에 친 돛베의 각과 장대의 높이.
 const DRAPES: [[f32; 2]; 7] = [[74.0, 15.6], [124.0, 10.4], [205.0, 17.2], [262.0, 12.2], [318.0, 19.6], [350.0, 9.6], [60.0, 32.0]];
 
@@ -78,15 +90,41 @@ fn face(side: usize, s: f32) -> (Vec3, Quat) {
     (c.with_y(at.y) + (at - c).with_y(0.0).normalize() * CASE, panel(side, s).1)
 }
 
-/// 짝의 걸음이 놓는 널마다 그 길, 나선의 거리, 기둥에서 밀려 나오는지.
-fn parts(level: &Level) -> Vec<(&Lane, usize, usize, f32, bool)> {
+/// 짝의 걸음이 놓는 널 하나.
+struct Plank<'a> {
+    lane: &'a Lane,
+    /// 길에서 몇째 널인지와, 놓이는 계단과 거리.
+    n: usize,
+    side: usize,
+    s: f32,
+    /// 기둥의 구멍에서 밀려 나오는지. 아니면 세워 두었다 눕힌다.
+    slides: bool,
+}
+
+/// 짝의 걸음이 놓는 널들. 기둥 속의 다리는 뺀다.
+fn parts(level: &Level) -> Vec<Plank<'_>> {
     let lanes = &level.floor.as_ref().expect("층 안이다").throne.lanes;
     let here = lanes.iter().filter(|l| level.switches[l.switch].group == STAIR && l.rank != Some(7));
-    here.flat_map(|l| (0..l.parts.len()).map(move |n| {
-        let at = l.parts[n].1;
+    here.flat_map(|lane| (0..lane.parts.len()).map(move |n| {
+        let at = lane.parts[n].1;
         let (side, s) = (0..2).flat_map(|side| (0..(LONG / PART) as usize).map(move |k| (side, (k as f32 + 0.5) * PART))).min_by(|a, b| stair_at(AXIS[STAIR], a.0, a.1).0.distance(at).total_cmp(&stair_at(AXIS[STAIR], b.0, b.1).0.distance(at))).expect("나선의 널이다");
-        (l, n, side, s, l.owner == 0 && at.y <= HEART)
+        Plank { lane, n, side, s, slides: lane.owner == 0 && at.y <= HEART }
     })).collect()
+}
+
+/// `p`보다 `by`만큼 앞선 데에서 기둥의 꼭 같은 쪽에 놓이는 짝의 널.
+fn mate<'a, 'b>(all: &'b [Plank<'a>], p: &Plank, by: f32) -> Option<&'b Plank<'a>> {
+    all.iter().find(|q| q.side != p.side && (q.s - p.s - by).abs() < 0.1)
+}
+
+/// 밑의 계단에서 `p`의 자리로 달려 올라가는 널. `lift`는 밑에서 들린 만큼, `v`는 올라온 만큼이다. 까치발에 걸리지 않게 계단 밖으로 비스듬히 매달려 오른다.
+fn haul(from: (Vec3, Quat), to: (Vec3, Quat), lift: f32, v: f32) -> (Vec3, Quat) {
+    let ease = |a: f32, b: f32| smooth(((v - a) / (b - a)).clamp(0.0, 1.0));
+    let (away, up, home) = (ease(0.0, 0.25), ease(0.0, 0.7), ease(0.62, 1.0));
+    let rot = from.1.slerp(to.1, up);
+    let out = (to.1 * Vec3::NEG_Z).with_y(0.0).normalize();
+    let at = from.0.lerp(to.0, up) + out * (2.9 * away).max(0.5 * lift) * (1.0 - home) + Vec3::Y * (1.5 * up).max(0.45 * lift) * (1.0 - home);
+    (at, rot * Quat::from_rotation_x(-(1.2 * away).max(0.22 * lift) * (1.0 - home)))
 }
 
 /// 움직이지 않는 것.
@@ -95,6 +133,12 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let room = out.len();
     let from = room;
     ring(out, STAIR, WALL[0] + 0.2, (-0.6, 5), &[Hole { at: CLEFT, sill: None }, Hole { at: [CLIMB[1], leaf(WALL[0])], sill: Some(TOP) }, Hole { at: [180.0, leaf(WALL[0])], sill: Some(0.0) }], false);
+    // 기둥의 어느 높이에서 보아도 같은 벽이 나란히 서지 않게 이 방의 벽을 섞는다. 욋가지가 드러난 데는 몇 군데뿐이다.
+    for i in &mut out[from..] {
+        let at = i.model.w_axis.truncate();
+        let (bay, tier) = ((polar(STAIR, at)[1] / 2.0 / leaf(WALL[0])).round() as usize, ((at.y + 1.0) / TIER).max(0.0) as usize);
+        i.shape = [SteWall0, SteShaft2, SteShaft1, SteWall2, SteShaft0, if (bay + tier) % 3 == 0 { SteWall1 } else { SteWall0 }, SteShaft2][(bay * 5 + tier * 3) % 7] as u32;
+    }
     // 밑은 젖어 누렇게 배었고 위로 갈수록 볕에 바랬다.
     dye(&mut out[from..], |n, at| Vec3::new(1.20, 0.98, 0.74).lerp(Vec3::new(1.62, 1.42, 1.12), (at.y / 34.0).clamp(0.0, 1.0)) * (0.88 + 0.24 * random(n * 13 + 3)));
     for tier in 0..5 {
@@ -121,29 +165,41 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         put(out, if random(n * 3 + 1) < 0.28 { SteBracket1 } else { SteBracket0 }, foot - Vec3::Y * 0.30, turn, Vec3::ONE);
     }
     // 처음부터 놓인 디딤판. 짝이 놓는 것은 `scene`이 그린다.
-    let later: Vec<Vec3> = parts(level).iter().map(|p| p.0.parts[p.1].1).collect();
+    let later: Vec<Vec3> = parts(level).iter().map(|p| p.lane.parts[p.n].1).collect();
     for (k, (at, turn)) in (0..2).flat_map(|side| (0..(LONG / PART) as usize).map(move |n| stair_at(AXIS[STAIR], side, (n as f32 + 0.5) * PART))).enumerate() {
         if later.iter().all(|p| p.distance(at) > 0.6) {
             tread(out, at, turn, TREAD, k as u32);
         }
     }
-    // 기둥에서 밀려 나오는 널은 구멍에, 세워 두었다 눕히는 널은 팔에 걸렸다.
-    for (_, _, side, s, slides) in parts(level) {
-        let (foot, flat) = face(side, s);
-        if slides {
+    // 기둥에서 밀려 나오는 널은 구멍에, 세워 두었다 눕히거나 밑에서 끌어 올리는 널은 팔에 걸렸다.
+    let all = parts(level);
+    for p in &all {
+        let (foot, flat) = face(p.side, p.s);
+        if p.slides {
             put(out, SteSlot, foot, flat * Quat::from_rotation_z((12.0f32 / 64.0).atan()), Vec3::ONE);
-        } else {
+        }
+        if !p.slides || mate(&all, p, -OVER).is_some() {
             let arm = foot + flat * Vec3::X * ARM[1] + Vec3::Y * ARM[0];
             put(out, SteCathead, arm, flat, Vec3::ONE);
             put(out, SteSheave, arm + flat * RING, flat, Vec3::splat(0.9));
-            if s > DAVITS[0] {
+            let peg = foot + flat * CLEAT;
+            beam(out, peg - flat * Vec3::X * 0.22, peg + flat * Vec3::X * 0.22, 0.4);
+            if p.s > DAVITS[0] {
                 let foot = |by: f32| (arm + flat * Vec3::new(by, 0.0, 0.18)).with_y(CROWN);
                 beam(out, foot(0.0) - Vec3::Y * 0.3, foot(0.0).with_y(arm.y + 0.35), 1.15);
                 beam(out, foot(-PART * 0.45) + Vec3::Y * 1.1, foot(PART * 0.45) + Vec3::Y * 1.1, 0.7);
             }
         }
     }
+    // 디딤판이 기대는 도리. 계단과 기둥 사이의 틈을 막는다.
+    for (side, n) in (0..2).flat_map(|side| (0..(LONG / PART) as usize).map(move |n| (side, n as f32 * PART))) {
+        if !all.iter().any(|p| p.slides && p.side == side && (p.s - n - PART / 2.0).abs() < 0.1) {
+            let on = |s: f32| { let (foot, flat) = face(side, s); foot + flat * Vec3::new(0.0, -0.36, -0.06) };
+            beam(out, on(n - 0.05), on(n + PART + 0.05), 1.5);
+        }
+    }
     // 층계 밑의 널벽과 그 끝.
+    let from = out.len();
     for side in 0..2 {
         for n in 0..((SPANDREL[1] - SPANDREL[0]) / PART) as usize {
             let (at, turn) = panel(side, SPANDREL[0] + (n as f32 + 0.5) * PART);
@@ -152,10 +208,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let (at, turn) = panel(side, SPANDREL[1]);
         put(out, StePanel0, c.with_y(at.y - 0.45) + (at - c).with_y(0.0) * (0.5 + CASE / SKIRT / 2.0), turn * Quat::from_rotation_y(-FRAC_PI_2), Vec3::new((SKIRT - CASE) / 2.5, 1.0, 1.0));
     }
-    // 등: 계단의 것은 기둥의 팔에 걸렸고 나머지는 서 있다.
+    dye(&mut out[from..], |n, _| Vec3::new(1.55, 1.24, 0.86) * (0.82 + 0.4 * random(n * 23 + 9)));
+    // 등: 계단과 널벽의 것은 팔에 걸렸고 나머지는 서 있다.
     for &at in lamps(STAIR) {
         let off = (at - c).with_y(0.0);
-        if (off.length() - sim::steeple::stair::HOOK[0]).abs() < 0.05 && at.y > 1.0 {
+        if (sim::steeple::stair::HOOK[0] - 0.05..14.0).contains(&off.length()) {
             let ahead = off.normalize();
             if at.y + 2.0 > CROWN {
                 let post = c + ahead * (CASE - 0.1);
@@ -174,14 +231,15 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let away = (at - c).with_y(0.0).normalize();
         beam(out, at + away * 2.2 - Vec3::Y * 2.0, at - away * 1.4 - Vec3::Y * 0.4, 1.1);
     }
-    // 기둥 꼭대기에서 벽까지 건너지른 들보에 볕뉘의 등이 걸려 있다. 줄은 도르래를 넘어 꼭대기의 말뚝에 매였다.
-    for a in [30.0, 120.0] {
-        beam(out, spot(STAIR, WALL[0], a, CROWN + 17.0), spot(STAIR, WALL[0], a + 180.0, CROWN + 17.0), 2.4);
+    // 벽에서 벽까지 건너지른 들보에 볕뉘의 등이 걸려 있다. 줄은 도르래를 넘어 꼭대기의 말뚝에 매였다.
+    for a in [30.0, HUNG[0]] {
+        beam(out, spot(STAIR, WALL[0], a, ROOF), spot(STAIR, WALL[0], a + 180.0, ROOF), 2.4);
     }
-    put(out, SteSheave, LAMP + Vec3::Y * 8.6, Quat::from_rotation_y(0.5), Vec3::splat(1.5));
+    let wheel = spot(STAIR, HUNG[1], HUNG[0], ROOF - 0.2);
+    put(out, SteSheave, wheel, Quat::from_rotation_y(0.5), Vec3::splat(1.5));
     let post = spot(STAIR, 5.6, 320.0, CROWN);
     beam(out, post, post + Vec3::Y * 1.3, 1.3);
-    cord(out, CordRope, post + Vec3::Y * 0.9, LAMP + Vec3::Y * 7.9, 1.0);
+    cord(out, CordRope, post + Vec3::Y * 0.9, wheel - Vec3::Y * 0.8, 1.0);
     // 이 방의 각재는 비를 맞지 않아 잿빛으로 바래지 않았다.
     for (n, i) in out[room..].iter_mut().enumerate().filter(|(_, i)| i.shape == GlaTimber as u32) {
         i.color = (Vec3::new(1.55, 1.20, 0.82) * (0.8 + 0.35 * random(n as u32 * 11 + 7))).extend(1.0);
@@ -264,16 +322,39 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, t: f32) {
             None => (at, turn),
         }
     };
-    for (k, (l, n, side, s, slides)) in parts(&world.level).into_iter().enumerate() {
-        let (at, rot) = place(l, n);
-        tread(out, at, rot, TREAD, 300 + k as u32);
-        if !slides {
-            let (foot, flat) = face(side, s);
-            let wheel = foot + flat * (Vec3::X * ARM[1] + RING) + Vec3::Y * (ARM[0] - WHEEL * 0.9);
-            // 세워 둔 널은 줄이 붙들고 있다. 다 누우면 갈고리를 벗기고 줄만 늘어진다.
-            let edge = if floor.sets[l.parts[n].0].value < 1.0 { at + rot * Vec3::new(ARM[1], 0.0, -DEEP / 2.0 + 0.1) } else { wheel - Vec3::Y * 1.2 };
-            cord(out, CordRope, edge, wheel, 1.0);
+    let value = |p: &Plank| { let set = &floor.sets[p.lane.parts[p.n].0]; set.was + (set.value - set.was) * t };
+    let folded = |p: &Plank| p.lane.done(world) && p.lane.folds == Some(0.0);
+    let home = |p: &Plank| { let (_, at, turn) = p.lane.parts[p.n]; (at, turn) };
+    let all = parts(&world.level);
+    for (k, p) in all.iter().enumerate() {
+        let v = value(p);
+        let (foot, flat) = face(p.side, p.s);
+        let wheel = foot + flat * (Vec3::X * ARM[1] + RING) + Vec3::Y * (ARM[0] - WHEEL * 0.9);
+        // 모두가 지나온 널은 접히는 대신 줄에 걸려 짝의 앞으로 올라간다. 그 널은 올라갈 자리의 것이 그린다.
+        let gone = folded(p) && mate(&all, p, OVER).is_some_and(|q| value(q) < 1.0 || v == 0.0);
+        let below = mate(&all, p, -OVER).filter(|_| !p.lane.done(world));
+        // 줄 끝의 갈고리가 물린 데. 널이 다 놓이면 벗겨 기둥의 말뚝에 맨다.
+        let (at, rot, grip) = match below {
+            Some(q) => { let (at, rot) = haul(home(q), home(p), if folded(q) { 1.0 - value(q) } else { 0.0 }, v); (at, rot, 1.0) }
+            None => { let (at, rot) = place(p.lane, p.n); (at, rot, -1.0) }
+        };
+        // 아직 밑에서 누가 딛는 널이면 거기에 놓여 있다.
+        if !gone && below.is_none_or(|q| v > 0.0 || folded(q)) {
+            tread(out, at, rot, TREAD, 300 + k as u32);
         }
+        if !p.slides || mate(&all, p, -OVER).is_some() {
+            let off = if p.lane.done(world) { 1.0 } else { smooth(((v - 0.8) / 0.2).clamp(0.0, 1.0)) };
+            let edge = (at + rot * Vec3::new(ARM[1], 0.0, grip * (DEEP / 2.0 - 0.1))).lerp(foot + flat * CLEAT, off);
+            let from = out.len();
+            cord(out, CordRope, edge, wheel, LINE);
+            // 오래 쓴 줄이라 손때가 앉았다.
+            dye(&mut out[from..], |_, _| Vec3::new(0.58, 0.50, 0.40));
+        }
+    }
+    // 둘이 걸은 만큼 등의 줄이 감긴다.
+    let hung = goal(&world.level) + Vec3::Y * 9.0;
+    if hung.y < ROOF - 1.3 {
+        cord(out, CordRope, hung, hung.with_y(ROOF - 1.1), 1.0);
     }
     let bridge = floor.throne.lanes.iter().filter(|l| l.rank == Some(7) && world.level.switches[l.switch].group == STAIR);
     for (k, (l, n)) in bridge.flat_map(|l| (0..l.parts.len()).map(move |n| (l, n))).enumerate() {
@@ -314,7 +395,13 @@ pub fn mood(_: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     let (sill, inward) = way_out();
     glows.push(Lamp { at: sill + inward * 2.2 + Vec3::Y * 3.0, radius: 11.0, color: hex(0xffb060) * 12.0, seed: 4.0 });
     // 기둥 속의 두 등이 겹쳐 환하다.
-    glows.push(Lamp { at: AXIS[STAIR] + Vec3::Y * (HEART + 4.2), radius: 10.0, color: hex(0xffb060) * 9.0, seed: 6.0 });
+    for z in [-3.0, 3.0] {
+        glows.push(Lamp { at: AXIS[STAIR] + Vec3::new(0.0, HEART + 3.6, z), radius: 12.0, color: hex(0xffb060) * 20.0, seed: 6.0 });
+    }
+    // 층계 밑에는 널벽의 틈으로 든 볕이 고여 있다.
+    for side in 0..2 {
+        glows.push(Lamp { at: stair_at(AXIS[STAIR], side, 17.0).0 - Vec3::Y * 1.2, radius: 7.0, color: hex(0xffc080) * 8.0, seed: 7.0 });
+    }
 }
 
 /// 밟은 널 한 장의 소리: 널이 턱에 물리고, 제 길이만큼 울고, 줄이 삐걱인다.
@@ -335,13 +422,7 @@ pub static SOUNDS: [Sound; 36] = [
 
 /// 알림 5 ~ 40의 그림: 밟은 널에서 이는 톱밥. `n`은 0부터 열여덟이 1P의 걸음, 그다음 열여덟이 2P의 걸음이고 낮은 음에서 높은 음의 차례다.
 pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
-    let part = age / 30.0;
-    if part < 1.0 {
-        for k in 0..if n < 18 { 3 } else { 2 } {
-            let way = Quat::from_rotation_y(k as f32 * TAU / 3.0 + seed as f32) * Vec3::X;
-            fx::puff(out, at + way * (0.3 + 0.5 * part.sqrt()) + Vec3::Y * 0.08, 0.32, Vec3::new(0.52, 0.42, 0.28), (seed + k, part));
-        }
-    }
+    fx::rubble(out, at + Vec3::Y * 0.04, age, (if n < 18 { 5 } else { 3 }, 0.035), 0x8a6a44, seed);
 }
 
 /// 시험이 이 방의 길로 치는 모형과, 방이 제 모습으로 이미 그린 바닥이라 널을 깔지 않는 데.
@@ -350,4 +431,28 @@ pub const FLOORS: &[Shape] = &[];
 #[cfg(test)]
 pub fn bare(_: Vec3) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 줄에 걸려 올라가는 널은 꼭 제 위의 자리로 간다. 처음에는 밑의 계단에, 끝에는 짝의 계단에 놓인 그대로다.
+    #[test]
+    fn a_passed_board_goes_straight_up_to_the_other_stair() {
+        let level = Level::of(sim::castle::Place::Steeple);
+        let all = parts(&level);
+        let mut hauled = 0;
+        for p in &all {
+            let Some(q) = mate(&all, p, OVER) else { continue };
+            let [from, to] = [p, q].map(|p| (p.lane.parts[p.n].1, p.lane.parts[p.n].2));
+            assert!((to.0 - from.0).with_y(0.0).length() < 0.05 && (4.0..6.5).contains(&(to.0.y - from.0.y)), "{} {}", p.s, to.0 - from.0);
+            for (v, end) in [(0.0, from), (1.0, to)] {
+                let (at, rot) = haul(from, to, 0.0, v);
+                assert!(at.distance(end.0) < 0.01 && rot.angle_between(end.1) < 0.01);
+            }
+            hauled += 1;
+        }
+        assert_eq!(hauled, 2 * 4 * 8);
+    }
 }

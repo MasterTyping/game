@@ -76,6 +76,8 @@ static SOUNDS: [Sound; CUES] = {
 
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     match n {
+        // 계단에서는 널이 쉴 새 없이 놓인다. 먼지구름 대신 톱밥만 튄다.
+        0..=4 if at.x > SPANS[STAIR][0] => stair::cue(out, at, n, age, seed),
         0..=4 => board::cue(out, at, n, age, seed),
         5..=40 => stair::cue(out, at, n - 5, age, seed),
         56..=63 => hush::cue(out, at, n - 56, age, seed),
@@ -106,7 +108,7 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
         mood.density *= 0.3;
         mood.far = 2200.0;
     }
-    if let Some(at) = goal(room) {
+    if let Some(at) = goal(&world.level, room) {
         // 볕뉘의 등은 방의 어디서나 읽히는 하나뿐인 흰 빛이다.
         glows.push(hall::Lamp { at, radius: 22.0, color: hex(WHITE) * 34.0, seed: 3.0 });
     }
@@ -138,7 +140,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let (foot, ahead) = frame(room, sill, inward);
         worn::fire(out, foot + ahead.cross(Vec3::Y) * 2.95 + Vec3::Y * 3.35 + ahead * 0.4 + facing(ahead) * (WICK - Vec3::Y * 0.1), 0.24, 1.0, time, 3);
     }
-    if let Some(at) = goal(room) {
+    if let Some(at) = goal(&world.level, room) {
         white(out, at, time);
     }
     doors(out, world, room);

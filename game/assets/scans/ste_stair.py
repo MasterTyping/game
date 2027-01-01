@@ -276,11 +276,73 @@ def chamber():
     return b.sooty(m, 9762, 0.0, 0.15)
 
 
+def shaft(kind):
+    """이 방에만 있는 벽 한 칸. 틀에 나무 띠가 없어 기둥과 띠의 바둑판이 끊긴다. 폭과 높이는 `SteWall*`과 같다.
+    0 널로 막은 옛 창, 1 비가 들어 널을 덧댄 데, 2 회칠이 거의 남고 비계를 꽂던 구멍과 물자국이 있는 데."""
+    wide, high, seed = steeple.WIDE, steeple.TALL, 9800 + 60 * kind
+    path = k.straight(wide)
+    if kind == 0:
+        half, low, spring = 1.35, 2.3, 5.3
+        out = lambda x, y: np.where(y > spring, np.hypot(x, y - spring), np.abs(x)) - half - 0.42 + 9 * (y < low - 0.3)
+        m = k.ashlar(path, 0.0, high, seed, 0.06, (), (0.34, 0.66), (0.5, 1.4)) + [steeple.coat(0.5, high - 0.1, seed + 3, 0.34, out)]
+        for q in np.linspace(-90, 90, 11):  # 홍예돌
+            a = math.radians(q)
+            m.append(stone(0.44, 0.50, 0.42, 46, 0.03, 0.08, 4).spin(-q, "z").move((half + 0.20) * math.sin(a), spring + (half + 0.20) * math.cos(a), 0.10))
+        y = low
+        while y < spring - 0.2:  # 옆돌
+            h = g.dice.uniform(0.42, 0.62)
+            m += [stone(g.dice.uniform(0.40, 0.72), h * 0.97, 0.42, 46, 0.03, 0.08, 4).move(s * (half + 0.24), y + h / 2, 0.10) for s in (-1, 1)]
+            y += h
+        m.append(stone(2 * half + 1.3, 0.30, 0.70, 60, 0.04, 0.10, 5).move(0, low - 0.12, 0.16))
+        m = [k.weathered(m, seed + 21, 0)]
+        wood, y = [block(2 * half + 0.2, 4.3, 0.05, "Dark").move(0, low + 2.05, 0.07).tint(0.10)], low + 0.05
+        while y < spring + half - 0.15:
+            h = g.dice.uniform(0.20, 0.36)
+            reach = half if y < spring else math.sqrt(max(half**2 - (y + h / 2 - spring) ** 2, 0.02))
+            tone = np.array(NEW) if g.dice.random() < 0.18 else np.array((1.15, 0.92, 0.68)) * g.dice.uniform(0.6, 1.1)
+            wood.append(beam((-reach - 0.06, y + h / 2, 0.14), (reach + 0.06, y + h / 2 + g.dice.normal(0, 0.035), 0.14), h * 0.95, 0.06, "Oak", (0, 0, 1), 1).tint(*tone))
+            y += h
+        wood += [beam((-1.0, low + 0.2, 0.21), (1.05, spring + 0.6, 0.21), 0.20, 0.07, "Oak", (0, 0, 1), 1).tint(*NEW)]
+        rain = [(-1.5, low - 0.2, 2.1), (1.4, low - 0.2, 1.6)]
+    elif kind == 1:
+        m = [k.weathered([k.dark(wide, high, 0.3, 0, high / 2, -0.20, 0.12)], seed, -1)]
+        wood, x, n = [], -wide / 2, 0
+        while x < wide / 2 - 0.05:
+            w = min(g.dice.uniform(0.26, 0.50), wide / 2 - x)
+            cut, n = g.dice.uniform(3.2, 5.9), n + 1
+            for lo, hi in ((0.05 + 0.25 * g.dice.random(), cut), (cut + 0.02, high + 0.02)):
+                tone = np.array(NEW) * g.dice.uniform(0.8, 1.0) if g.dice.random() < 0.10 else np.array((1.15, 0.92, 0.68)) * g.dice.uniform(0.55, 1.15)
+                if g.dice.random() < 0.06:
+                    hi = lo + (hi - lo) * 0.7
+                wood.append(beam((x + w / 2, lo, 0.02 + 0.02 * (n % 2)), (x + w / 2 + g.dice.normal(0, 0.012), hi, 0.02 + 0.02 * (n % 2)), w * 0.98, 0.06, "Oak", (0, 0, 1), 1).tint(*tone))
+            x += w
+        for y in (0.9, 4.1, 7.3):
+            wood.append(beam((-wide / 2 - 0.02, y, 0.12), (wide / 2 + 0.02, y + g.dice.normal(0, 0.03), 0.12), 0.24, 0.13, "Oak", (0, 0, 1), 1).tint(1.0, 0.82, 0.62))
+        rain = []
+    else:
+        m = k.ashlar(path, 0.0, high, seed, 0.05, (), (0.34, 0.66), (0.5, 1.4)) + [steeple.coat(0.4, high - 0.05, seed + 3, 0.95)]
+        wood = []
+        for x, y in ((-2.4, 2.2), (0.3, 2.1), (2.7, 2.3), (-2.3, 6.6), (0.5, 6.7), (2.8, 6.5)):
+            m.append(k.dark(0.30, 0.32, 0.10, x, y, 0.13, 0.05))
+            if (x, y) in ((0.3, 2.1), (-2.3, 6.6)):  # 톱으로 잘라 낸 비계 토막
+                wood.append(log((x, y, -0.1), (x, y - 0.03, 0.62), 0.12).tint(0.9, 0.74, 0.56))
+        m = [k.weathered(m, seed + 21, 0)]
+        rain = [(-2.4, 2.1, 1.9), (0.5, 6.6, 3.6), (2.8, 6.4, 2.4), (-0.9, 8.9, 2.8)]
+    m = m[0]
+    for x, top, long in rain:
+        steeple.stain(m, x, top, long, 0.42, (0.56, 0.46, 0.34), seed + int(10 * x) + 40)
+    if wood:
+        m = join([m, g.aged(v.refine(join(wood), 0.6), seed + 9, moss=0.05, far=0.4, rays=8, dark=0.25, streak=0.35)])
+    m.c = np.clip(m.c, 0, 1)
+    return m
+
+
 MODELS = {
     "StePillar0": masonry, "StePillar1": staves, "StePillar2": splinted,
     "SteBracket0": lambda: bracket(0), "SteBracket1": lambda: bracket(1),
     "StePanel0": lambda: panel(0), "StePanel1": lambda: panel(1),
     "SteSlot": slot, "SteCathead": cathead, "SteCleft": cleft, "SteDrape": drape, "SteSpares": spares, "SteHeart": chamber,
+    "SteShaft0": lambda: shaft(0), "SteShaft1": lambda: shaft(1), "SteShaft2": lambda: shaft(2),
 }
 
 if __name__ == "__main__":

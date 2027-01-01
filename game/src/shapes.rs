@@ -1899,6 +1899,9 @@ pub enum Shape {
     SteDrape,
     SteSpares,
     SteHeart,
+    SteShaft0,
+    SteShaft1,
+    SteShaft2,
     // 등의 방: `ste_hush.py`
     // 바깥 나선: `ste_wind.py`
     // 무대: `ste_stage.py`
