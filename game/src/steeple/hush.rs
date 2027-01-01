@@ -58,12 +58,15 @@ const AMBER: u32 = 0xffa24a;
 /// 늘어진 줄이 처지는 깊이와, 팽팽한 줄에 남는 처짐.
 const SAG: [f32; 2] = [0.85, 0.10];
 /// 쇠판이 내려앉는 깊이와 그때 지렛대가 눕는 각.
-const SINK: f32 = 0.09;
+const SINK: f32 = 0.05;
 const PRY: f32 = 0.36;
 /// 지렛대의 굴대와 벽의 도르래가 선 반지름.
 const POST: f32 = 21.5;
 /// 불빛과 손때로 누레진 나무.
 const WARM: Vec3 = Vec3::new(1.55, 1.28, 1.0);
+
+/// 발에 닳아 녹이 벗겨진 무쇠.
+const IRON_GREY: Vec3 = Vec3::new(0.80, 1.08, 1.30);
 
 /// 옛 듣는 방의 각(북이 0, 동이 +)을 이 층의 각으로 바꾼다.
 fn east(a: f32) -> f32 {
@@ -125,7 +128,7 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
     ring(out, HUSH, WALL[0] - 0.18, (0.0, 2), &DOORS.map(|a| Hole { at: [a, leaf(WALL[0])], sill: Some(0.0) }), false);
     age(&mut out[first..], Vec3::new(1.30, 1.04, 0.74), Vec3::new(1.12, 1.02, 0.86));
     for n in 0..12 {
-        put(out, if n % 2 == 0 { SteFloor0 } else { SteFloor1 }, c + Vec3::Y * LOW, out_(n as f32 * 30.0), Vec3::ONE);
+        out.push(instance(if n % 2 == 0 { SteFloor0 } else { SteFloor1 }, c + Vec3::Y * LOW, out_(n as f32 * 30.0), Vec3::ONE, Vec3::new(1.34, 1.14, 0.94).extend(1.0), PLAIN));
     }
     // 널의 틈으로 하늘이 비치지 않게 밑에 어두운 널빤지를 댄다.
     out.push(instance(Cylinder, c + Vec3::Y * (LOW - 0.2), Quat::IDENTITY, Vec3::new(44.0, 0.06, 44.0), hex(0x2a221b).extend(1.0), PLAIN));
@@ -303,7 +306,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 /// 쇠판과 벽의 지렛대. 판이 내려앉으며 굴대 곁을 눌러 긴 팔이 방 쪽으로 눕고, 그 끝이 줄을 당긴다.
 fn press(out: &mut Vec<Instance>, g: usize, pull: f32) {
     let (a, rot) = (plate(g), out_(plate(g)));
-    put(out, StePlate, spot(HUSH, UPPER, a, 0.075 - SINK * pull), rot, Vec3::ONE);
+    out.push(instance(StePlate, spot(HUSH, UPPER, a, 0.075 - SINK * pull), rot, Vec3::ONE, IRON_GREY.extend(1.0), PLAIN));
     let (foot, lean) = (spot(HUSH, POST, a, 0.05), rot * Quat::from_rotation_z(PRY * pull));
     put(out, SteLever, foot, lean, Vec3::ONE);
     cord(out, CordRope, foot + lean * Vec3::Y * 1.95, spot(HUSH, POST, a, BEAM - 0.36), 0.8);
@@ -319,15 +322,14 @@ fn flaps(out: &mut Vec<Instance>, world: &World, g: usize, t: f32) {
         let (at, turn) = set.blocks.first().map_or((top, turn), |&(_, middle, rot)| { let (at, turn) = set.place(t, (middle, rot)); (at + turn * Vec3::Y * sim::steeple::hush::THICK / 2.0, turn) });
         laid = laid.min(if set.blocks.is_empty() { 1.0 } else { set.value });
         out.push(instance(SteFlap, at, turn, Vec3::ONE, (WARM * (0.80 + 0.26 * random(k as u32 + 9 * g as u32 + 55100))).extend(1.0), PLAIN));
-        for s in [-0.8, 0.8] {
-            let hook = spot(HUSH, WALL[0] - 0.25, a, 4.9) + out_(a) * Vec3::Z * s;
-            chain(out, at + turn * Vec3::new(-2.2, -0.05, s), hook, 0.7);
-        }
+        // 널마다 한 가닥. 이웃한 널끼리 엇갈려 매였다.
+        let s = if k % 2 == 0 { -0.5 } else { 0.5 };
+        chain(out, at + turn * Vec3::new(-2.2, -0.05, s), spot(HUSH, WALL[0] - 0.25, a, 4.9) + out_(a) * Vec3::Z * s, 0.45);
         // 발판은 제 널보다 조금 앞에 있다. 밟힌 것은 바닥과 나란하다.
         let s = k as f32 * PART + 0.5;
         let p = lane.at(s).0.with_y(LOW + 0.10 - 0.07 * smooth(s - 0.4, s + 0.2, lane.lit));
         let b = sim::steeple::polar(HUSH, p)[1];
-        put(out, SteTreadle, p, out_(b), Vec3::ONE);
+        out.push(instance(SteTreadle, p, out_(b), Vec3::ONE, IRON_GREY.extend(1.0), PLAIN));
         let run = [spot(HUSH, TREAD + 0.9, b, LOW + 0.10), spot(HUSH, LEDGE[0], a, LOW + 0.12), spot(HUSH, WALL[0] - 0.3, a, -0.35)];
         run.windows(2).for_each(|r| cord(out, CordRope, r[0], r[1], 0.45));
     }
@@ -372,7 +374,7 @@ fn daylight(out: &mut Vec<Instance>, over: f32) {
         let gate = spot(HUSH, 21.4, DOORS[1], 2.1);
         let inward = (AXIS[HUSH] - gate).with_y(-1.5).normalize();
         fx::beam(out, gate, gate + inward * 22.0, 2.6, fx::Style::Tint(hex(0xffc070)), 0.10 * day);
-        fx::sprite(out, gate, 7.0, (hex(0xffd9a0), 0.5 * day), (0, 0.0, 0.0));
+        fx::sprite(out, gate, 7.0, (hex(0xffb45a), 0.9 * day), (0, 0.0, 0.0));
     }
 }
 
@@ -384,8 +386,8 @@ pub fn mood(world: &World, t: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     let w = works(world);
     // 아침 햇빛이 헌 지붕으로 들고, 덮개 밑으로 새는 불이 밑에서 번진다.
     mood.key *= 1.7;
-    mood.low *= Vec3::new(1.55, 1.16, 0.82);
-    mood.high *= Vec3::new(1.12, 1.0, 0.88);
+    mood.low *= Vec3::new(1.95, 1.48, 1.06);
+    mood.high *= Vec3::new(1.52, 1.34, 1.14);
     for (g, frames) in FRAMES.into_iter().enumerate() {
         for a in [frames[0].midpoint(frames[1]), frames[1].midpoint(frames[2])] {
             glows.push(Lamp { at: spot(HUSH, 13.9, a, 2.2 + 0.6 * taut(w, g, t)), radius: 12.0, color: hex(AMBER) * 11.0, seed: a });
@@ -439,4 +441,14 @@ pub fn bare(p: Vec3) -> bool {
     // 둥근 바닥은 한 조각이 30도인 `SteFloor`다. 쇠판은 `scene`이 그린다.
     let [_, a] = sim::steeple::polar(HUSH, p);
     p.y < LOW + 0.3 || (0..2).any(|g| (plate(g) - a).abs() < 5.0)
+}
+
+/// 늘어진 등도 그 밑을 걷는 사람의 머리에 닿지 않고, 줄이 팽팽하면 더 높이 나란히 선다.
+#[cfg(test)]
+#[test]
+fn lamps_clear_heads_and_rise_when_the_rope_is_taut() {
+    for (g, (_, r, s)) in (0..2).flat_map(|g| rows().map(move |row| (g, row))) {
+        let [slack, tight] = [0.0, 1.0].map(|pull| sagged(g, r, s, pull).y);
+        assert!(slack - 0.92 > LOW + 4.0 && tight > slack && BEAM - 0.36 - tight <= SAG[1] + 1e-4, "{g} {r} {s} {slack} {tight}");
+    }
 }

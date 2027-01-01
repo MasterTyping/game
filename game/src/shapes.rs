@@ -1918,6 +1918,9 @@ pub enum Shape {
     SteCap,
     StePost,
     SteVale,
+    SteCot0,
+    SteCot1,
+    SteCot2,
     // 무대: `ste_stage.py`
 }
 

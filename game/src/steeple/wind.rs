@@ -28,6 +28,9 @@ pub const PARTS: &[(Shape, &str)] = &[
     (SteCap, "SteCap"),
     (StePost, "StePost"),
     (SteVale, "SteVale"),
+    (SteCot0, "SteCot0"),
+    (SteCot1, "SteCot1"),
+    (SteCot2, "SteCot2"),
 ];
 
 /// 팔각 곁탑의 가운데에서 낯까지. 낯의 폭이 벽 한 칸이다.
@@ -114,6 +117,9 @@ pub fn beyond(out: &mut Vec<Instance>) {
             i.color = Vec3::new(1.55, 1.30, 1.02).extend(1.0).to_array().into();
         } else if crate::roof::RIDGES.iter().any(|s| *s as u32 == i.shape) {
             i.color = Vec3::new(1.02, 1.02, 0.74).extend(1.0).to_array().into();
+        } else if let Some(far) = [(VilHouse, SteCot1), (VilCottage, SteCot0), (VilBarn, SteCot2), (VilStable, SteCot2)].into_iter().find(|s| s.0 as u32 == i.shape) {
+            // 가까이서 볼 일이 없는 집이라 면이 적은 것으로 바꾼다.
+            i.shape = far.1 as u32;
         }
     }
     let far = |x: f32, y: f32, z: f32| AXIS[WIND] + Vec3::new(x, y - RISE[WIND], z);
@@ -125,8 +131,8 @@ pub fn beyond(out: &mut Vec<Instance>) {
         let x = -84.0 - 112.0 * (n as f32 + luck(0)) / 52.0;
         let z = 2.0 + (x + 120.0) * 0.16 + hand * (11.0 + 34.0 * luck(1) * luck(1));
         let (at, turn) = (far(x, 0.3, z), Quat::from_rotation_y(if hand > 0.0 { TAU / 2.0 } else { 0.0 } + 0.7 * (luck(2) - 0.5)));
-        out.push(instance([VilHouse, VilCottage, VilBarn, VilHouse, VilCottage][n as usize % 5], at, turn, Vec3::splat(1.5 + 0.4 * luck(3)), (Vec3::new(1.35, 1.18, 0.95) * (0.85 + 0.3 * luck(4))).extend(1.0), PLAIN));
-        fx::sprite(out, at + turn * Vec3::new(3.0 * (luck(5) - 0.5), 3.4, 6.2), 3.4, (hex(0xffb050), 0.75), (0, 0.0, 0.0));
+        out.push(instance([SteCot1, SteCot0, SteCot2, SteCot1, SteCot0][n as usize % 5], at, turn, Vec3::splat(1.5 + 0.4 * luck(3)), (Vec3::new(1.35, 1.18, 0.95) * (0.85 + 0.3 * luck(4))).extend(1.0), PLAIN));
+        fx::sprite(out, at + turn * Vec3::new(3.0 * (luck(5) - 0.5), 2.8, 5.4), 3.0, (hex(0xffb050), 0.75), (0, 0.0, 0.0));
         if n % 3 == 0 {
             for k in 0..7 {
                 let up = k as f32;
@@ -135,7 +141,7 @@ pub fn beyond(out: &mut Vec<Instance>) {
         }
     }
     // 밭둑과 냇가의 나무.
-    for n in 0..170u32 {
+    for n in 0..110u32 {
         let luck = |k: u32| random(n * 37 + k + 63300);
         let (a, r) = (TAU * luck(0), 75.0 + 160.0 * luck(1).sqrt());
         let at = far(r * a.cos(), 0.0, -r * a.sin());

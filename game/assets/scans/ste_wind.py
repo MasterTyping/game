@@ -182,9 +182,30 @@ def vale():
     return m
 
 
+def cot(kind):
+    """멀리서만 보는 집. 마을의 집은 하나가 삼만 면이 넘어, 구십 미터 위에서 보는 데에는 이것을 쓴다. 0 이엉, 1 슬레이트, 2 널지붕의 긴 헛간. 앞이 +z이고 바닥의 가운데가 원점이다."""
+    (w, d, h, up), slot, tone = (((7.4, 5.4, 2.7, 3.6), "Canvas", (0.72, 0.58, 0.36)), ((8.2, 5.8, 4.4, 3.3), "Slate", (0.95, 0.90, 0.84)), ((11.0, 6.4, 3.4, 3.4), "Dark", (0.95, 0.82, 0.66)))[kind]
+    wall = (0.92, 0.80, 0.60) if kind < 2 else (0.60, 0.46, 0.34)
+    m = [v.refine(block(w, h, d, "Plaster" if kind < 2 else "Oak"), 2.0).move(0, h / 2, 0).tint(*wall), block(w + 0.2, 0.6, d + 0.2, "Rubble").move(0, 0.3, 0).tint(0.8, 0.7, 0.55)]
+    for s in (-1, 1):  # 박공
+        tri = v.quads([(s * w / 2, h, -d / 2), (s * w / 2, h, d / 2), (s * w / 2, h + up, 0)], [(0, 2, 1) if s > 0 else (0, 1, 2)], "Plaster" if kind < 2 else "Oak", [(0, 0), (2, 0), (1, 1.5)])
+        m.append(tri.tint(*wall))
+        out, low = d / 2 + 0.55, h - 0.55 * up / (d / 2)
+        q = [(-w / 2 - 0.5, low, s * out), (w / 2 + 0.5, low, s * out), (w / 2 + 0.5, h + up + 0.12, 0), (-w / 2 - 0.5, h + up + 0.12, 0)]
+        for lift, flip in ((0.14, s < 0), (0.0, s > 0)):
+            m.append(v.refine(v.quads([(x, y + lift, z) for x, y, z in q], [(3, 2, 1, 0) if flip else (0, 1, 2, 3)], slot, [(0, 0), (w / 1.6, 0), (w / 1.6, d / 1.8), (0, d / 1.8)]), 2.4).tint(*tone))
+    for x in np.linspace(-w / 2, w / 2, 5 if kind else 4):  # 기둥과 도리
+        m += [block(0.22, h, 0.10, "Dark").move(x, h / 2, s * (d / 2 + 0.03)).tint(0.6) for s in (-1, 1)]
+    m += [block(w, 0.22, 0.10, "Dark").move(0, y, s * (d / 2 + 0.04)).tint(0.6) for s in (-1, 1) for y in ((h - 0.1, h / 2) if kind else (h - 0.1,))]
+    m += [block(1.1, 2.0, 0.10, "Dark").move(-w * 0.18, 1.3, d / 2 + 0.05).tint(0.35)] + [block(0.8, 0.9, 0.08, "Dark").move(x, 1.7, s * (d / 2 + 0.05)).tint(0.22) for x in (w * 0.14, w * 0.34) for s in (-1, 1)]
+    if kind < 2:
+        m.append(block(0.9, up + 1.6, 0.9, "Rubble").move(w * 0.30, h + up / 2 + 0.5, 0).tint(0.72, 0.60, 0.46))
+    return g.aged(join(m), 9960 + kind, moss=0.3, far=1.5, rays=6, dark=0.3, streak=0.3)
+
+
 MODELS = {
     **{f"SteSkin{n}": (lambda n=n: skin(n)) for n in range(3)},
-    "SteSpire": spire, "SteCap": cap, "StePost": bracket, "SteVale": vale,
+    "SteSpire": spire, "SteCap": cap, "StePost": bracket, "SteVale": vale, **{f"SteCot{n}": (lambda n=n: cot(n)) for n in range(3)},
 }
 
 if __name__ == "__main__":
