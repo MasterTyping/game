@@ -1621,6 +1621,7 @@ pub fn actors(
     glass::gallery::rose(&mut out, world, alive);
     if world.place() == Place::Well {
         well::village(&mut out, world, time);
+        well::supper::draw(&mut out, world, folk, alive, t);
     }
     (out, bones)
 }

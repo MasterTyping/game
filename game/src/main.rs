@@ -793,7 +793,6 @@ impl App {
         let passing = lantern::passing(&self.world);
         let rose = keep::cellar::rose(&self.world, &self.folk, 0.0);
         let mate = models::mate(&self.world);
-        let fed = self.world.fed();
         for (i, animator) in self.animators.iter_mut().enumerate() {
             animator.human = self.world.place().remade();
             animator.sag = sag;
@@ -802,11 +801,9 @@ impl App {
             if let Some((hand, _, much)) = rose.filter(|_| i == 0) {
                 animator.give[0] = (hand, much);
             }
-            if fed > 0.0 {
-                // 제 앞의 그릇을 두 손으로 감싼다.
-                let at = well::bowls()[1 - i] + Vec3::Y * 0.10;
-                let way = sim::keep::supper::seat(i).1;
-                animator.give = [1.0, -1.0].map(|s| (at + way.cross(Vec3::Y) * 0.15 * s - way * 0.04, fed));
+            animator.palms = None;
+            if let Some((hands, palms)) = well::supper::hands(&self.world, i) {
+                (animator.give, animator.palms) = (hands, Some(palms));
             }
             if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
                 animator.tick(&self.casts[i], p, false, false);

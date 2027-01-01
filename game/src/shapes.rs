@@ -1373,6 +1373,11 @@ pub enum Shape {
     WellAjar,
     /// 마을의 등에 씌우는 덮개. 원점은 불꽃의 자리다.
     WellHood,
+    /// 밥상의 밤에 국을 부어 먹는 두 그릇과, 거기서 움직이는 것.
+    WellDish,
+    WellSoup,
+    WellSpoon,
+    WellLadle,
     // 칸은 여기까지다.
     // 여기부터는 `PACKS`에 담아 부를 때만 올린다. 늘 맨 끝이어야 한다.
     SeogiHead,

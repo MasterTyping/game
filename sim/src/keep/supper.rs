@@ -8,7 +8,7 @@ use crate::castle::Place;
 use crate::folk::{Pose, Who};
 use crate::story::Speaker::{Boss, One, Seogi, Two};
 use crate::story::{Line, Scene, cry, say};
-use crate::well::{AXIS, SEAT, SEATED, TABLE};
+use crate::well::{AXIS, POT, SEAT, SEATED, TABLE};
 use crate::{RADIUS, World};
 
 use super::tale::Frame;
@@ -32,8 +32,14 @@ pub(crate) const SUPPER: &[Line] = &[
 ];
 
 /// 허리의 등을 보는 첫 침묵, 밥을 푸고 두 그릇에 손을 대는 침묵, 그 말을 하기 전의 침묵, 마을의 등이 세 번에 나누어 덮이는 밤, 마지막 한 집, 줄을 나누어 잡는 숨.
-const LOOKS: u32 = 190;
-const SERVES: u32 = 250;
+const LOOKS: u32 = 220;
+const SERVES: u32 = 400;
+/// 장여가 솥에서 떠서 상머리로 걸어와 두 그릇에 붓고 물러나는 틱과, 그 뒤에 그릇에 손이 닿기까지의 틱.
+pub const SERVED: u32 = 215;
+const TOUCH: u32 = 18;
+/// 장여가 솥에서 뜨는 자리와 상머리에서 붓는 자리, 그 사이를 걷는 처음과 끝의 틱.
+const LADLES: [Vec3; 2] = [Vec3::new(21.72, 0.0, -3.72), Vec3::new(22.46, 0.0, -3.5)];
+const CARRIES: [u32; 2] = [62, 100];
 const HUSH: u32 = 100;
 pub const NIGHT: u32 = 360;
 pub const LAST: u32 = 190;
@@ -58,13 +64,13 @@ pub(crate) fn beat(line: usize) -> u32 {
 
 /// 마을 끝의 집 앞에 세운 낮은 등의 발. 서기의 어머니의 것이다. 창에서 오른쪽 아래로 보인다.
 pub const MOTHER: Vec3 = Vec3::new(AXIS.x + 27.0, -14.0, -71.0);
-/// 거기서 서기가 서는 자리.
-const BESIDE: Vec3 = Vec3::new(-0.62, 0.0, 0.25);
+/// 거기서 서기가 서는 자리. 두 팔이 등의 꼭대기를 넘게 바짝 선다.
+pub const BESIDE: Vec3 = Vec3::new(-0.37, 0.0, 0.15);
 
-/// 두 사람이 앉는 걸상과 보는 쪽. 손대지 않은 두 그릇 앞에 마주 앉는다.
+/// 두 사람이 앉는 걸상과 보는 쪽. 손대지 않은 두 그릇 앞에, 걸상의 앞쪽 끝에 걸터앉아 마주 본다.
 pub fn seat(i: usize) -> (Vec3, Vec3) {
     let side = if i == 0 { 1.0 } else { -1.0 };
-    (Vec3::new(TABLE.0.x - 2.5, 0.0, TABLE.0.z + SEAT * side), Vec3::NEG_Z * side)
+    (Vec3::new(TABLE.0.x - 2.5, 0.0, TABLE.0.z + (SEAT - 0.10) * side), Vec3::NEG_Z * side)
 }
 
 /// 대화하는 동안 서기가 서는, 상의 남쪽.
@@ -78,16 +84,17 @@ pub(crate) fn frame(line: usize, wait: u32) -> Frame {
     let far = MOTHER + Vec3::Y * 1.15;
     match (line, wait) {
         // 상 하나에 모여 앉은 식구. 두 사람은 아직 아무것도 먹지 않았다.
-        (0, 101..) => cut([v(18.6, 2.5, -7.4), v(19.3, 2.25, -7.0)], [v(25.3, 0.8, -3.0); 2], [54.0, 50.0], 110),
-        // 서로 바꿔 찬 등.
-        (0, 1..) => cut([v(22.2, 1.0, -0.9), v(22.6, 0.95, -1.05)], [v(23.45, 0.70, -2.5); 2], [34.0, 30.0], 110),
+        (0, 121..) => cut([v(18.6, 2.5, -7.4), v(19.3, 2.25, -7.0)], [v(25.3, 0.8, -3.0); 2], [54.0, 50.0], 110),
+        // 서로 바꿔 찬 등. 버팀의 허리에는 모난 등이, 매듭의 허리에는 둥근 등이 있다.
+        (0, 61..) => cut([v(22.2, 1.0, -0.9), v(22.35, 0.98, -0.98)], [v(23.45, 0.70, -2.5); 2], [32.0, 30.0], 60),
+        (0, 1..) => cut([v(22.2, 1.0, -6.1), v(22.35, 0.98, -6.02)], [v(23.45, 0.70, -4.5); 2], [32.0, 30.0], 60),
         (0, 0) => still(v(24.0, 1.45, -3.15), v(21.8, 1.65, -2.05), 40.0),
         (1, _) => still(v(22.5, 1.38, -4.2), v(23.45, 0.86, -2.45), 42.0),
         (2, _) => still(v(25.1, 1.55, -2.5), v(27.6, 1.20, -5.6), 42.0),
         (3, _) => still(v(23.6, 1.5, -3.3), v(21.75, 1.78, -2.05), 34.0),
         // 장여가 밥을 푸고, 그릇에 처음으로 손이 닿는다.
-        (4, 131..) => cut([v(24.3, 1.55, -2.2), v(24.5, 1.5, -2.4)], [v(25.3, 1.0, -4.3); 2], [46.0, 42.0], 120),
-        (4, 1..) => cut([v(21.6, 1.55, -3.35), v(21.95, 1.42, -3.4)], [v(23.5, 0.90, -3.5); 2], [44.0, 36.0], 130),
+        (4, n) if n > SERVES - SERVED => cut([v(25.3, 1.72, -3.62), v(25.0, 1.66, -3.6)], [v(21.9, 1.12, -3.5); 2], [52.0, 49.0], SERVED),
+        (4, 1..) => cut([v(21.55, 1.55, -3.4), v(21.75, 1.46, -3.42)], [v(23.5, 0.94, -3.5); 2], [45.0, 42.0], SERVES - SERVED),
         (4, 0) => still(v(22.5, 1.38, -2.85), v(23.5, 0.86, -4.55), 42.0),
         (5, _) => still(v(24.0, 1.45, -3.5), v(25.1, 1.02, -1.75), 42.0),
         (6, 1..) => cut([v(19.6, 1.75, -6.4), v(20.0, 1.65, -6.1)], [v(24.3, 0.85, -3.3); 2], [46.0, 43.0], 110),
@@ -97,7 +104,7 @@ pub(crate) fn frame(line: usize, wait: u32) -> Frame {
         // 늘 보던 그 창. 이번에는 비 오는 밤이고, 마을의 등이 하나, 여럿, 거의 모두 덮인다.
         (ASKED, 1..) => cut([v(24.0, 17.2, -16.2), v(24.0, 16.9, -18.6)], [v(25.0, -4.0, -84.0), v(25.0, -7.0, -88.0)], [46.0, 42.0], NIGHT),
         (ASKED, 0) => still(v(22.5, 1.38, -4.2), v(23.45, 0.90, -2.45), 36.0),
-        (COVERED, 1..) => cut([far + v(-1.9, 0.35, 2.7), far + v(-1.6, 0.25, 2.3)], [far + v(-0.15, 0.0, 0.0); 2], [40.0, 36.0], LAST),
+        (COVERED, 1..) => cut([far + v(0.55, 0.20, 2.9), far + v(0.45, 0.15, 2.5)], [far + v(-0.15, 0.0, 0.0); 2], [40.0, 36.0], LAST),
         (COVERED, 0) => still(v(22.7, 1.32, -3.0), v(23.5, 0.94, -4.55), 34.0),
         // 마주 앉은 둘과 그 사이의 두 그릇.
         _ => cut([v(21.3, 1.35, -3.45), v(21.6, 1.3, -3.47)], [v(24.0, 0.78, -3.5); 2], [58.0, 52.0], 200),
@@ -131,10 +138,16 @@ pub(crate) fn perform(w: &mut World) {
     let tick = w.tick;
     for s in &mut w.folk {
         let (feet, look, pose) = match s.who {
-            Who::Seogi if line == ASKED || line == COVERED && wait > 0 => (MOTHER + BESIDE, MOTHER, if line == COVERED && wait < LAST - 40 { Pose::Offer } else { Pose::Rest }),
+            // 덮개를 든 두 팔은 그림이 천에 맞춰 놓는다.
+            Who::Seogi if line == ASKED || line == COVERED && wait > 0 => (MOTHER + BESIDE, MOTHER, Pose::Rest),
             Who::Seogi => (LISTENS, if line == 5 { seat(1).0 } else { TABLE.0 - Vec3::X * 1.5 }, if speaker == Seogi && wait == 0 { Pose::Talk } else { Pose::Rest }),
-            // 밥을 퍼서 두 사람 앞에 놓는다.
-            Who::Jangyeo => (SEATED, if line == 4 && wait > 0 { Vec3::new(24.0, 0.0, TABLE.0.z) } else { SEATED + Vec3::Z }, if line == 4 && wait > 0 { Pose::Offer } else { Pose::Sit }),
+            // 솥에서 떠서 상머리로 걸어와 두 그릇에 붓는다. 국자를 든 팔은 그림이 놓는다.
+            Who::Jangyeo if line == 4 && wait > SERVES - SERVED => {
+                let t = (SERVES - wait).saturating_sub(CARRIES[0]) as f32 / (CARRIES[1] - CARRIES[0]) as f32;
+                let walks = (0.01..1.0).contains(&t);
+                (LADLES[0].lerp(LADLES[1], t.min(1.0)), if t > 0.0 { TABLE.0 } else { POT }, if walks { Pose::Walk } else { Pose::Rest })
+            }
+            Who::Jangyeo => (SEATED, SEATED + Vec3::Z, Pose::Sit),
             _ => continue,
         };
         (s.feet, s.facing) = (feet, (look - feet).with_y(0.0).normalize());
@@ -170,13 +183,23 @@ impl World {
         self.told.contains(&Scene::Supper) && self.supping().is_none_or(|s| s.0 >= COVERED || s == (ASKED, None))
     }
 
-    /// 두 사람이 상에 앉아 두 그릇에 손을 얹은 몫.
-    pub fn fed(&self) -> f32 {
-        let Some((line, age)) = self.supping() else { return 0.0 };
+    /// 장여가 밥을 푸는 동안 흐른 틱. 다 붓고 물러난 뒤에는 없다.
+    pub fn serving(&self) -> Option<u32> {
+        self.supping().filter(|s| s.0 == 4).and_then(|s| s.1).filter(|t| *t < SERVED)
+    }
+
+    /// `i`번째 사람이 제 그릇에 손을 댄 지 몇 틱인지. 그 밤 내내 그릇을 놓지 않는다.
+    pub fn eating(&self, i: usize) -> Option<u32> {
+        let (line, age) = self.supping()?;
         match (line, age) {
-            (..4, _) => 0.0,
-            (4, Some(t)) => crate::camera::smooth((t.saturating_sub(SERVES - 120) as f32 / 50.0).min(1.0)),
-            _ => 1.0,
+            (..4, _) => None,
+            (4, Some(t)) => t.checked_sub(SERVED + TOUCH * (1 + i as u32)),
+            _ => Some(SERVES - SERVED),
         }
+    }
+
+    /// 그 말을 꺼내기 전의 침묵에서 흐른 틱.
+    pub fn hushing(&self) -> Option<u32> {
+        self.supping().filter(|s| s.0 == 6).and_then(|s| s.1)
     }
 }

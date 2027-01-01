@@ -1372,8 +1372,8 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
                 prompts(ui, &[row], spot, 16.0 * k, 300.0 * k, rgba(DYES[i], if gave[i] { 1.0 } else { blink }), Align::Right);
                 left -= 250.0 * k;
             }
-        } else if matches!(talk.scene, sim::story::Scene::Cellar(_)) {
-            // 지하실의 토막은 건너뛰지 못한다.
+        } else if matches!(talk.scene, sim::story::Scene::Cellar(_) | sim::story::Scene::Supper) {
+            // 지하실의 토막과 밥상의 밤은 건너뛰지 못한다.
             prompts(ui, &[(&b.jump, "다음")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
         } else {
             prompts(ui, &[(&b.jump, "다음"), (&b.dash, "건너뛰기")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);

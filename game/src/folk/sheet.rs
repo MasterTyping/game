@@ -68,7 +68,7 @@ fn frame(level: &Level, who: Who, &(act, turn, near, more): &Shot, late: u32, ce
         if act == Act::Walk {
             s.feet.z -= 0.022 * kin.high.max(1.0);
         }
-        actor.step(&s, face, act == Act::Talk);
+        actor.step(&s, face, act == Act::Talk, &|_, _| None);
     }
     let (mut instances, mut bones): (Vec<Instance>, _) = (vec![], vec![]);
     instances.push(instance(Shape::Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(7000.0), Vec4::ONE, SKY));

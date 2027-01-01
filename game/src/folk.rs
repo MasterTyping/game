@@ -20,6 +20,7 @@ use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
+use crate::well::supper::{Hold, hold};
 use crate::shapes::{BELFRY, GLASS, KEEP, LAMPS, PACKS, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
@@ -338,13 +339,13 @@ impl Actor {
         let now = Frame { pose: pose.clone(), yaw: yaw(s.facing), feet: s.feet };
         let mut a = Self { act: (s.pose, s.since), clock: s.who as u32 as f32 * 1.3, from: pose.clone(), fade: (0, 1), steady: pose, tips: vec![], run: 0.0, stride: 0.0, gaze: Vec2::ZERO, voice: 0.0, now: now.clone(), before: now };
         // 나올 때부터 그 자세로 서 있다.
-        a.step(s, None, false);
+        a.step(s, None, false, &|_, _| None);
         a.before = a.now.clone();
         a
     }
 
-    /// `face`는 바라볼 얼굴이고, `speaking`이면 말하는 중이다.
-    fn step(&mut self, s: &Stand, face: Option<Vec3>, speaking: bool) {
+    /// `face`는 바라볼 얼굴이고, `speaking`이면 말하는 중이다. `grasp`는 선 자리와 몸의 각에서 두 손이 잡을 데를 준다.
+    fn step(&mut self, s: &Stand, face: Option<Vec3>, speaking: bool, grasp: &dyn Fn(Vec3, f32) -> Option<Hold>) {
         let (kin, kit) = (&CAST[s.who as usize], kit(s.who));
         let bones = &kit.bones;
         self.clock += DT;
@@ -390,6 +391,16 @@ impl Actor {
         self.steady = h.pose.clone();
 
         let root = Mat4::from_rotation_translation(Quat::from_rotation_y(heading), s.feet + Vec3::Y * kin.high);
+        if let Some(held) = grasp(s.feet, heading) {
+            h.turn("Spine", -11.0 * held.lean, 0.0, 0.0);
+            h.turn("Chest", -6.0 * held.lean, 0.0, 0.0);
+            for (side, hand) in ["R", "L"].into_iter().zip(held.hands) {
+                let (Some((at, much)), name) = (hand, |stem: &str| format!("{stem}{side}")) else { continue };
+                let wrist = h.place(&name("Hand")).w_axis.truncate();
+                // 팔꿈치는 아래로 처진다.
+                bend(&mut h, "Chest", [&name("Clav"), &name("Arm"), &name("Elbow"), &name("Fore")], &name("Hand"), wrist.lerp(root.inverse().transform_point3(at), much), Vec3::new(0.0, 1.0, -0.4), 1.0);
+            }
+        }
         let eyes = root.transform_point3(h.place("Head").w_axis.truncate());
         let aim = face.filter(|_| s.pose == Act::Look).map(|p| p - eyes).filter(|to| to.length() < SIGHT).map_or(Vec2::ZERO, |to| {
             let side = around(heading, yaw(to));
@@ -470,18 +481,23 @@ impl Folk {
             let faces = world.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos + Vec3::Y * 0.45);
             let face = faces.min_by(|a, b| a.distance(s.feet).total_cmp(&b.distance(s.feet)));
             let speaking = s.pose == Act::Talk && world.talk.as_ref().is_none_or(|t| t.wait == 0 && !t.typed());
-            slot.get_or_insert_with(|| Actor::new(s)).step(s, face, speaking);
+            slot.get_or_insert_with(|| Actor::new(s)).step(s, face, speaking, &|feet, yaw| hold(world, s.who, feet, yaw));
         }
     }
 
-    /// 장여가 왼손으로 가는 것을 집는 자리.
-    pub fn pinch(&self, t: f32) -> Option<Vec3> {
+    /// 장여가 `side`(`R`이나 `L`) 손으로 가는 것을 집는 자리.
+    pub fn pinch(&self, side: &str, t: f32) -> Option<Vec3> {
         let who = Who::Jangyeo;
         let a = self.actors[who as usize].as_ref().filter(|_| self.ready[who as usize])?;
         let (bones, look) = (&kit(who).bones, a.look(who, t));
         let rest = bones.place(&bones.rest());
         let at = |name: &str| { let n = bones.find(name); (look.model * look.skin[n]).transform_point3(rest[n].w_axis.truncate()) };
-        Some(at("CurlL").midpoint(at("ThumbL")))
+        Some(at(&format!("Curl{side}")).midpoint(at(&format!("Thumb{side}"))))
+    }
+
+    /// 식구가 지금 그려지는 발의 자리와 몸의 각.
+    pub fn stands(&self, who: Who, t: f32) -> Option<(Vec3, f32)> {
+        self.actors[who as usize].as_ref().map(|a| (a.before.feet.lerp(a.now.feet, t), a.before.yaw + (a.now.yaw - a.before.yaw) * t))
     }
 
     /// 식구가 든 등불이 내는 빛.
@@ -498,8 +514,11 @@ impl Folk {
                 a.draw(kin.who, s, t);
                 if world.place() == Place::Well && world.party.cleared.contains(&Place::Keep) {
                     // 그렝이의 도르래는 두레박에 끼웠고, 장여의 빗장은 바닥의 문 곁에 세워 두었다.
+                    // 국자나 덮개를 든 사람의 손에는 늘 쥐던 것이 없다.
+                    let busy = world.serving().is_some() || world.asking().is_some() || world.covering().is_some();
+                    let away = |shape: u32| [Shape::GrengPulley, Shape::JangyeoBar].iter().any(|s| *s as u32 == shape) || busy && [Shape::JangyeoKey, Shape::SeogiMug, Shape::SeogiLedger].iter().any(|s| *s as u32 == shape);
                     let drawn = s.out.split_off(first);
-                    s.out.extend(drawn.into_iter().filter(|i| ![Shape::GrengPulley as u32, Shape::JangyeoBar as u32].contains(&i.shape)));
+                    s.out.extend(drawn.into_iter().filter(|i| !away(i.shape)));
                 }
             }
         }
@@ -566,7 +585,7 @@ mod tests {
                     if act == Act::Walk {
                         s.feet.z -= 0.02 * kin.high.max(1.0);
                     }
-                    a.step(&s, None, false);
+                    a.step(&s, None, false, &|_, _| None);
                     if n < 90 || n % 9 > 0 || act != Act::Walk && n > 99 {
                         continue;
                     }
@@ -619,7 +638,7 @@ mod tests {
                 let mut last: Option<Vec<Vec3>> = None;
                 for t in 0..70u32 {
                     let s = if t < 20 { stand(kin.who, from, 0) } else { stand(kin.who, to, 1) };
-                    a.step(&s, Some(Vec3::new(3.0, 1.0, -2.0)), s.pose == Act::Talk);
+                    a.step(&s, Some(Vec3::new(3.0, 1.0, -2.0)), s.pose == Act::Talk, &|_, _| None);
                     let now: Vec<Vec3> = bones.place(&a.now.pose).iter().map(|m| m.w_axis.truncate()).collect();
                     let far = last.map_or(0.0, |last| now.iter().zip(last).map(|(p, q)| p.distance(q)).fold(0.0, f32::max));
                     assert!(far < 0.16 * kin.high.max(1.0), "{:?} {from:?}에서 {to:?} {t}: {far}", kin.who);
@@ -637,7 +656,7 @@ mod tests {
             let mut a = Actor::new(&s);
             // 얼굴이 향한 쪽의 x. 왼쪽이 -x다.
             let mut see = |face: Vec3| {
-                (0..90).for_each(|_| a.step(&s, Some(face), false));
+                (0..90).for_each(|_| a.step(&s, Some(face), false, &|_, _| None));
                 let bones = &kit(kin.who).bones;
                 bones.place(&a.now.pose)[bones.find("Head")].transform_vector3(Vec3::NEG_Z).x
             };

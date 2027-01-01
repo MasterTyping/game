@@ -483,9 +483,9 @@ impl Skeleton {
     }
 
     /// 걸상에 걸터앉아 두 손을 무릎에 얹은 자세. 걸상의 높이는 0.46이다.
-    fn sitting(&self) -> Pose {
+    fn sitting(&self, lean: f32, breath: f32) -> Pose {
         let mut pose = self.still(Clip::Idle, 0.0);
-        for (name, turn) in [("Spine", -0.24), ("Chest", -0.20), ("Head", 0.30)] {
+        for (name, turn) in [("Spine", -0.24 - 0.10 * lean), ("Chest", -0.20 - 0.10 * lean + 0.012 * breath), ("Head", 0.30 + 0.12 * lean - 0.008 * breath)] {
             let i = self.joint(name);
             pose.turns[i] = Quat::from_rotation_x(turn) * self.joints[i].turn;
         }
@@ -949,6 +949,8 @@ pub struct Animator {
     pub sit: bool,
     /// 오른손과 왼손을 뻗을 자리(세상)와 뻗은 몫. 등을 내밀고 받는다.
     pub give: [(Vec3, f32); 2],
+    /// 그 두 손바닥을 돌린 정도. 없으면 손등을 위로 하고 내민다.
+    pub palms: Option<[Quat; 2]>,
     /// 변신을 유지할 남은 틱.
     wild: u32,
     /// 고양이가 뛰어오른 정도.
@@ -1018,7 +1020,8 @@ impl Animator {
             human: false,
             sag: false,
             sit: false,
-        give: [(Vec3::ZERO, 0.0); 2],
+            give: [(Vec3::ZERO, 0.0); 2],
+            palms: None,
             wild: 0,
             leap: 0.0,
             airborne: 0,
@@ -1192,7 +1195,8 @@ impl Animator {
                 skeleton.kneeling().mix(&skeleton.looped(Clip::Idle, 0.0), up)
             }
             State::Sag => skeleton.sagging(),
-            State::Sit => skeleton.sitting(),
+            // 상 위로 손을 뻗으면 허리도 그만큼 굽는다.
+            State::Sit => skeleton.sitting(self.palms.map_or(0.0, |_| self.give[1].1), (self.clock * 1.5).sin()),
             State::Skid => skeleton.still(Clip::Skid, 1.0 + (self.clock * 14.0).min(3.0)),
             State::Dash => skeleton.darting(),
             // 앞에서 맞으면 뒤로 젖혀지고, 뒤에서 맞으면 앞으로 엎어진다.
@@ -1252,10 +1256,11 @@ impl Animator {
             let ahead = Vec3::new(0.0, self.ball.y, -self.ball.with_y(0.0).length());
             pose = pose.mix(&skeleton.pushing(&pose, ahead), self.brace);
         }
-        for (side, (at, much)) in ["R", "L"].into_iter().zip(self.give).filter(|g| g.1.1 > 0.0) {
-            // 손바닥을 위로 하고 팔꿈치를 조금 굽혀 내민다.
-            let to = Quat::from_rotation_arc(p.facing, Vec3::NEG_Z) * (at - p.pos);
-            pose = pose.mix(&skeleton.reach(&pose, side, to, Quat::from_rotation_y(if side == "R" { FRAC_PI_2 } else { -FRAC_PI_2 })), much);
+        for (n, (at, much)) in self.give.into_iter().enumerate().filter(|g| g.1.1 > 0.0) {
+            // 팔꿈치를 조금 굽혀 내민다.
+            let to = Quat::from_rotation_y(-crate::puppet::yaw(p.facing)) * (at - p.pos);
+            let palm = self.palms.map_or(Quat::from_rotation_y([FRAC_PI_2, -FRAC_PI_2][n]), |p| p[n]);
+            pose = pose.mix(&skeleton.reach(&pose, ["R", "L"][n], to, palm), much);
         }
         if p.stomp > 0 && matches!(state, State::Move | State::Land) {
             // 번쩍 들어 쿵 찍고, 찍은 뒤에는 잠깐 버티다 푼다. 달리고 있으면 발이 끌리지 않게 바로 푼다.

@@ -30,6 +30,10 @@ use crate::weather::{WELL, Weather};
 use crate::works::Works;
 use crate::{fx, worn};
 
+pub mod supper;
+
+use supper::SMALL;
+
 const PARTS: &[(Shape, &str)] = &[
     (WellWall0, "WellWall0"),
     (WellWall1, "WellWall1"),
@@ -93,8 +97,12 @@ const PARTS: &[(Shape, &str)] = &[
     (WellShut, "WellShut"),
     (WellAjar, "WellAjar"),
     (WellHood, "WellHood"),
+    (WellDish, "WellDish"),
+    (WellSoup, "WellSoup"),
+    (WellSpoon, "WellSpoon"),
+    (WellLadle, "WellLadle"),
 ];
-const _: () = assert!(WellHood as usize - WellWall0 as usize + 1 == PARTS.len());
+const _: () = assert!(WellLadle as usize - WellWall0 as usize + 1 == PARTS.len());
 
 pub const WORKS: Works = Works {
     kits: &[(include_bytes!("../assets/scans/well.glb"), PARTS)],
@@ -147,8 +155,8 @@ pub fn decor(out: &mut Vec<Instance>) {
 
     let (top, _) = TABLE;
     put(out, WellTable, top.with_y(0.0), Quat::IDENTITY, Vec3::ONE);
-    for (n, at) in bowls().into_iter().enumerate() {
-        put(out, if n < 2 { WellFull } else { WellBowl }, at, Quat::from_rotation_y(if n % 2 == 0 { 0.4 } else { PI - 0.3 } + 0.35 * n as f32), Vec3::splat(1.5));
+    for (n, at) in bowls().into_iter().enumerate().skip(2) {
+        put(out, WellBowl, at, laid(n), Vec3::splat(1.5));
     }
     let [r, a] = STALL;
     put(out, WellStall, spot(r - 1.0, a, 0.0), turn(a) * Quat::from_rotation_y(-PI / 2.0), Vec3::ONE);
@@ -212,7 +220,12 @@ fn lived(out: &mut Vec<Instance>) {
     }
 }
 
-/// 상에 놓인 여섯 그릇. 일곱째는 `gift`가 놓는다. 앞의 둘은 아무도 손대지 않았는데 늘 따뜻하다.
+/// `n`째 그릇이 돌아앉은 쪽.
+fn laid(n: usize) -> Quat {
+    Quat::from_rotation_y(if n % 2 == 0 { 0.4 } else { PI - 0.3 } + 0.35 * n as f32)
+}
+
+/// 상에 놓인 여섯 그릇. 일곱째는 `gift`가 놓는다. 앞의 둘은 `supper`가 그린다.
 pub fn bowls() -> [Vec3; 6] {
     std::array::from_fn(|n| TABLE.0 + Vec3::new(-2.5 + 2.3 * (n / 2) as f32, 0.0, (if n < 2 { 0.33 } else { 0.29 }) * if n % 2 == 0 { -1.0 } else { 1.0 }))
 }
@@ -259,19 +272,13 @@ pub fn village(out: &mut Vec<Instance>, world: &World, time: f32) {
         }
     }
     // 마을 끝의 집. 서기의 어머니의 등이 맨 나중에 덮인다.
-    // 서기가 손에 든 것을 들어 올려 등 위에서 씌운다.
-    let (lift, hid) = world.covering().map_or((1.0, f32::from(u8::from(world.hooded()))), |t| (sim::camera::smooth(((t as f32 - 45.0) / 45.0).clamp(0.0, 1.0)), sim::camera::smooth(((t as f32 - 92.0) / 26.0).clamp(0.0, 1.0))));
+    let hid = world.covering().map_or(f32::from(u8::from(world.hooded())), |t| supper::hid(t as f32));
     hooded(out, MOTHER, SMALL, 2.6, hid);
-    if world.covering().is_some() || world.hooded() {
-        let (hand, rim) = (MOTHER + Vec3::new(-0.34, 0.92, 0.30), MOTHER + FLAME * SMALL);
-        let over = rim + Vec3::new(-0.10, 0.52, 0.06);
-        let at = if hid > 0.0 { over.lerp(rim, hid) } else { hand.lerp(over, lift) + Vec3::new(-0.10, 0.0, 0.10) * (lift * PI).sin() };
-        hood(out, at, Quat::from_rotation_z(0.5 * (1.0 - lift)), SMALL * (0.72 + 0.28 * lift));
+    if let Some((at, rot)) = supper::shroud(world) {
+        hood(out, at, rot, SMALL);
     }
     worn::fire(out, MOTHER + (FLAME - Vec3::Y * 0.05) * SMALL, 0.16 * (1.0 - hid), 1.0, time, 401);
 }
-/// 그 집의 문 앞에 세운 낮은 등.
-const SMALL: f32 = 0.62;
 
 /// 창밖: 기중기가 멈춘 성과, 그 밑 골짜기에 등을 켠 마을과 산. 창턱에 가려 가까운 바닥은 보이지 않는다.
 pub fn surround(out: &mut Vec<Instance>) {
@@ -362,11 +369,13 @@ pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
                 // 상 위의 솥불이 마주 앉은 얼굴들을 비춘다.
                 lamps.push(Lamp { at: TABLE.0 + Vec3::new(-1.3, 1.5, 0.0), radius: 7.0, color: hex(0xffb870) * 5.0, seed: 3.0 });
             } else if let Some(t) = world.covering() {
-                let hid = ((t as f32 - 92.0) / 26.0).clamp(0.0, 1.0);
-                lamps.push(Lamp { at: MOTHER + Vec3::new(0.0, 1.27, 0.3), radius: 6.0, color: hex(0xffb060) * (9.0 - 7.5 * hid), seed: 2.0 });
+                let hid = supper::hid(t as f32);
+                lamps.push(Lamp { at: MOTHER + FLAME * SMALL + Vec3::Z * 0.3, radius: 6.0, color: hex(0xffb060) * (9.0 - 7.5 * hid), seed: 2.0 });
             }
         } else if world.party.cleared.contains(&Place::Keep) {
             wear(mood, &MORNING);
+            // 덮개 넷이 다 열려, 마당이 생기고 처음으로 볕이 상에 닿는다.
+            lamps.push(Lamp { at: TABLE.0 + Vec3::new(1.2, 3.4, 1.6), radius: 6.0, color: Vec3::new(1.0, 0.83, 0.58) * 110.0 * hang(world, FOURTH, t).min(1.0), seed: 0.0 });
         }
         lamps.extend(ROOMS.map(|[a, y]| Lamp { at: spot(15.4, a, y + 1.3), radius: 9.0, color: Vec3::new(1.0, 0.66, 0.32) * 7.0, seed: a }));
     }
@@ -561,18 +570,23 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let q = k as f32 / 7.0 * TAU;
         worn::fire(out, POT + Vec3::new(0.34 * q.cos(), 0.10, 0.34 * q.sin()), 0.30, 1.0, time, 90 + k * 5);
     }
-    // 솥과, 손대지 않은 두 그릇의 김.
-    let steam = |out: &mut Vec<Instance>, at: Vec3, size: f32, seed: u32| {
-        for k in 0..5u32 {
-            let life = (time * 0.32 + k as f32 / 5.0 + random(seed)).fract();
-            let sway = Vec3::new((time * 0.9 + k as f32 * 2.0).sin(), 0.0, (time * 0.7 + k as f32 * 3.0).cos()) * 0.10 * life * size;
-            fx::sprite(out, at + Vec3::Y * life * 1.1 * size + sway, (0.22 + 0.5 * life) * size, (hex(0xd8d4cc), 0.20 * (life * PI).sin()), (0, 0.0, 0.0));
-        }
-    };
-    bowls().into_iter().take(2).enumerate().for_each(|(n, at)| steam(out, at + Vec3::Y * 0.12, 0.55, n as u32));
-    steam(out, POT + Vec3::Y * 1.3, 1.4, 7);
+    supper::steam(out, time, POT + Vec3::Y * 1.3, 1.4, 7);
     // 첫 문 안의 층계참에 등이 켜져 있다. 마당에 들어서면 가장 먼저 보이는 목적지다.
     fx::sprite(out, lamps()[12] + FLAME, 3.4, (hex(0xffa850), 0.5 * (0.93 + 0.07 * (time * 2.3).sin())), (0, 0.0, 0.0));
+    if angles[FOURTH] > 0.5 && !world.night() {
+        // 마지막으로 열린 데서 상까지 비스듬히 드는 볕 한 줄기.
+        let (top, foot) = (on(WALL - LEAF * 3.5, 0.0, 0.0), TABLE.0);
+        for k in 0..36u32 {
+            let s = k as f32 / 35.0;
+            fx::sprite(out, top.lerp(foot, s), 3.4, (hex(0xffdfae), 0.6 * angles[FOURTH].min(1.0) * (0.35 + 0.65 * s)), (0, 0.0, 0.0));
+        }
+        for k in 0..40u32 {
+            let luck = |n: u32| random(k * 13 + n + 18100);
+            let life = (time * 0.04 * (0.6 + luck(0)) + luck(1)).fract();
+            let at = foot.lerp(top, 0.16 * (1.0 - life)) + Vec3::new(luck(2) - 0.5, 0.0, luck(3) - 0.5) * 2.6;
+            fx::sprite(out, at, 0.035 + 0.03 * luck(4), (hex(0xffe6bc), 0.8 * (life * PI).sin()), (0, 0.0, 0.0));
+        }
+    }
     if angle > 0.5 {
         // 열린 데로 드는 볕에 먼지가 떠다닌다. 볕은 벽의 맨 위 한 층까지만 닿는다.
         for k in 0..70u32 {

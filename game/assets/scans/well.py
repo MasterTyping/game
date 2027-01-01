@@ -727,21 +727,35 @@ def lathed(profile, slot, sides=20):
     return g.lathe(profile, slot, sides).spin(-90, "x")
 
 
+def dish():
+    """빈 나무 그릇. 원점은 밑이다."""
+    return lathed([(0.0, 0.0), (0.0, 0.052), (0.012, 0.060), (0.045, 0.104), (0.100, 0.122), (0.102, 0.112), (0.055, 0.094), (0.028, 0.050), (0.026, 0.0)], "Oak", 24).tint(0.9, 0.82, 0.72)
+
+
+def soup():
+    """그릇에 담긴 국의 낯. 원점은 그릇의 밑이다."""
+    def pool(r, y, x=0, z=0, n=24):
+        ring = [(x + r * math.cos(TAU * k / n), y, z + r * math.sin(TAU * k / n)) for k in range(n)]
+        m = quads([*ring, (x, y + r * 0.05, z)], [(n, (k + 1) % n, k) for k in range(n)])
+        m.m[:] = GLOW
+        return m
+    bits = ((0.03, 0.045, 0.020, 7, (0.19, 0.095, 0.04)), (-0.05, 0.01, 0.024, 5, (0.20, 0.155, 0.095)), (0.015, -0.05, 0.016, 6, (0.07, 0.10, 0.03)), (0.066, -0.012, 0.017, 7, (0.17, 0.085, 0.04)), (-0.03, -0.055, 0.013, 5, (0.20, 0.155, 0.095)), (-0.055, 0.055, 0.012, 6, (0.07, 0.10, 0.03)))
+    return join([pool(0.105, 0.081).tint(0.115, 0.078, 0.042)] + [pool(q, 0.087, x, z, n).tint(*c) for x, z, q, n, c in bits])
+
+
 def bowl(full=False):
     """나무 그릇. 원점은 밑이다. 먹은 그릇에는 숟가락이 걸쳐 있고, 손대지 않은 그릇(`full`)에는 국이 가득하고 숟가락이 옆에 놓였다."""
-    out = [lathed([(0.0, 0.0), (0.0, 0.052), (0.012, 0.060), (0.045, 0.104), (0.100, 0.122), (0.102, 0.112), (0.055, 0.094), (0.028, 0.050), (0.026, 0.0)], "Oak", 24).tint(0.9, 0.82, 0.72)]
     if full:
-        def pool(r, y, x=0, z=0, n=24):
-            ring = [(x + r * math.cos(TAU * k / n), y, z + r * math.sin(TAU * k / n)) for k in range(n)]
-            m = quads([*ring, (x, y + r * 0.05, z)], [(n, (k + 1) % n, k) for k in range(n)])
-            m.m[:] = GLOW
-            return m
-        out.append(pool(0.105, 0.081).tint(0.115, 0.078, 0.042))
-        out += [pool(q, 0.087, x, z, n).tint(*c) for x, z, q, n, c in ((0.03, 0.045, 0.020, 7, (0.19, 0.095, 0.04)), (-0.05, 0.01, 0.024, 5, (0.20, 0.155, 0.095)), (0.015, -0.05, 0.016, 6, (0.07, 0.10, 0.03)), (0.066, -0.012, 0.017, 7, (0.17, 0.085, 0.04)), (-0.03, -0.055, 0.013, 5, (0.20, 0.155, 0.095)), (-0.055, 0.055, 0.012, 6, (0.07, 0.10, 0.03)))]
-        out += [beam((0.155, 0.012, -0.10), (0.150, 0.012, 0.05), 0.016, 0.010, "Dark"), lathed([(0.004, 0.0), (0.004, 0.018), (0.014, 0.026), (0.016, 0.022), (0.009, 0.0)], "Dark", 12).move(0.149, 0, 0.065)]
-    else:
-        out.append(beam((0.02, 0.036, 0.0), (0.150, 0.128, 0.03), 0.018, 0.012, "Dark"))
-    return join(out)
+        return join([dish(), soup(), beam((0.155, 0.012, -0.10), (0.150, 0.012, 0.05), 0.016, 0.010, "Dark"), lathed([(0.004, 0.0), (0.004, 0.018), (0.014, 0.026), (0.016, 0.022), (0.009, 0.0)], "Dark", 12).move(0.149, 0, 0.065)])
+    return join([dish(), beam((0.02, 0.036, 0.0), (0.150, 0.128, 0.03), 0.018, 0.012, "Dark")])
+
+
+def scoop(r, long, thick, slot):
+    """숟가락과 국자. 원점은 자루 끝이고 -z로 뻗어 `long`에서 오목한 머리의 가운데에 닿는다. 머리의 아가리는 +y다."""
+    n, rows = 14, [(0.0, -0.62), (0.45, -0.55), (0.82, -0.30), (1.0, 0.0), (0.90, 0.0), (0.72, -0.26), (0.38, -0.45), (0.0, -0.50)]
+    head = lathed([(y * r, max(q, 0.01) * r) for q, y in rows], slot, n).move(0, 0, -long)
+    neck = [(0, 0, 0), (0, 0.004, -0.5 * long), (0, 0.0, -(long - 0.95 * r))]
+    return join([head] + [beam(a, b, thick * (1 - 0.15 * k), thick * 0.7, slot) for k, (a, b) in enumerate(zip(neck, neck[1:]))])
 
 
 def stall():
@@ -1312,6 +1326,7 @@ MODELS = {
     "WellReach": lambda: climb(1, 1), "WellReachB": lambda: climb(-1, 1), "WellStays": lambda: stays(1), "WellStaysB": lambda: stays(-1), "WellCoverC": lambda: leaf(2),
     "WellMendLead": lambda: mended()[0], "WellMendGlass": lambda: mended()[1], "WellTeeth": teeth, "WellGiftLead": lambda: gift()[0], "WellGiftGlass": lambda: gift()[1], "WellTread": tread,
     "WellHolds": lambda: rests(1, False), "WellHoldsB": lambda: rests(-1, False), "WellCoverD": lambda: leaf(3), "WellShut": lambda: hatch(True), "WellAjar": lambda: hatch(False), "WellHood": hood,
+    "WellDish": dish, "WellSoup": soup, "WellSpoon": lambda: scoop(0.030, 0.20, 0.013, "Dark"), "WellLadle": lambda: scoop(0.060, 0.56, 0.022, "Dark"),
 }
 
 
