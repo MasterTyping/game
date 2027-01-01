@@ -5,7 +5,9 @@
 //! 둘째 덮개의 밧줄에는 셋째 계단 둘도 매달려 있다. 제자리에는 벽에 박은 들보만 남았고, 덮개가 떨어지면 계단이 그 위로 내려앉아 셋째 발코니까지 이어진다.
 //! 셋째 덮개의 밧줄에는 벽 쪽의 넷째 계단 둘이 똑같이 매달려 있다. 3층을 이기면 넷째 발코니로 돌아오고, 떨어진 덮개가 멈춤줄을 놓아 두레박도 거기까지 오르내린다.
 //! 4층을 이기면 바닥의 문으로 올라온다. 밥상에서 털어놓는 긴 밤(`Scene::Supper`)이 지나야 넷째 덮개가 열린다. 그 밤에 식구들이 떨어진 덮개의 널로 다섯째 계단 둘을 놓는다.
-//! 5층은 다섯째 발코니의 문으로 나가고, 이기면 그 옆의 문 앞으로 돌아온다. 다섯째 덮개까지 열려 우물 위가 다 하늘이다. 화면은 돌아온 둘을 다섯째 계단과 두레박으로 바닥의 상까지 데려가고, 거기서 볕뉘가 국을 푼다. 그다음부터는 다시 오르는 길을 안내한다.
+//! 5층은 다섯째 발코니의 문으로 나가고, 이기면 그 옆의 문 앞으로 돌아온다. 다섯째 덮개까지 열려 우물 위가 다 하늘이다. 화면은 돌아온 둘을 다섯째 계단과 두레박으로 바닥의 상까지 데려가고, 거기서 볕뉘가 국을 푼다.
+//! 이어서 서기가 상에 등 덮개 둘을 놓는다. 둘을 다 챙기면 다섯째 발코니의 돌아온 문이 안에서 열리고 그 옆의 등이 켜진다. 문 안은 남탑 꼭대기로 오르는 짐칸이고 장여가 물레에 손을 얹고 있다. 끝 층에서 중간에 나오면 그 문 앞에, 다 걸어 내려오면 바닥의 문에 선다.
+//! 서기의 좌판에는 식구들의 살림이 나와 있다. 값은 새 층들이 주는 동전에 맞췄다(`WARES`).
 //! 두레박의 규칙은 하나다: 사람이 타면 내려가고, 비면 추에 끌려 도로 올라온다. 둘째 발코니의 틈 앞에 사람이 서면 거기서 멎는다. 줄이 팽팽한 동안에만 난간의 줄도 팽팽해 사람을 붙든다.
 //! 자리는 가운데 `AXIS`에서 잰다. 각은 동쪽이 0도이고 남쪽(+z)으로 잰다. 남쪽을 도는 계단이 오른쪽 계단이다.
 
@@ -14,14 +16,15 @@ use std::sync::LazyLock;
 use glam::{Quat, Vec2, Vec3};
 
 use crate::camera::{Camera, Shot, View, Way, nearest};
-use crate::castle::{Door, Place};
+use crate::castle::{Door, Good, Place};
 use crate::folk::{Pose, Stand, Who};
 use crate::keep::tale::Frame;
 use crate::level::{Block, Level, Look};
 use crate::roof::{THICK, board};
 use crate::rooms::Bot;
-use crate::rpg::Event;
+use crate::rpg::{BOULDER as EARTH, Event, FAN, HOPPER, STAR, Ware};
 use crate::story::{Scene, Speaker};
+use crate::works::Deed;
 use crate::{Input, Player, RADIUS, World};
 
 pub const AXIS: Vec3 = Vec3::new(24.0, 0.0, 0.0);
@@ -60,8 +63,7 @@ pub const THIRD: [f32; 2] = [-9.0, STOREY * 3.0];
 /// 3층을 이기고 돌아오는 문과, 그 옆의 4층의 문. 둘째 발코니의 둘과 같은 각이다.
 pub const HIGH: [f32; 2] = [189.0, STOREY * 4.0];
 pub const FOURTH: [f32; 2] = [171.0, STOREY * 4.0];
-/// 다섯째 발코니의 두 문: 돌아오는 문과 5층의 문.
-/// shortcut: 돌아오는 문은 닫힌 채 거중기의 줄만 삐걱인다, 끝 층이 서면 그리로 나가는 문이 된다.
+/// 다섯째 발코니의 두 문: 5층에서 돌아오고 끝 층으로 나가는 문과, 5층의 문.
 pub const LAST: [[f32; 2]; 2] = [[9.0, STOREY * 5.0], [-9.0, STOREY * 5.0]];
 /// 두레박의 각과 반지름과 반폭, 바닥과 둘째 발코니에서의 윗면. 3층을 이기면 `TOP`까지 오른다.
 pub const BUCKET: [f32; 5] = [190.0, 8.3, 1.3, 0.3, STOREY * 2.0];
@@ -109,6 +111,32 @@ pub const BOULDER: Vec3 = Vec3::new(12.8, 0.0, 5.8);
 /// 5층을 이긴 뒤 볕뉘가 서서 국을 푸는, 솥과 상머리 사이.
 pub const LADLE: Vec3 = Vec3::new(22.0, 0.0, -5.3);
 
+/// 5층을 이긴 뒤 서기가 상에 놓는 두 덮개의 고리. 차례로 버팀과 매듭이 차고 갈 것이다. 그때 서기는 상의 남쪽에 나와 선다.
+pub const LAID_OUT: [Vec3; 2] = [Vec3::new(24.1, 1.03, -3.2), Vec3::new(25.35, 1.03, -3.2)];
+const OFFERING: Vec3 = Vec3::new(26.5, 0.0, -1.7);
+/// 덮개에 손이 닿는 거리.
+const GRASP: f32 = 2.1;
+/// 끝 층의 문 옆에 선 물레의 가운데 각과 반지름, 그 앞에 선 장여의 발.
+pub const WINCH: [f32; 2] = [16.3, 14.9];
+pub const WINCHMAN: [f32; 2] = [13.4, 14.9];
+/// 두 덮개를 챙긴 뒤 문이 열리기 시작할 때까지의 틱과, 문이 다 열려 등이 켜질 때까지의 틱.
+const UNBAR: u32 = 30;
+pub const SWING: u32 = 50;
+
+/// 좌판에 나온 물건과 값과 자리. 자리는 좌판과 그 옆의 걸대에서 잰 옆으로 간 거리와 높이다.
+/// 새 층에서 줍는 동전은 지붕의 것뿐이고 나머지는 이긴 상이라 다섯 층에 모두 백 닢 남짓이다. 한 번씩 사는 것을 다 사고도 꿀빵 하나가 남게 매겼다.
+/// 숨은 발판이 없어 돋보기는 팔지 않고, 층마다 뜀의 높이로 길을 맞춰 놓아 용수철 장화도 팔지 않는다.
+pub const WARES: [(Ware, u32, [f32; 2]); 6] = [(Ware::Basket, 12, [-0.95, 0.99]), (Ware::Cake, 25, [0.48, 0.99]), (Ware::Weapon(FAN), 8, [-1.2, 1.25]), (Ware::Weapon(HOPPER), 10, [-0.4, 1.25]), (Ware::Weapon(STAR), 15, [0.4, 1.25]), (Ware::Weapon(EARTH), 20, [1.2, 1.25])];
+/// 무기를 건 걸대의 가운데 각과 반지름.
+pub const RACK: [f32; 2] = [224.5, 14.2];
+
+/// `WARES[n]`이 놓인 자리. 앞의 둘은 좌판에, 나머지는 걸대에 있다.
+fn shelf(n: usize) -> Vec3 {
+    let [x, y] = WARES[n].2;
+    let [a, r] = if n < 2 { [STALL[1], STALL[0] - 1.0] } else { RACK };
+    spot(r, a, y) + turn(a) * Vec3::Z * x
+}
+
 /// 창이 난 각과, 창문턱과 꼭대기의 높이와 반폭.
 pub const WINDOW: [f32; 4] = [-90.0, 13.5, 20.0, 4.2];
 /// 덮개가 풀려 다 떨어질 때까지의 틱.
@@ -131,8 +159,11 @@ pub const LOOSE: u8 = 1;
 pub const LAID: u8 = 2;
 /// 바닥 문 밑에서 새어 나오는 돌 쪼는 소리. 3층을 이긴 뒤부터 그렝이를 이길 때까지 난다.
 pub const TAP: u8 = 3;
-/// 닫힌 돌아오는 문 너머에서 거중기의 줄이 삐걱이는 소리. 5층을 이긴 뒤부터 그 문 가까이에서 난다.
+/// 끝 층의 문 너머에서 짐칸의 줄이 삐걱이는 소리. 5층을 이긴 뒤부터 그 문 가까이에서 난다.
 pub const CREAK: u8 = 4;
+/// 상에서 덮개를 집는 소리와, 끝 층의 문이 열리고 등이 켜지는 소리.
+pub const TAKE: u8 = 5;
+pub const UNLATCH: u8 = 6;
 
 /// `Floor::well`에 놓인다. 저장하지 않는다. 덮개는 이긴 층의 목록에서 되살아난다.
 #[derive(Clone, Default, Debug)]
@@ -146,8 +177,10 @@ pub struct Works {
     came: bool,
     /// 이기고 돌아와 아직 아무도 바닥에 닿지 않았다. 이 동안 둘을 벌린다.
     homing: bool,
-    /// 비추는 차례: 1은 창, 2는 덮개, 3은 내려앉는 계단, 4는 볕이 닿은 상.
+    /// 비추는 차례: 1은 창, 2는 덮개, 3은 내려앉는 계단, 4는 볕이 닿은 상. `OPENING`은 따로, 열리는 끝 층의 문이다.
     pub(crate) scene: u8,
+    /// 끝 층의 문이 열리기 시작한 틱. 이번에 막 열린 것이 아니면 없다.
+    pub swung: Option<u32>,
     /// 두레박이 가는 높이와, 움직이기까지 더 서 있을 틱과, 지금 빠르기.
     goal: f32,
     rest: u32,
@@ -160,7 +193,7 @@ pub struct Works {
     gates: [Vec<usize>; 3],
     stairs: [Vec<usize>; 3],
     pub laid: [bool; 3],
-    /// 화면이 안내하는 위의 계단의 수. 두레박을 타는 발코니에서 깨어난 사람이 거기를 떠날 때까지는 두레박 쪽만 본다. `HOMEWARD`면 5층을 이긴 사람을 상으로 데려가는 중이다.
+    /// 화면이 안내하는 위의 계단의 수. 두레박을 타는 발코니에서 깨어난 사람이 거기를 떠날 때까지는 두레박 쪽만 본다. 그보다 큰 것은 5층을 이긴 다음이다: `HOMEWARD`는 상으로 내려가는 길, `SERVED`는 상의 덮개 앞, `UPWARD`는 끝 층의 문이다.
     guided: usize,
 }
 
@@ -271,6 +304,37 @@ static DOWNWARD: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     [[home.clone(), home]].into_iter().chain(stairs).chain(HIGHEST.iter().cloned()).collect()
 });
 
+/// 상에 놓인 덮개를 챙길 때까지의 길. 위에서는 `DOWNWARD`처럼 내려오고, 바닥과 첫 두 계단에서는 어디서든 덮개 앞으로 간다.
+static ASIDE: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
+    let on = |line: &[[f32; 2]]| -> Vec<Vec3> { line.iter().map(|[x, z]| AXIS + Vec3::new(*x, 0.0, *z)).collect() };
+    let [first, second] = [0, 1].map(|n| LINKED[n][1].clone());
+    let down = |line: Vec<Vec3>, foot: usize, on: Vec<Vec3>| -> Vec<Vec3> { line[..line.len() - foot].iter().copied().chain(on).collect() };
+    let lines = [
+        on(&[[-17.0, 0.2], [-14.5, 0.5], [-8.3, 0.4], [-3.0, 0.9], [0.0, 0.5], [0.8, -0.6], [0.8, -1.75]]),
+        on(&[[15.0, 0.0], [8.0, 0.8], [2.6, 0.9], [1.0, 0.2], [0.8, -0.6], [0.8, -1.75]]),
+        down(first, 5, on(&[[-5.6, 7.2], [-1.6, 3.0], [0.4, 0.9], [0.8, -0.6], [0.8, -1.75]])),
+        down(second, 2, on(&[[-6.9, -7.6], [-6.6, -2.4], [-3.0, 0.9], [0.0, 0.5], [0.8, -0.6], [0.8, -1.75]])),
+    ];
+    DOWNWARD[..3].iter().cloned().chain(lines.map(|l| [l.clone(), l])).chain(HIGHEST[2..].iter().cloned()).collect()
+});
+
+/// 덮개를 챙긴 뒤의 길. 상에서 물러나 일찍 돌아, 땅에서 처음 오르던 길로 첫 계단의 발치에 들고, 다섯째 발코니의 끝 층의 문까지 오른다. 그 발코니에서는 어느 쪽을 보든 문으로 간다.
+static ROOFWARD: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
+    let out = [[0.8, -1.75], [0.8, -0.4], [-0.6, 0.7], [-4.0, 0.9], [-6.8, 1.6], [-7.9, 3.1], [-7.4, 5.0], [-6.7, 8.2], [-5.7, 9.87]].map(|[x, z]| AXIS + Vec3::new(x, 0.0, z)).to_vec();
+    // 마당의 동쪽으로 벗어난 사람도 같은 발치로 데려온다.
+    let east = [[15.0, 0.0], [8.0, 0.8], [2.6, 0.9]].map(|[x, z]| AXIS + Vec3::new(x, 0.0, z)).into_iter().chain(out[2..].iter().copied()).collect();
+    let near = [[10.6, 1.0], [12.6, 1.3], [14.4, 1.9], [15.9, 2.5]].map(|[x, z]| AXIS + Vec3::new(x, STOREY * 5.0, z)).to_vec();
+    let mut lines = HIGHEST.clone();
+    for (line, side) in lines[2..4].iter_mut().zip([1.0, -1.0]) {
+        let last = doorstep(-side, STOREY * 5.0).map(|p| p * Vec3::new(1.0, 1.0, -1.0));
+        let n = line[0].len();
+        line[0][n - last.len()..].copy_from_slice(&last);
+        line[1] = line[1].iter().copied().skip(last.len()).collect();
+        line[1].splice(0..0, last.into_iter().rev());
+    }
+    [out, east, near].map(|l: Vec<Vec3>| [l.clone(), l]).into_iter().chain(lines).collect()
+});
+
 /// 이긴 3층의 문 앞에서 깨어난 사람이 도로 내려가지 않고 벽 쪽 계단으로 도는 길.
 fn onward() -> [Vec<Vec3>; 2] {
     let line: Vec<Vec3> = [[10.6, 1.7], [12.4, 1.9], [13.9, 3.3], [14.46, 4.7]].map(|[x, z]| AXIS + Vec3::new(x, STOREY * 3.0, z)).into();
@@ -339,6 +403,8 @@ const DROP: [View; 5] = [
 ];
 /// 넷째 덮개까지 열려 처음으로 볕이 닿은 상.
 const SUNLIT: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(27.6, 2.9, 2.6); 2], look: [Vec3::new(25.2, 1.5, -3.6); 2], lens: 58.0 };
+/// 두 덮개를 다 챙기자 장여가 여는 다섯째 발코니의 문. 우물 쪽에서 문과 짐칸과 물레를 함께 본다.
+const UNBARRED: View = View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(33.2, 42.3, -0.6); 2], look: [Vec3::new(40.0, 41.5, 3.1); 2], lens: 58.0 };
 /// 매달렸던 두 계단이 들보 위로 내려앉는 것을 우물 건너에서 본다. 둘째 것은 셋째 발코니 쪽이고, 셋째 것은 밤새 놓은 다섯째 계단이 넷째 발코니에서 오르는 것이다.
 const STAIRS: [View; 3] = [
     View::Rail { run: [Vec3::ZERO; 2], eye: [Vec3::new(27.0, 21.5, 0.0); 2], look: [Vec3::new(12.0, 19.4, 0.0); 2], lens: 64.0 },
@@ -462,6 +528,8 @@ pub(crate) fn level() -> Level {
     put(&mut l, spot(LOGS[0], LOGS[1], 0.6), v(1.2, 0.6, 1.4), LOGS[1], Look::Unseen);
     put(&mut l, spot(WALL - 1.2, BENCH, 0.5), v(0.6, 0.5, 1.8), BENCH, Look::Unseen);
     put(&mut l, spot(PILE[0], PILE[1], 0.3), v(1.0, 0.3, 1.3), PILE[1], Look::Unseen);
+    let [a, r] = RACK;
+    put(&mut l, spot(r, a, 0.9), v(0.12, 0.9, 1.75), a, Look::Unseen);
     // 큰 솥 곁에 앉은 사람과 좌판 뒤의 서기는 부딪히지 않는다. 자리만 비워 둔다.
     let [a, r, half, _, high] = BUCKET;
     // 자리는 `step`이 정하므로 두 끝을 같은 데에 둔다.
@@ -501,12 +569,18 @@ pub(crate) fn level() -> Level {
     let play = walk.pose(wake, Vec3::X);
     let floor = l.floor_mut();
     floor.doors = [(Place::Roof, OUT), (Place::Belfry, UPPER), (Place::Glass, THIRD), (Place::Keep, FOURTH), (Place::Steeple, LAST[1])].map(|(to, [a, y])| Door { to, pos: spot(16.1, a, y), hidden: None }).into();
+    // 흙 대롱은 그렝이를 이긴 뒤에 나온다(`stand`).
+    floor.goods = (0..WARES.len() - 1).map(good).collect();
     // 다시 시작하는 사람은 이정표에서 (1.4, 1.0) 떨어져 선다.
     floor.camps = CAMPS.map(|at| at - v(1.4, 0.0, 1.0)).to_vec();
     floor.camp = Some(0);
     // 건너편 높이 불 켜진 첫 문을 보고 나서 깨어난 두 사람의 등 뒤로 내려온다.
     floor.reveals.push((0, View::Rail { run: [Vec3::ZERO; 2], eye: [AXIS + v(-7.5, 12.5, 1.0), play.eye], look: [AXIS + v(17.0, 9.5, 0.0), play.target], lens: play.lens }));
     l
+}
+
+fn good(n: usize) -> Good {
+    Good { ware: WARES[n].0, pos: shelf(n), price: WARES[n].1 }
 }
 
 /// `zones`에서 4층 문 앞과, 두레박을 타는 두 틈과, 나머지 마당의 차례.
@@ -516,6 +590,11 @@ const WALK: usize = 4;
 
 /// `guided`의 값. 5층을 이긴 뒤 한 사람이 바닥에 내려서 볕뉘의 말을 들을 때까지다.
 const HOMEWARD: usize = NIGHT + 1;
+/// 서기가 덮개를 놓은 뒤 둘을 다 챙길 때까지와, 그 뒤다.
+const SERVED: usize = NIGHT + 2;
+const UPWARD: usize = NIGHT + 3;
+/// `Works::scene`에서 열리는 끝 층의 문.
+const OPENING: u8 = 9;
 
 /// `LEAVES[leaf]`에서 나온 사람이 서는 이정표.
 fn home(leaf: usize, won: bool) -> usize {
@@ -523,7 +602,14 @@ fn home(leaf: usize, won: bool) -> usize {
 }
 
 /// 층을 이겼으면 한 층 위의 발코니에, 도중에 나왔으면 떠난 문 앞에 선다. 4층을 이기면 바닥의 문으로 올라오고, 5층은 이기든 나오든 같은 발코니다.
+/// 끝 층에서 도중에 나오면 그 발코니의 문 앞이고, 다 걸어 내려왔으면 바닥의 문이다. 덮개는 이미 다 열려 아무 장면도 되풀이하지 않는다.
 pub fn arrive(l: &mut Level, from: Place, won: bool) {
+    if from == Place::Summit {
+        let floor = l.floor_mut();
+        floor.camp = Some(if won { 0 } else { CAMPS.len() - 1 });
+        floor.visited[0] = true;
+        return;
+    }
     let Some(leaf) = LEAVES.iter().position(|p| *p == from) else { return };
     let floor = l.floor_mut();
     floor.camp = Some(home(leaf, won));
@@ -551,9 +637,13 @@ fn lay(l: &mut Level, n: usize) {
 /// 화면도 이어진 길을 안다.
 fn guide(floor: &mut crate::castle::Floor, count: usize) {
     floor.well.guided = count;
-    if count == HOMEWARD {
+    if count > NIGHT {
         let shot = |lines| View::Chase { way: Way::Stairs(lines), shot: SHOT };
-        floor.zones[GATEWAY..=WALK].iter_mut().for_each(|z| z.view = shot(&DOWNWARD));
+        let lines = match count { HOMEWARD => &DOWNWARD[..], SERVED => &ASIDE[..], _ => &ROOFWARD[..] };
+        floor.zones[GATEWAY..=WALK].iter_mut().for_each(|z| z.view = shot(lines));
+        if count == UPWARD {
+            return;
+        }
         // 넷째 발코니에서는 4층의 문 앞에서도 두레박으로 간다.
         floor.zones[GATEWAY].view = shot(&GATE[1]);
         floor.zones[GAPS.end - 1].view = shot(&GATE[1]);
@@ -587,6 +677,13 @@ impl Works {
 /// 바닥에 내려온 두 사람에게 볕뉘가 먼저 하는 말. 이 말과 함께 도르래를 바꾼다.
 const WELCOMED: Scene = Scene::Chat(Speaker::Byeotnwi, 0);
 
+/// 이어서 서기가 상에 덮개 둘을 놓으며 하는 말.
+const COVERS: Scene = Scene::Chat(Speaker::Seogi, 0);
+/// 끝 층의 문 옆에서 장여가 하는 말.
+const WINDING: Scene = Scene::Chat(Speaker::Gatekeeper, 2);
+/// 두 덮개를 하나씩 챙긴 표. 저장에 남는다.
+const TAKEN: [Scene; 2] = [Scene::Sight(Place::Well, 0), Scene::Sight(Place::Well, 1)];
+
 /// 볕이 다 든다는 너새의 첫마디. 다 열린 하늘에서 볕이 닿은 상으로 내려온다.
 pub(crate) fn frame(scene: Scene, line: usize) -> Option<Frame> {
     (scene == WELCOMED && line == 0).then_some(Frame { eye: [Vec3::new(28.2, 1.6, 3.4), Vec3::new(27.6, 2.6, 2.4)], look: [Vec3::new(22.6, 21.0, -3.0), Vec3::new(22.4, 1.7, -4.2)], lens: [76.0, 58.0], all: 110 })
@@ -597,6 +694,48 @@ impl World {
     pub fn traded(&self) -> bool {
         self.told.contains(&WELCOMED)
     }
+
+    /// 상에 놓였거나 이미 챙긴 `k`번째 덮개. 챙겼으면 `true`다.
+    pub fn cover(&self, k: usize) -> Option<bool> {
+        self.told.contains(&COVERS).then(|| self.told.contains(&TAKEN[k]))
+    }
+
+    /// 두 덮개를 다 챙겨 끝 층의 문이 열렸다.
+    pub fn readied(&self) -> bool {
+        [0, 1].iter().all(|&k| self.cover(k) == Some(true))
+    }
+}
+
+/// `i`가 지금 집을 상의 덮개. 제 것이 먼저고, 제 것을 챙겼으면 짝의 것도 집는다. 쉬는 짝을 기다리지 않는다.
+pub fn grasp(w: &World, i: usize) -> Option<usize> {
+    let p = w.players[i].as_ref().filter(|p| p.active() && w.place() == Place::Well)?;
+    [i, 1 - i].into_iter().find(|&k| w.cover(k) == Some(false)).filter(|&k| p.pos.distance(LAID_OUT[k]) < GRASP)
+}
+
+/// 좌판이나 걸대 앞에 멎은 사람은 우물 쪽에서 물건을 마주 본다. 등 뒤의 화면은 물건을 거꾸로 비추고 걸대에 사람이 가린다. 지나가는 사람의 화면은 돌리지 않는다.
+pub(crate) fn counter(w: &World, i: usize) -> Option<View> {
+    let (p, c) = (w.players[i].as_ref().filter(|p| p.active() && w.place() == Place::Well)?, &w.cameras[i]);
+    let good = w.level.floor.as_ref()?.offer(p.pos, &w.party).filter(|_| p.held.stick == Vec2::ZERO || c.counter && !c.held)?;
+    let hung = matches!(good.ware, Ware::Weapon(_));
+    let ([a, r], far) = if hung { (RACK, 5.6) } else { ([STALL[1], STALL[0] - 1.0], 5.2) };
+    let along = turn(a) * Vec3::Z;
+    let on = |r: f32, x: [f32; 2], y: f32| x.map(|x| spot(r, a, y) + along * x);
+    Some(View::Rail { run: on(r, [-1.2, 1.2], 0.0), eye: on(r - far, if hung { [0.4, 2.0] } else { [-1.6, 0.0] }, 2.5), look: on(r, [-0.9, 0.9], 0.9), lens: 56.0 })
+}
+
+/// 상의 덮개를 집는다. 마지막 것을 집으면 다섯째 발코니의 문이 열리는 것을 비춘다.
+pub(crate) fn deed(w: &mut World, i: usize, deed: Deed) -> bool {
+    let Some(k) = (deed == Deed::Special).then(|| grasp(w, i)).flatten() else { return false };
+    w.told.push(TAKEN[k]);
+    w.notify(Event::Cue(TAKE), LAID_OUT[k]);
+    if w.readied() {
+        let tick = w.tick;
+        let works = &mut w.level.floor_mut().well;
+        (works.scene, works.swung) = (OPENING, Some(tick + UNBAR));
+        w.reveal = Some((UNBARRED, 0, [100, 130]));
+        w.cameras.iter_mut().for_each(|c| c.cut = true);
+    }
+    true
 }
 
 pub(crate) fn step(w: &mut World) {
@@ -609,11 +748,19 @@ pub(crate) fn step(w: &mut World) {
     }
     let steeple = w.party.cleared.contains(&Place::Steeple);
     let landed = w.players.iter().flatten().any(|p| p.pos.y < 1.0);
+    let readied = w.readied();
     let works = &mut w.level.floor_mut().well;
     works.homing &= !landed;
-    let wide = steeple || works.homing;
+    // 덮개를 챙긴 다음은 다시 오르는 길이다. 옆으로 벌리면 한 사람이 계단 발치의 등에 걸린다.
+    let wide = steeple && !readied || works.homing;
     abreast(w, wide);
     let shut = spot(WALL, LAST[0][0], LAST[0][1] + 1.5);
+    if w.readied() && w.level.floor_mut().doors.iter().all(|d| d.to != Place::Summit) {
+        w.level.floor_mut().doors.push(Door { to: Place::Summit, pos: spot(16.1, LAST[0][0], LAST[0][1]), hidden: None });
+    }
+    if w.level.floor_mut().well.swung == Some(tick) {
+        w.notify(Event::Cue(UNLATCH), shut);
+    }
     if steeple && tick % 540 == 0 && w.players.iter().flatten().any(|p| p.pos.distance(shut) < 6.0) {
         w.notify(Event::Cue(CREAK), shut);
     }
@@ -650,6 +797,9 @@ pub(crate) fn step(w: &mut World) {
             }
         }
         w.cameras.iter_mut().for_each(|c| c.cut = true);
+    } else if scene == OPENING && over {
+        works.scene = 0;
+        w.cameras.iter_mut().for_each(|c| c.cut = true);
     } else if scene > 0 && over {
         works.scene = (scene + 1) % if spent { 2 } else { [3, 4, 4, 5, 3][leaf] };
         if works.scene == 2 {
@@ -676,12 +826,23 @@ pub(crate) fn step(w: &mut World) {
     let hung = |p: Vec3| (p - spot(BUCKET[1], BUCKET[0], p.y)).length() < 3.0;
     let landed = w.players.iter().flatten().any(|p| p.active() && p.ground.is_some() && p.pos.y < if hung(p.pos) { 1.2 } else { STOREY / 2.0 });
     let works = &w.level.floor_mut().well;
-    if w.story && steeple && !supper && !works.holds() && w.reveal.is_none() && !w.traded() && landed {
-        w.tell(WELCOMED);
+    if steeple && !supper && !works.holds() && w.reveal.is_none() && w.cover(0).is_none() && landed {
+        // 여기서 쉬었다 이어 하면 다시 내려오지 않고 상 곁에서 깨어난다.
+        w.level.floor_mut().camp = Some(0);
+        if !w.story {
+            w.told.push(COVERS);
+        } else if w.tell(if w.traded() { COVERS } else { WELCOMED }) {
+            return;
+        }
+    }
+
+    // 문 앞에서는 버튼이 문을 열므로, 장여는 다가온 사람에게 먼저 말을 꺼낸다. 한 번뿐이다.
+    let winchman = spot(WINCHMAN[1], WINCHMAN[0], LAST[0][1]);
+    if w.readied() && w.reveal.is_none() && w.players.iter().flatten().any(|p| p.active() && p.ground.is_some() && p.pos.distance(winchman) < 5.0) && w.tell(WINDING) {
         return;
     }
 
-    let homeward = steeple && !w.traded() && !landed;
+    let aim = if !steeple { NIGHT } else if w.cover(0).is_none() { HOMEWARD } else if !w.readied() { SERVED } else { UPWARD };
     let works = &w.level.floor_mut().well;
     let (landed, laid) = (works.fell.map(|t| t.saturating_add(FALL)), works.freed.map(|t| t.saturating_add(SINK)));
     let (down, came) = (landed.is_none_or(|t| tick >= t), works.came);
@@ -710,11 +871,10 @@ pub(crate) fn step(w: &mut World) {
     let near = |p: Vec3| floor.zones[GAPS].iter().any(|z| p.cmpge(z.low).all() && p.cmple(z.high).all());
     let people = || w.players.iter().flatten();
     let guided = floor.well.guided;
-    // 한 사람이라도 내려섰으면 둘 다 다시 위로 안내한다. 쉬는 짝을 기다리면 내려간 사람이 두레박을 맴돈다.
-    if guided == HOMEWARD && !homeward {
-        guide(floor, NIGHT);
-    } else if guided < count && people().next().is_some() && (count == NIGHT || people().all(|p| !near(p.pos))) {
-        guide(floor, if homeward { HOMEWARD } else { count });
+    // 한 사람이라도 내려섰으면 둘 다 상으로 안내한다. 쉬는 짝을 기다리면 내려간 사람이 두레박을 맴돈다.
+    let goal = if count == NIGHT { aim } else { count };
+    if guided != goal && people().next().is_some() && (count == NIGHT || people().all(|p| !near(p.pos))) {
+        guide(floor, goal);
     }
 }
 
@@ -805,19 +965,32 @@ fn ride(w: &mut World, free: bool) {
     }
 }
 
-/// 좌판의 서기와 첫 문 옆의 장여와, 이긴 뒤 상으로 돌아온 너새와 당목과 반짝. 4층을 이기면 장여는 상에, 그렝이는 바닥 문 곁의 돌에 앉는다. 5층을 이기면 볕뉘가 상머리에서 국을 푼다. 서기와 장여는 가까이 온 사람을 돌아본다. 다른 장면이 자세를 바꿔 두었으면 그대로 둔다.
+/// 좌판의 서기와 첫 문 옆의 장여와, 이긴 뒤 상으로 돌아온 너새와 당목과 반짝. 4층을 이기면 장여는 상에, 그렝이는 바닥 문 곁의 돌에 앉는다. 5층을 이기면 볕뉘가 상머리에서 국을 푸고, 장여는 끝 층의 문 옆에서 물레를 잡고, 반짝은 먼저 거중기의 바구니로 가 그릇만 남는다. 서기는 덮개를 다 챙길 때까지 상에 나와 있다. 서기와 장여는 가까이 온 사람을 돌아본다. 다른 장면이 자세를 바꿔 두었으면 그대로 둔다.
 fn stand(w: &mut World) {
-    for (place, who, pos, half) in [(Place::Roof, Speaker::Boss(Place::Roof), SUPPER, 0.4), (Place::Belfry, Speaker::Boss(Place::Belfry), KNEEL, 0.7), (Place::Glass, Speaker::Boss(Place::Crystal), STONE, 0.8), (Place::Keep, Speaker::Gatekeeper, SEATED, 0.3), (Place::Keep, Speaker::Greng, BOULDER, 0.9), (Place::Steeple, Speaker::Byeotnwi, LADLE, 0.45)] {
-        if w.party.cleared.contains(&place) && w.level.floor_mut().folks.iter().all(|f| f.who != who) {
+    let steeple = w.party.cleared.contains(&Place::Steeple);
+    let winchman = spot(WINCHMAN[1], WINCHMAN[0], STOREY * 5.0);
+    let (place, turner) = if steeple { (Place::Steeple, winchman) } else { (Place::Keep, SEATED) };
+    for (place, who, pos, half) in [(Place::Roof, Speaker::Boss(Place::Roof), SUPPER, 0.4), (Place::Belfry, Speaker::Boss(Place::Belfry), KNEEL, 0.7), (Place::Glass, Speaker::Boss(Place::Crystal), STONE, 0.8), (place, Speaker::Gatekeeper, turner, 0.3), (Place::Keep, Speaker::Greng, BOULDER, 0.9), (Place::Steeple, Speaker::Byeotnwi, LADLE, 0.45)] {
+        let gone = steeple && who == Speaker::Boss(Place::Crystal);
+        if w.party.cleared.contains(&place) && !gone && w.level.floor_mut().folks.iter().all(|f| f.who != who) {
             w.level.wall(pos - Vec3::new(half, 0.0, half), pos + Vec3::new(half, 2.0, half), Look::Unseen);
             w.level.floor_mut().folks.push(crate::chat::Folk { who, pos });
+            if who == Speaker::Gatekeeper && steeple {
+                // 장여가 잡은 물레.
+                let at = spot(WINCH[1], WINCH[0], STOREY * 5.0 + 0.6);
+                w.level.blocks.push(Block { center: at, half: Vec3::new(0.9, 0.6, 0.3), rot: turn(WINCH[0]), look: Look::Unseen });
+            }
         }
     }
     let [r, a] = STALL;
     let keep = w.party.cleared.contains(&Place::Keep);
-    let jangyeo = if keep { (Who::Jangyeo, SEATED, Pose::Sit) } else { (Who::Jangyeo, spot(15.6, -11.0, STOREY), Pose::Rest) };
-    let all = [(Who::Seogi, spot(r, a, 0.0), Pose::Write), jangyeo, (Who::Greng, BOULDER, Pose::Sit), (Who::Byeotnwi, LADLE, Pose::Ladle)];
-    let steeple = w.party.cleared.contains(&Place::Steeple);
+    if keep && w.level.floor_mut().goods.len() < WARES.len() {
+        w.level.floor_mut().goods.push(good(WARES.len() - 1));
+    }
+    let served = steeple && !w.readied();
+    let seogi = if !served { (Who::Seogi, spot(r, a, 0.0), Pose::Write) } else if w.cover(0).is_none() { (Who::Seogi, OFFERING, Pose::Offer) } else { (Who::Seogi, OFFERING, Pose::Rest) };
+    let jangyeo = if steeple { (Who::Jangyeo, winchman, Pose::Pull) } else if keep { (Who::Jangyeo, SEATED, Pose::Sit) } else { (Who::Jangyeo, spot(15.6, -11.0, STOREY), Pose::Rest) };
+    let all = [seogi, jangyeo, (Who::Greng, BOULDER, Pose::Sit), (Who::Byeotnwi, LADLE, Pose::Ladle)];
     for (who, feet, rest) in all.into_iter().take(if steeple { 4 } else if keep { 3 } else { 2 }) {
         if rest == Pose::Sit {
             // 앉은 사람은 일어나지 않는다.
@@ -829,12 +1002,18 @@ fn stand(w: &mut World) {
         }
         let near = w.players.iter().flatten().any(|p| p.pos.distance(feet) < 4.0);
         // 국자를 든 볕뉘는 그대로 푸면서 고개만 돌린다.
-        let pose = if near && rest != Pose::Ladle { Pose::Look } else { rest };
+        let pose = if near && ![Pose::Ladle, Pose::Pull, Pose::Offer].contains(&rest) { Pose::Look } else { rest };
+        // 상에 나온 서기는 덮개 쪽을, 장여는 물레를 본다.
+        let facing = match who {
+            Who::Seogi if served => (LAID_OUT[1] - feet).with_y(0.0).normalize(),
+            Who::Jangyeo if steeple => turn(WINCHMAN[0]) * Vec3::Z,
+            _ => inward(feet),
+        };
         match w.folk.iter_mut().find(|s| s.who == who) {
-            None => w.folk.push(Stand { who, feet, facing: inward(feet), pose, since: w.tick }),
+            None => w.folk.push(Stand { who, feet, facing, pose, since: w.tick }),
             // 밥상의 밤에서 제자리로 돌아온다.
-            Some(s) if s.feet != feet => *s = Stand { who, feet, facing: inward(feet), pose, since: w.tick },
-            Some(s) if s.pose != pose && [rest, Pose::Look].contains(&s.pose) => (s.pose, s.since) = (pose, w.tick),
+            Some(s) if s.feet != feet => *s = Stand { who, feet, facing, pose, since: w.tick },
+            Some(s) if s.pose != pose && [rest, Pose::Look, Pose::Offer].contains(&s.pose) => (s.pose, s.since) = (pose, w.tick),
             Some(_) => {}
         }
     }
@@ -849,8 +1028,8 @@ fn stand(w: &mut World) {
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(p) = &w.players[i] else { return Input::default() };
     if w.level.floor.as_ref().is_some_and(|f| f.well.laid[NIGHT - 1]) {
-        // 길이 끝까지 이어졌다. 앞만 눌러 5층의 문까지 오르고, 이기고 돌아왔으면 상까지 내려간다.
-        return Input { stick: Vec2::Y, ..Input::IDLE };
+        // 길이 끝까지 이어졌다. 앞만 눌러 5층의 문까지 오르고, 이기고 돌아왔으면 상까지 내려가 덮개를 챙긴다.
+        return Input { stick: Vec2::Y, special: grasp(w, i).is_some() && w.tick % 30 == 0, ..Input::IDLE };
     }
     let b = Bot::new(w, i, p);
     let (feet, down) = (b.feet(), w.party.cleared.contains(&Place::Roof));
@@ -1113,7 +1292,7 @@ mod tests {
         }
     }
 
-    /// 4층을 이기면 바닥의 문으로 올라와, 밥상의 밤을 보고, 덮개가 열린 뒤 앞만 눌러 다섯째 발코니의 문으로 5층에 든다. 이기고 돌아오면 앞만 눌러 상까지 내려가 볕뉘의 말을 듣고, 다시 5층까지 오른다. 단계마다 저장했다가 이어 한다.
+    /// 4층을 이기면 바닥의 문으로 올라와, 밥상의 밤을 보고, 덮개가 열린 뒤 앞만 눌러 다섯째 발코니의 문으로 5층에 든다. 이기고 돌아오면 앞만 눌러 상까지 내려가 볕뉘의 말을 듣고, 덮개를 챙겨 끝 층까지 오른다. 이름이 다 올라가면 바닥의 문으로 돌아온다. 단계마다 저장했다가 이어 한다.
     /// 밤을 보기 전의 옛 저장은 어느 발코니의 것이든 같은 밤을 보고 땅에서 시작한다.
     #[test]
     fn the_whole_way_from_the_old_keep_through_the_steeple() {
@@ -1223,16 +1402,71 @@ mod tests {
             let mut w = again(&w);
             (0..60).for_each(|_| w.step([Input::IDLE; 2]));
             assert!(w.talk.is_none() && w.folk.iter().any(|s| s.who == Who::Byeotnwi && s.feet == LADLE));
-            let from = w.tick;
-            while !end(&w) {
-                w.step([UP; 2]);
-                assert!(w.tick - from < 60 * 40 && w.talk.is_none(), "{}", at(&w, i));
+            // 서기가 덮개를 놓았다. 챙기기 전에는 끝 층의 문이 없고, 앞만 눌러 그 앞에 선다.
+            let open = |w: &mut World| w.level.floor_mut().doors.iter().any(|d| d.to == Place::Summit);
+            for k in [0, 1] {
+                assert!(w.cover(i) == Some(k > 0) && w.cover(1 - i) == Some(false) && !open(&mut w));
+                let from = w.tick;
+                while grasp(&w, i).is_none() {
+                    w.step([UP; 2]);
+                    assert!(w.tick - from < 60 * 12 && w.talk.is_none(), "{}", at(&w, i));
+                }
+                // 혼자여도 둘 다 챙긴다. 첫 번째 것을 집고 저장해도 남는다.
+                let first = grasp(&w, i).unwrap();
+                w.step([Input { special: true, ..Input::IDLE }; 2]);
+                assert!(w.cover(first) == Some(true) && first == if k == 0 { i } else { 1 - i });
+                if k == 0 {
+                    w = again(&w);
+                }
             }
-            enter(&mut w);
+            // 문이 열리는 것을 비추고, 그때 꺼도 문은 열려 있다.
+            assert!(w.readied() && w.reveal.is_some());
+            (0..60 * 5).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(open(&mut w) && w.reveal.is_none() && !w.level.floor_mut().well.holds());
+            let mut w = again(&w);
+            let end = |w: &World| at(w, i).distance(spot(16.1, LAST[0][0], LAST[0][1]) - AXIS) < DOOR_REACH;
+            let climb = |w: &mut World| {
+                let (mut run, mut t) = (0, 0);
+                while !end(w) || w.talk.is_some() {
+                    t += 1;
+                    // 처음 올랐을 때 장여가 먼저 말을 꺼낸다.
+                    w.step([Input { jump: w.talk.is_some() && t % 8 == 0, ..UP }; 2]);
+                    assert!(w.talk.as_ref().is_none_or(|t| t.scene == WINDING));
+                    run = if hidden(w, i).is_some() && w.talk.is_none() { run + 1 } else { 0 };
+                    assert!(t < 60 * 50 && run <= 20, "{} {:?}", at(w, i), hidden(w, i));
+                }
+                (0..240).for_each(|t| w.step([Input { special: t % 30 == 0, ..Input::IDLE }; 2]));
+                assert!(w.place() == Place::Summit && w.falls == 0 && w.told.contains(&WINDING));
+            };
+            climb(&mut w);
+            // 도중에 나오면 그 문 앞이고, 덮개는 그대로다.
+            let mut w = again(&w);
+            assert!(w.place() == Place::Summit && w.can_go_home());
+            w.go(crate::shop::Way::Floor(Place::Well), Vec3::INFINITY, Vec3::Z);
+            (0..400).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(w.place() == Place::Well && w.reveal.is_none() && door(&w) && w.readied(), "{}", at(&w, i));
+            let mut w = again(&w);
+            climb(&mut w);
+            // 이름이 올라가는 동안 꺼도, 끝까지 보아도 바닥의 문이다. 볕뉘를 이긴 장면은 되풀이되지 않는다.
+            w.talk = None;
+            w.finished = Some(w.tick - w.entered);
+            let mut shut = again(&w);
+            for _ in 0..crate::summit::CREDITS + 400 {
+                w.step([Input::IDLE; 2]);
+            }
+            for w in [&mut w, &mut shut] {
+                for _ in 0..200 {
+                    w.step([Input::IDLE; 2]);
+                    let works = &w.level.floor_mut().well;
+                    assert!(works.scene == 0 && !works.came);
+                }
+                assert!(w.place() == Place::Well && w.talk.is_none() && at(w, i).y < 1.0 && w.readied() && open(w), "{}", at(w, i));
+            }
+            climb(&mut w);
         }
     }
 
-    /// 5층을 이긴 뒤 둘이 함께 앞만 눌러도 저마다 계단을 내려와 두레박을 타고, 바닥에서는 다시 위로 안내한다.
+    /// 5층을 이긴 뒤 둘이 함께 앞만 눌러도 저마다 계단을 내려와 두레박을 타고, 바닥에서는 상의 덮개로, 저마다 제 것을 챙기면 끝 층의 문으로 안내한다.
     #[test]
     fn forward_after_the_steeple_goes_down_to_the_table() {
         for (players, calm) in [vec![0], vec![1], vec![0, 1]].into_iter().flat_map(|p| [false, true].map(|c| (p.clone(), c))) {
@@ -1256,11 +1490,17 @@ mod tests {
             // 난간의 틈 앞에서만 잠깐 겹친다.
             assert!(close < 240, "{close}");
             (0..3).for_each(|_| w.step([Input::IDLE; 2]));
-            assert!(w.level.floor_mut().well.guided == NIGHT && w.falls == 0);
-            // 그대로 누르고 있으면 둘 다 다시 5층의 문까지 오른다.
-            let from = w.tick;
-            while players.iter().any(|&i| at(&w, i).distance(spot(16.1, LAST[1][0], LAST[1][1]) - AXIS) > DOOR_REACH) {
-                w.step([UP; 2]);
+            assert!(w.level.floor_mut().well.guided == SERVED && w.falls == 0);
+            // 그대로 누르고 있으면 둘 다 덮개를 챙겨 끝 층의 문까지 오른다.
+            let (from, mut still) = (w.tick, [0; 2]);
+            while players.iter().any(|&i| at(&w, i).distance(spot(16.1, LAST[0][0], LAST[0][1]) - AXIS) > DOOR_REACH) {
+                let was = [0, 1].map(|i| w.players[i].as_ref().map(|p| p.pos));
+                w.step([w.bot(0), w.bot(1)]);
+                // 계단 발치의 등에 걸려 제자리걸음을 하지 않는다. 문 앞에서는 멎어 짝을 기다린다.
+                for &i in players.iter().filter(|_| w.readied() && w.reveal.is_none()) {
+                    still[i] += u32::from(at(&w, i).y < STOREY * 5.0 && w.players[i].as_ref().unwrap().pos.distance(was[i].unwrap()) < 0.02);
+                    assert!(still[i] < 90, "{players:?} {calm} {i} {}", at(&w, i));
+                }
                 assert!(w.tick - from < 60 * 40, "{players:?} {calm} {} {}", at(&w, players[0]), at(&w, players[players.len() - 1]));
             }
         }
@@ -1277,16 +1517,16 @@ mod tests {
         w
     }
 
-    /// 한 사람이 다섯째 발코니에서 쉬고 있어도, 내려간 사람은 말을 듣고 나서 두레박을 맴돌지 않고 다시 5층의 문까지 오른다. 쉬던 짝도 그다음에는 같은 문으로 간다.
+    /// 한 사람이 다섯째 발코니에서 쉬고 있어도, 내려간 사람은 말을 듣고 나서 두 덮개를 다 챙겨, 두레박을 맴돌지 않고 끝 층의 문까지 오른다. 쉬던 짝도 그다음에는 같은 문으로 간다.
     #[test]
     fn an_idle_partner_never_sends_anyone_in_circles() {
         for idle in 0..2 {
             let mut w = returned(&[0, 1]);
-            let end = |w: &World, i: usize| at(w, i).distance(spot(16.1, LAST[1][0], LAST[1][1]) - AXIS) < DOOR_REACH;
+            let end = |w: &World, i: usize| at(w, i).distance(spot(16.1, LAST[0][0], LAST[0][1]) - AXIS) < DOOR_REACH;
             let (from, mut t) = (w.tick, 0);
             while !(w.traded() && end(&w, 1 - idle)) {
                 t += 1;
-                let input = if w.talk.is_some() { Input { jump: t % 8 == 0, ..UP } } else { UP };
+                let input = if w.talk.is_some() { Input { jump: t % 8 == 0, ..UP } } else { w.bot(1 - idle) };
                 w.step([0, 1].map(|i| if i == idle { Input::IDLE } else { input }));
                 assert!(w.tick - from < 60 * 60, "{idle} {}", at(&w, 1 - idle));
             }
@@ -1846,6 +2086,112 @@ mod tests {
         }
     }
 
+    /// 좌판의 것은 모두 그 앞에 서서 살 수 있고, 앞에 선 사람에게는 그 물건이 나온다. 꿀빵은 몇 번이고 산다. 흙 대롱은 그렝이를 이긴 뒤에 나온다.
+    #[test]
+    fn everything_on_the_stall_can_be_bought() {
+        for (i, keep) in [(0, false), (1, true)] {
+            let mut w = wake(&[i], 0, 0.0, true);
+            w.party.cleared = LEAVES[..if keep { 4 } else { 1 }].to_vec();
+            w.party.purse = 1000;
+            w.step([Input::IDLE; 2]);
+            let count = WARES.len() - usize::from(!keep);
+            assert!(w.level.floor_mut().goods.len() == count);
+            for (n, (ware, price, _)) in WARES.into_iter().enumerate().take(count).chain([(1, WARES[1])]) {
+                let (purse, points) = (w.party.purse, w.heroes.each_ref().map(|h| h.points));
+                let front = shelf(n) + inward(shelf(n)) * if n < 2 { 1.1 } else { 0.9 };
+                w.players[i].as_mut().unwrap().seat(front.with_y(RADIUS), Vec3::X);
+                (0..20).for_each(|_| w.step([Input::IDLE; 2]));
+                let p = w.players[i].as_ref().unwrap().pos;
+                let floor = w.level.floor.as_ref().unwrap();
+                assert!(floor.offer(p, &w.party).is_some_and(|g| g.ware == ware && floor.price(g, &w.party) == price), "{ware:?} {} {:?}", p - AXIS, floor.offer(p, &w.party));
+                w.step([Input { special: true, ..Input::IDLE }; 2]);
+                assert!(w.party.purse == purse - price && w.party.has(ware) == (ware != Ware::Cake), "{ware:?}");
+                assert!(ware != Ware::Cake || w.heroes.each_ref().map(|h| h.points) == points.map(|p| p + 1));
+                w.step([Input::IDLE; 2]);
+            }
+        }
+    }
+
+    /// 덮개를 챙기라는 카드가 뜬 자리에서는 어디서든 버튼이 이야기가 아니라 덮개를 챙긴다.
+    #[test]
+    fn the_cover_comes_before_the_talk() {
+        let mut first = returned(&[0]);
+        first.told.extend([WELCOMED, COVERS]);
+        first.step([Input::IDLE; 2]);
+        let saved = first.save();
+        let (mut tried, mut beside) = (0, 0);
+        for (i, x, z) in (0..2).flat_map(|i| (0..14).flat_map(move |x| (0..14).map(move |z| (i, 22.0 + x as f32 * 0.4, -6.2 + z as f32 * 0.4)))) {
+            let mut w = World::new(Level::of(Place::Well));
+            assert!(w.restore(&saved));
+            w.story = true;
+            w.join(i);
+            w.players[i].as_mut().unwrap().seat(Vec3::new(x, RADIUS, z), Vec3::X);
+            (0..30).for_each(|_| w.step([Input::IDLE; 2]));
+            let Some(k) = grasp(&w, i).filter(|_| w.players[i].as_ref().unwrap().ground.is_some()) else { continue };
+            beside += u32::from(w.neighbor(w.players[i].as_ref().unwrap().pos).is_some());
+            w.step([Input { special: true, ..Input::IDLE }; 2]);
+            assert!(w.cover(k) == Some(true) && w.talk.is_none(), "{i} {x} {z}");
+            tried += 1;
+        }
+        assert!(tried > 50 && beside > 10, "{tried} {beside}");
+    }
+
+    /// 물건 앞에 멎은 사람은 물건과 제 몸을 가리는 것 없이 함께 보고, 어느 쪽으로든 밀면 그대로 물러난다. 지나가는 사람의 화면은 그대로다.
+    #[test]
+    fn the_stall_faces_whoever_stops_there() {
+        for n in 0..WARES.len() {
+            let mut w = wake(&[0], 1, 0.0, true);
+            w.party.cleared = LEAVES[..4].to_vec();
+            let front = shelf(n) + inward(shelf(n)) * if n < 2 { 1.1 } else { 0.9 };
+            w.players[0].as_mut().unwrap().seat(front.with_y(RADIUS), Vec3::X);
+            w.step([UP; 2]);
+            assert!(!w.cameras[0].counter, "{n}");
+            (0..90).for_each(|_| w.step([Input::IDLE; 2]));
+            let (p, pose) = (w.players[0].as_ref().unwrap().pos, w.cameras[0].pose());
+            assert!(w.cameras[0].counter && pose.frames(shelf(n)) && pose.frames(p) && hidden(&w, 0).is_none(), "{n} {pose:?} {:?}", hidden(&w, 0));
+            assert!((shelf(n) - pose.eye).dot(inward(shelf(n))) < 0.0, "{n} 물건의 뒤에서 본다");
+            let mut far = 0f32;
+            for _ in 0..70 {
+                w.step([Input { stick: Vec2::NEG_Y, ..Input::IDLE }; 2]);
+                let now = w.players[0].as_ref().unwrap().pos.distance(shelf(n));
+                assert!(now > far - 0.05, "{n} {far} {now}");
+                far = far.max(now);
+            }
+            assert!(far > 4.0, "{n} {far}");
+            (0..5).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(!w.cameras[0].counter, "{n}");
+        }
+    }
+
+    /// 산 바구니는 새 이정표의 등을 켤 때마다 함께 걷는 둘의 체력을 절반씩 채운다.
+    #[test]
+    fn the_basket_feeds_both_at_every_lamp() {
+        for own in [false, true] {
+            let mut w = wake(&[0, 1], 0, 0.0, true);
+            w.party.wares.extend(own.then_some(Ware::Basket));
+            w.step([Input::IDLE; 2]);
+            w.heroes.iter_mut().for_each(|h| h.hp = 20.0);
+            w.players[0].as_mut().unwrap().seat(CAMPS[1] + Vec3::Y * RADIUS, Vec3::X);
+            (0..20).for_each(|_| w.step([Input::IDLE; 2]));
+            assert!(w.level.floor_mut().camp == Some(1));
+            for h in &w.heroes {
+                assert!((h.hp - 20.0 - if own { h.max_hp() * 0.5 } else { 0.0 }).abs() < 0.01, "{own} {}", h.hp);
+            }
+        }
+    }
+
+    /// 지붕을 한 번 다녀오면 무기 하나는 사고, 다섯 층을 이기면 한 번씩 사는 것을 다 사고도 꿀빵 하나가 남는다. 등롱의 상은 가장 적게 친다.
+    #[test]
+    fn the_new_floors_pay_for_the_stall() {
+        let lying: Vec<u32> = LEAVES.iter().map(|p| Level::of(*p).floor_mut().coins.len() as u32).collect();
+        let won = crate::boss::REWARD.1;
+        let once: u32 = WARES.iter().filter(|w| w.0 != Ware::Cake).map(|w| w.1).sum();
+        // 지붕의 동전은 놓치는 것이 있어 넷에 셋만 친다.
+        assert!(lying[0] * 3 / 4 + won > WARES[2].1 + WARES[0].1, "{lying:?}");
+        assert!(lying.iter().sum::<u32>() * 3 / 4 + won * 5 > once + 10, "{lying:?} {won} {once}");
+        assert!(lying.iter().sum::<u32>() + (won + 5) * 5 >= once + WARES[1].1, "{lying:?} {won} {once}");
+    }
+
     /// 마당에 선 식구는 저마다 한 사람이다.
     #[test]
     fn the_family_stands_once_each() {
@@ -1853,5 +2199,13 @@ mod tests {
         (0..600).for_each(|_| w.step([w.bot(0), Input::IDLE]));
         let count = |who| w.folk.iter().filter(|s| s.who == who).count();
         assert!(count(Who::Seogi) == 1 && count(Who::Jangyeo) == 1 && w.folk.len() == 2);
+        // 5층을 이긴 뒤 장여는 끝 층의 문 옆에 있고 반짝의 자리는 비었다. 서기는 덮개를 다 챙기면 좌판으로 돌아간다.
+        let mut w = returned(&[0]);
+        let place = |w: &World, who| w.folk.iter().filter(|s| s.who == who).map(|s| s.feet).collect::<Vec<_>>();
+        assert!(place(&w, Who::Seogi) == [OFFERING] && place(&w, Who::Jangyeo) == [spot(WINCHMAN[1], WINCHMAN[0], LAST[0][1])]);
+        assert!(w.level.floor_mut().folks.iter().all(|f| f.who != Speaker::Boss(Place::Crystal)));
+        w.told.extend([WELCOMED, COVERS, TAKEN[0], TAKEN[1], WINDING]);
+        (0..3).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(place(&w, Who::Seogi) == [spot(STALL[0], STALL[1], 0.0)] && w.talk.is_none());
     }
 }

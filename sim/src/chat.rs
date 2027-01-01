@@ -101,6 +101,7 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         Greng => MASON,
         Gatekeeper => TURNED,
         Byeotnwi => LADLING,
+        Seogi => LAYING,
         _ => &[],
     }
 }
@@ -142,7 +143,7 @@ const MASON: &[Chat] = &[
     Chat { when: |t| t.contains(&Scene::Supper), lines: &[say(Greng, "이 상, 다리 하나가 짧네. ...그냥 두지. 오늘은.")] },
 ];
 
-/// 처음으로 상에 앉은 장여.
+/// 처음으로 상에 앉은 장여. 첨탑을 이긴 다음에는 끝 층의 문 옆에서 물레를 잡는다.
 const TURNED: &[Chat] = &[
     Chat { when: |t| t.contains(&Scene::Supper), lines: &[ease(Gatekeeper, "이름을 부르셔도 됩니다. 이제 돌아볼 수 있습니다.")] },
     Chat {
@@ -156,7 +157,7 @@ const TURNED: &[Chat] = &[
         when: |t| won(t, Place::Steeple),
         lines: &[
             say(Gatekeeper, "첨탑 옆의 문은 남탑 꼭대기로 갑니다."),
-            say(Gatekeeper, "거중기의 줄이 삭았습니다. 새로 꼴 때까지는 닫아 둡니다."),
+            say(Gatekeeper, "내려오고 싶으시면 줄을 두 번 당기십시오."),
         ],
     },
 ];
@@ -175,12 +176,15 @@ const LADLING: &[Chat] = &[
         when: |_| true,
         lines: &[
             ease(Byeotnwi, "손이 비니 국을 두 배로 푸게 되는구나."),
-            say(Gatekeeper, "네가 앉아야 다들 앉지."),
+            say(DANGMOK, "앉지 않은 사람, 하나. 볕뉘."),
             say(Byeotnwi, "나는 푸는 게 편하다."),
             say(Greng, "부탁을 너무 오래 맡겨 두었구먼."),
         ],
     },
 ];
+
+/// 서기가 상에 등 덮개 둘을 놓으며 먼저 하는 말(`well::step`). 말을 걸어서는 나오지 않는다.
+const LAYING: &[Chat] = &[Chat { when: |_| false, lines: &[say(Seogi, "덮개예요. 둥근 것 하나, 모난 것 하나."), say(Seogi, "쓰실지는 두 분이 정하세요.")] }];
 
 /// 종탑에서 내려와 상 뒤에 무릎을 꿇고 앉은 당목. 무엇이든 세어서 보고한다.
 const TALLY: &[Chat] = &[

@@ -1321,7 +1321,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         }
     }
     let shops::Counter { stand, board, tall, ink, cloth, purse } = shops::counter(floor.keep);
-    for good in &floor.goods {
+    // 우물 마당의 좌판은 `well.rs`가 그린다.
+    for good in floor.goods.iter().filter(|_| floor.place != Place::Well) {
         out.push(instance(stand, good.pos, Quat::IDENTITY, Vec3::ONE, Vec4::ONE, PLAIN));
         if world.party.has(good.ware) {
             continue;

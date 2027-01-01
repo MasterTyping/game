@@ -640,8 +640,10 @@ pub struct Camera {
     pub(crate) dir: Vec3,
     /// 스틱을 위로 기울이면 가는 쪽. 보통 `dir`과 같다.
     pub(crate) heading: Vec3,
+    /// 마당의 좌판 앞에 서서 물건을 마주 본다. 물러난 뒤에는 밀던 스틱을 놓거나 돌릴 때까지다.
+    pub(crate) counter: bool,
     /// 스틱을 기울인 채 구역을 넘어, 놓거나 돌릴 때까지 예전 방향에서 어긋나지 않는다.
-    held: bool,
+    pub(crate) held: bool,
     /// 넘을 때 기울인 쪽. 여기서 멀어지면 바뀐 화면을 보고 돌린 것이다.
     grip: Vec2,
     pub(crate) zone: Option<usize>,
@@ -699,7 +701,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, gap: 1.0, giant: None, gaze: Vec2::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
+        Self { focus, dir, heading: dir, counter: false, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, gap: 1.0, giant: None, gaze: Vec2::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -1117,7 +1119,8 @@ impl World {
             // 그렝이가 걸어서 건너오는 동안은 그 자리의 화면 대신 오는 그를 본다.
             let coming = floor.is_some_and(|f| f.place == Place::Keep && f.stage.held);
             let field = || floor.filter(|f| !self.calm && !coming && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
-            let own = shared.or_else(|| crate::summit::shot(self, i)).or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::steeple::board::lead(self, i, crate::belfry::porch::lead(self, i, view)))).or_else(field);
+            let counter = crate::well::counter(self, i);
+            let own = shared.or_else(|| crate::summit::shot(self, i)).or(counter).or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::steeple::board::lead(self, i, crate::belfry::porch::lead(self, i, view)))).or_else(field);
             // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
             let mut camera = self.cameras[i];
@@ -1253,13 +1256,16 @@ impl World {
             camera.pose.roll = if self.calm { 0.0 } else if camera.cut { bank.clamp(-BANK, BANK) } else { tilt + (bank.clamp(-BANK, BANK) - tilt) * BANKING };
             // 처음 보여 주는 화면이 떠 있어도 스틱은 제 화면을 따른다.
             let dir = own.filter(|_| self.reveal.is_some()).map_or(camera.dir, |own| own.turn(spot(p), was));
-            if zones[i] != camera.zone && !camera.held {
+            let moved = zones[i] != camera.zone || camera.counter && counter.is_none();
+            if moved && !camera.held {
                 camera.grip = p.held.stick;
             }
-            camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || zones[i] != camera.zone) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
+            camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || moved) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
             // 바뀐 뒤에도 잡고 있으면 예전 방향을 지키되, 도는 화면에서는 함께 돈다.
             // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다. 종탑에서는 미끄러지는 화면도 길이 가는 쪽을 본다.
-            camera.held &= camera.free.is_none() && !matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
+            // 좌판에서 물러나는 사람은 등 뒤로 화면이 돌아와도 밀던 쪽으로 간다.
+            camera.held &= camera.free.is_none() && (camera.counter || !matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. })));
+            camera.counter = counter.is_some() || camera.counter && camera.held;
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
             // 종탑의 멎은 화면에서는 저마다 화면이 바라보는 곳의 벽 쪽이 앞이다. 앞만 눌러도 길의 끝에 닿는다.
             if let (Place::Belfry, Some(View::Fixed(pose))) = (self.place(), own) {

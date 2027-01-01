@@ -71,6 +71,12 @@ impl World {
             // 상점에서는 멈춰 있는 바깥 층을 저장한다.
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (self.place().next(), self.away.clone(), None),
+            // 이름이 올라가는 동안 꺼도 걸어 내려온 바닥의 문에서 이어 한다. 마당의 상태가 없으면 마지막 잎의 장면을 다시 본다.
+            Some(_) if self.place() == Place::Summit => {
+                let mut yard = Level::of(Place::Well);
+                crate::well::arrive(&mut yard, Place::Summit, true);
+                (Place::Well, Floor::of(&yard), None)
+            }
             Some(_) => (self.place().next(), None, None),
         };
         let mut heroes = self.heroes.clone();

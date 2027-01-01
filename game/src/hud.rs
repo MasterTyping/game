@@ -512,7 +512,7 @@ fn over_enemies(ui: &mut Ui, world: &World, t: f32, k: f32, spot: impl Fn(Vec3) 
 /// 아직 안 들은 이야기가 있는 이웃의 머리 위에 느낌표를 띄운다.
 fn over_folks(ui: &mut Ui, world: &World, k: f32, eye: f32, spot: impl Fn(Vec3) -> Option<Vec2>) {
     // 우물 마당의 발코니에서는 바닥에 선 이웃의 것이 바닥돌을 뚫고 엉뚱한 자리에 뜬다.
-    let near = |y: f32| world.place() != Place::Well || eye - y < 9.0;
+    let near = |y: f32| world.place() != Place::Well || (eye - y).abs() < 9.0;
     for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who) && near(f.pos.y)) {
         // 째깍은 키가 크고 머리 위로 불이 솟는다.
         let high = match folk.who { Speaker::Boss(Place::Clock) => 4.6, Speaker::Boss(Place::Roof) => 2.8, Speaker::Boss(Place::Belfry) => 2.3, Speaker::Greng => 2.9, Speaker::Gatekeeper => 2.0, _ => 3.6 };
@@ -520,6 +520,11 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, eye: f32, spot: impl Fn(Vec3) 
             ui.medal(p + Vec2::Y * 20.0 * k, 40.0 * k, k, Vec4::ONE);
             ui.text("!", p + Vec2::Y * 6.0 * k, 25.0 * k, rgba(RUST, 1.0), Align::Center);
         }
+    }
+    // 서기가 상에 놓은 덮개를 아직 다 챙기지 않았다.
+    if let Some(p) = [0, 1].iter().find(|&&n| world.cover(n) == Some(false)).filter(|_| world.place() == Place::Well && near(0.0)).and_then(|&n| spot(sim::well::LAID_OUT[n] + Vec3::Y * 1.0)) {
+        ui.medal(p + Vec2::Y * 20.0 * k, 40.0 * k, k, Vec4::ONE);
+        ui.text("!", p + Vec2::Y * 6.0 * k, 25.0 * k, rgba(RUST, 1.0), Align::Center);
     }
 }
 
@@ -1088,6 +1093,9 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         let call = if waits { "짝을 기다린다" } else { call };
         return card(ui, name, about, (if waits { "" } else { key }, call), true, at, size, k);
     }
+    if let Some(n) = sim::well::grasp(world, i) {
+        return card(ui, ["둥근 덮개", "모난 덮개"][n], "짝의 등에 맞는 덮개다. 빈 걸이에 걸고 간다", (key, "챙기기"), true, at, size, k);
+    }
     if let Some(door) = world.level.door(p.pos) {
         if door.to.open(&world.party) {
             show(ui, &[Mark::Sheet(if door.to == Place::Shop && floor.place != Place::Shop { Icon::Home } else { Icon::Door })], &[key]);
@@ -1192,7 +1200,7 @@ fn offer(ui: &mut Ui, world: &World, i: usize, device: Option<Device>, pad: &Bin
         }
         return;
     };
-    let (name, about) = ware(good.ware);
+    let (name, about) = ware(good.ware, floor.place.remade());
     let price = floor.price(good, &world.party);
     let enough = world.party.purse >= price;
     // 모자라면 버튼이 사라지고 값이 붉어진다.
@@ -1216,8 +1224,11 @@ fn target(ui: &mut Ui, tip: &Tip, pose: Pose, rect: Rect, k: f32) {
 }
 
 /// 물건의 이름과 하는 일.
-fn ware(ware: Ware) -> (&'static str, &'static str) {
+/// `own`이면 우물 마당의 식구들이 내놓은 살림이다.
+fn ware(ware: Ware, own: bool) -> (&'static str, &'static str) {
     match ware {
+        Ware::Basket if own => ("그물 씌운 바구니", "이정표의 등을 켤 때마다 먹고 체력을 절반 채운다"),
+        Ware::Cake if own => ("꿀 바른 빵", "둘 다 성장 점수를 하나 얻는다"),
         Ware::Lens => ("돋보기", "숨은 발판의 윤곽이 보인다"),
         Ware::Boots => ("용수철 장화", "더 높이 뛴다"),
         Ware::Basket => ("과일 바구니", "과일이 1.5배로 회복시킨다"),
@@ -1573,7 +1584,7 @@ fn bag(ui: &mut Ui, world: &World, i: usize, chosen: usize, at: Vec2, k: f32) {
     let (name, about) = match BAG.get(chosen) {
         _ if !owned(chosen) => ("빈 칸", "아직 찾지 못했다"),
         Some(&Ware::Weapon(w)) => (WEAPONS[w].names[i], WEAPONS[w].about),
-        Some(&w) => ware(w),
+        Some(&w) => ware(w, world.place().remade()),
         None => ("동전 주머니", "성에서 주운 동전. 상점에서 물건을 산다"),
     };
     let line = at + Vec2::new(8.0, 326.0) * k;

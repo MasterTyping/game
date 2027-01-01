@@ -90,6 +90,8 @@ const DRAIN: f32 = 0.6;
 /// 새 방은 길어서 천천히 준다.
 const ROOMS_DRAIN: f32 = 0.3;
 const FRUIT: f32 = 10.0;
+/// 마당에서 산 바구니의 한 끼가 채우는 체력의 몫.
+const MEAL: f32 = 0.5;
 const BIG_FRUIT: f32 = 30.0;
 pub const FRUIT_TICKS: u32 = 1200;
 const FRUIT_REACH: f32 = 1.3;
@@ -1752,7 +1754,8 @@ impl World {
                 return;
             }
             // 화면 안내와 같은 차례로 하나만 한다.
-            let talked = !bought && grounded && (self.haggle(pos) || self.chat(pos));
+            // 마당의 상에서는 덮개를 챙기는 것이 곁에 앉은 식구와의 이야기보다 먼저다.
+            let talked = !bought && grounded && well::grasp(self, i).is_none() && (self.haggle(pos) || self.chat(pos));
             // 놀이를 청할 자리에서는 문보다 놀이가 먼저다.
             let door = !bought && !talked && grounded && self.stand_by(i).is_none() && self.knock_passage(pos);
             let used = !bought && !talked && !door && self.deed(i, Deed::Special);
@@ -2060,6 +2063,16 @@ impl World {
         taken.into_iter().for_each(|(event, at)| self.notify(event, at));
         if let Some(at) = lit {
             self.notify(Event::Saved, at + Vec3::Y * 2.0);
+            // 새 층에는 과일이 거의 없다. 마당에서 산 바구니는 등을 새로 켤 때마다 한 끼가 된다.
+            if place.remade() && self.party.has(Ware::Basket) {
+                for (p, hero) in self.players.iter().zip(&mut self.heroes) {
+                    let Some(p) = p.as_ref().filter(|p| p.active()) else { continue };
+                    let healed = hero.heal(hero.max_hp() * MEAL);
+                    if healed > 0.0 {
+                        self.notices.push(Notice { event: Event::Heal(healed), pos: p.pos, tick: self.tick });
+                    }
+                }
+            }
         }
         if earth {
             // 보스에게서 얻는 원소처럼 둘이 함께 입는다.

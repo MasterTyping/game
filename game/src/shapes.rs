@@ -1393,6 +1393,14 @@ pub enum Shape {
     WellSpoon,
     WellLadle,
     WellCoverE,
+    WellGate,
+    WellRack,
+    WellTag,
+    WellLoaf,
+    WellCreel,
+    WellLift,
+    WellWinch,
+    WellWrap,
     // 칸은 여기까지다.
     // 여기부터는 `PACKS`에 담아 부를 때만 올린다. 늘 맨 끝이어야 한다.
     SeogiHead,
