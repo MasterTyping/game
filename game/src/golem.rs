@@ -348,6 +348,11 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
 fn strike(b: &Boss, m: &Moves, h: &mut Hands, stand: &mut Stand, c: f32) {
     let t = b.ticks as f32;
     let n = b.level as usize - 1;
+    if m.guest && m.talk {
+        // 마당에 온 뒤로는 두 주먹을 땅에 두고 조용히 서 있다.
+        h.play(REST, 0.0, 1.0);
+        return idle(h, c, 0.7);
+    }
     if m.guest {
         // 커다란 주먹을 조심조심 흔든다.
         h.play(REST, 0.0, 1.0);

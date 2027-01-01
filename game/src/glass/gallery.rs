@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 use sim::World;
 use sim::level::Switch;
 use sim::glass::gallery::{ARCH, BALCONY, BARS, CORNER, CUT, FOOT, HALF, HALL, HIGH, INNER, LATTICE, LIFT, NORTH, OPEN, PAIRS, RAMP, STAIR, STEP, STRIP, TALL, WALL, at, edges, group, height, moon, standing};
-use sim::glass::{AXIS, GALLERY, ROSE, beside, spot, turn};
+use sim::glass::{tale, AXIS, GALLERY, ROSE, beside, spot, turn};
 
 use super::{bay, beam, boards, facing, glass, heap, pool, props, rail, round, tangent, wreck};
 use crate::crystal::light::{MOONLIGHT, ray};
@@ -14,7 +14,7 @@ use crate::devices;
 use crate::fx;
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
-use crate::render::{Instance, STONE};
+use crate::render::{Instance, PLAIN, SOFT, STONE};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
@@ -29,6 +29,9 @@ const NAVE: f32 = 16.0;
 const WEST: f32 = -322.4;
 /// 그 창을 지난 달빛이 물드는 빛깔: 푸른 유리, 포도줏빛, 풀빛, 금빛.
 const STAIN: [u32; 4] = [0x3d6fd0, 0xb0485a, 0x4fa07a, 0xd0a04a];
+
+/// 무거운 걸음 하나의 너비.
+const PACE: f32 = 1.25;
 
 /// 두 비탈의 바깥벽. 거울 뒤의 칸은 창이라야 달빛이 든다. 남북이 같지 않게 무너진 데를 따로 둔다.
 fn kind(a: f32) -> Option<usize> {
@@ -248,6 +251,18 @@ fn hung(out: &mut Vec<Instance>, of: usize, wheel: Vec3) {
 
 /// 매 프레임 그리는 장치.
 pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
+    // 먼저 지나간 이의 발자국. 널에 앉은 먼지가 걸음마다 같은 깊이로 눌렸다.
+    let [from, to] = tale::PRINTS;
+    for n in 0..((to - from) / PACE) as usize {
+        let (at, go) = tale::print(from + n as f32 * PACE);
+        let (rot, side) = (facing(go), go.cross(Vec3::Y) * if n % 2 == 0 { 0.34 } else { -0.34 });
+        let mut dust = |at: Vec3, wide: f32, long: f32, color| out.push(Instance { form: SOFT, ..instance(Cylinder, at, rot, Vec3::new(wide, 0.02, long), color, PLAIN) });
+        dust(at + Vec3::Y * 0.02, 2.6, 2.9, hex(0x9a9284).extend(0.13));
+        // 짙은 것을 겹쳐 눌린 자리의 가장자리를 세운다.
+        for k in 0..3 {
+            dust(at + side + Vec3::Y * (0.03 + k as f32 * 0.005), 0.66, 1.0, hex(0x0a0806).extend(0.72));
+        }
+    }
     for n in 0..PAIRS.len() {
         for side in [1.0, -1.0] {
             // 높은 창에서 거울로 비껴 드는 달빛. 창의 너비로 들어 거울에 모인다.
