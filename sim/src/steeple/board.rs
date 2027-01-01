@@ -33,8 +33,9 @@ pub const HUBS: [Vec3; 2] = [Vec3::new(31.3568, 0.0, 13.5182), Vec3::new(66.0704
 pub const OVEN: f32 = 8.0;
 /// 가마의 어깨 높이. 굽이의 안쪽으로 도는 카메라가 그 위로 넘어다본다.
 pub const SHOULDER: f32 = 4.6;
-/// 벽까지의 z와 밑의 바닥과 지붕.
+/// 벽까지의 z와, 벽가에 남은 마루의 폭. 거기로는 뛰어내리지 못한다. 그다음은 밑의 바닥과 지붕.
 pub const WALL: f32 = 21.5;
+pub const SHELF: f32 = 2.8;
 pub const DEEP: f32 = -6.0;
 pub const TALL: f32 = 16.0;
 /// 두 골이 시작하는 거리. 앞의 것은 2P의 상에 있어 1P가 태우고, 뒤의 것은 그 반대다. 건너는 동안 짝의 상은 성하다.
@@ -51,9 +52,10 @@ const ROPE: f32 = 1.1;
 const SUNKEN: f32 = -200.0;
 /// 들어서는 문과 나가는 문.
 pub const DOOR: [Vec3; 2] = [Vec3::new(2.4, 0.0, 0.0), Vec3::new(95.0, 0.0, 0.0)];
-/// 동쪽 둑의 두 그릇과, 그 위에 매달린 볕뉘의 등.
-pub const BOWLS: [Vec3; 2] = [Vec3::new(91.6, 0.0, -4.2), Vec3::new(91.6, 0.0, 4.2)];
-pub const LAMP: Vec3 = Vec3::new(91.6, 4.6, 0.0);
+/// 동쪽 둑의 작은 상에 나란히 놓인 두 그릇과, 그 위에 매달린 볕뉘의 등. 상은 두 사람의 길 사이에 있다.
+pub const SERVE: Vec3 = Vec3::new(90.4, 0.0, -1.7);
+pub const BOWLS: [Vec3; 2] = [Vec3::new(90.4, 0.87, -1.98), Vec3::new(90.4, 0.87, -1.42)];
+pub const LAMP: Vec3 = Vec3::new(90.4, 4.0, -1.7);
 
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
@@ -192,7 +194,7 @@ pub(crate) fn level(l: &mut Level) {
         l.blocks.push(Block { center: flip(v(4.0, -0.5, 0.0)), half: v(4.0, 0.5, 9.0), rot: Quat::IDENTITY, look: Look::Stage });
     }
     l.wall(v(west, DEEP - 1.0, -WALL), v(east, DEEP, WALL), Look::Stage);
-    for (from, to) in [(v(west - 1.0, DEEP, -WALL), v(west, TALL, WALL)), (v(east, DEEP, -WALL), v(east + 1.0, TALL, WALL)), (v(west, DEEP, -WALL - 1.0), v(east, TALL, -WALL)), (v(west, DEEP, WALL), v(east, TALL, WALL + 1.0))] {
+    for (from, to) in [(v(west - 1.0, DEEP, -WALL), v(west, TALL, WALL)), (v(east, DEEP, -WALL), v(east + 1.0, TALL, WALL)), (v(west, DEEP, -WALL - 1.0), v(east, TALL, SHELF - WALL)), (v(west, DEEP, WALL - SHELF), v(east, TALL, WALL + 1.0)), (SERVE - v(0.45, 0.0, 0.9), SERVE + v(0.45, 0.8, 0.9))] {
         l.wall(from, to, Look::Unseen);
     }
     for hub in HUBS {
@@ -232,7 +234,7 @@ pub(crate) fn level(l: &mut Level) {
     let ropes = [0, 1].map(|_| l.wall(v(-0.1, SUNKEN, -WIDE / 2.0), v(0.1, SUNKEN + ROPE, WIDE / 2.0), Look::Unseen));
     l.floor_mut().steeple.board = Works { ropes, edge: [None; 2], perched: [0; 2] };
     // 두 사람과 두 상이 늘 한 화면에 있어야 내 걸음이 무엇을 움직이는지 안다.
-    let shot = Shot { back: 11.5, up: 6.6, ahead: 6.5, aim: 0.4, lens: 60.0, solid: false };
+    let shot = Shot { back: 11.5, up: 5.0, ahead: 9.0, aim: 4.1, lens: 60.0, solid: false };
     l.both(v(west - 1.0, DEEP, -WALL), v(east + 1.0, 60.0, WALL), View::Chase { way: Way::Road(&CENTER), shot });
     // 두 그릇에서 물러나 두 사람의 등 뒤로 온다.
     l.floor_mut().reveals.push((BOARD, View::Rail { run: [Vec3::ZERO; 2], eye: [v(78.0, 4.4, 3.0), v(-5.0, 7.4, 0.0)], look: [LAMP - Vec3::Y * 1.6, v(20.0, 1.2, 0.0)], lens: 58.0 }));
@@ -278,7 +280,7 @@ pub(crate) fn step(w: &mut World) {
                 (at, rot * Vec3::X)
             }
             Some(l) => { let (at, rot) = l.at(l.lit); (at, rot * Vec3::X) }
-            None => (BOWLS[1 - side] - Vec3::X * 1.6, Vec3::X),
+            None => (SERVE + Vec3::new(-1.5, 0.0, [-0.8, 0.8][1 - side]), Vec3::X),
         };
         super::shade(w, feet, dir);
     }

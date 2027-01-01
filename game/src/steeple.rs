@@ -59,11 +59,16 @@ pub const QUIET: Sound = (0.0, &[]);
 const STEPS: usize = 41;
 const CUES: usize = 80;
 
-// shortcut: 걸음과 계단의 소리는 옛 만찬장과 오르간의 것이다, 밥상과 계단을 짓는 갈래가 제 `SOUNDS`로 바꾼다
+// shortcut: 계단의 소리는 옛 오르간의 것이다, 계단을 짓는 갈래가 제 `SOUNDS`로 바꾼다
 static SOUNDS: [Sound; CUES] = {
     let (mut all, mut n) = ([QUIET; CUES], 0);
     while n < STEPS {
         all[n] = throne::works::WORKS.sounds[n];
+        n += 1;
+    }
+    n = 0;
+    while n < 5 {
+        all[n] = board::SOUNDS[n];
         n += 1;
     }
     n = 0;

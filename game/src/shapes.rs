@@ -1885,6 +1885,29 @@ pub enum Shape {
     SteRail,
     // 첨탑의 방마다의 모형. 차례가 `steeple::FILES`와 같아야 하니 저마다 제 줄 바로 밑에만 더한다.
     // 밥상: `ste_board.py`
+    SteTopA0,
+    SteTopA1,
+    SteTopA2,
+    SteTopB0,
+    SteTopB1,
+    SteTopB2,
+    SteLeg,
+    SteLatch,
+    SteSack,
+    SteCrumbs0,
+    SteCrumbs1,
+    SteCrumbs2,
+    SteServe,
+    SteOven,
+    SteOvenDead,
+    SteTruss,
+    SteRoof0,
+    SteRoof1,
+    SteClere,
+    SteGable,
+    SteLedge0,
+    SteLedge1,
+    SteCoats,
     // 계단: `ste_stair.py`
     // 등의 방: `ste_hush.py`
     // 바깥 나선: `ste_wind.py`
