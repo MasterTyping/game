@@ -699,7 +699,7 @@ impl Player {
 
         // 내리막과 언덕마루에서 발이 뜨지 않게 바닥에 붙인다.
         // 비탈의 발치에서 오르기 시작한 사람은 그대로 둔다. 도로 붙이면 달려오지 않은 사람이 발치에 갇힌다. 옛 층은 그대로다.
-        let rises = rises && level.floor.as_ref().is_some_and(|f| f.place.remade());
+        let rises = rises && self.vel.with_y(0.0).length() < RUN_SPEED * 0.5 && level.floor.as_ref().is_some_and(|f| f.place.remade());
         let snap = if was_grounded.is_some() { SNAP } else { 0.03 };
         if !jumped
             && !rises
@@ -2593,6 +2593,21 @@ mod tests {
 
     fn player(w: &World, i: usize) -> &Player {
         w.players[i].as_ref().unwrap()
+    }
+
+    /// 새 층에서는 비탈의 발치 어디에 멎어 섰다가 앞으로만 밀어도 오른다.
+    #[test]
+    fn a_ramp_lets_go_of_anyone_who_starts_at_its_foot() {
+        let mut l = Level::shell(Place::Roof, &[-10.0, 60.0], &[], 55.0);
+        let rot = Quat::from_rotation_z(26f32.to_radians());
+        l.blocks.push(level::Block { center: rot * Vec3::new(10.0, -0.5, 0.0), half: Vec3::new(10.0, 0.5, 3.0), rot, look: Look::Stage });
+        for n in 0..30 {
+            let mut p = Player::new(Vec3::X * (-1.2 + n as f32 * 0.05), Vec3::X, Special::Strength);
+            for t in 0..150 {
+                p.step(IDLE, if t < 30 { Vec3::ZERO } else { Vec3::X }, &l, false);
+            }
+            assert!(p.pos.y > 3.0, "{n} {}", p.pos);
+        }
     }
 
     fn put(w: &mut World, i: usize, pos: Vec3) {
