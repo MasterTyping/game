@@ -578,6 +578,10 @@ fn nets(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32) {
     if floor.place == Place::Roof {
         return worn::leaves(out, world, floor, time);
     }
+    // 첨탑의 단마다 친 그물은 곁탑의 마루 위까지 덮고 있어, 그리면 싸우는 자리에 잎이 떠다닌다.
+    if floor.place == Place::Steeple {
+        return;
+    }
     const STEP: f32 = 3.5;
     // 극장의 허공에는 물길의 잎만 날린다.
     for net in floor.nets.iter().filter(|n| n.group.is_none_or(|g| world.level.group_on(g, world.tick)) && !theatre::holds(floor, n)) {

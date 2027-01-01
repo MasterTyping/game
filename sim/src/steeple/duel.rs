@@ -308,4 +308,31 @@ mod tests {
             assert!(!dropped(&w));
         }
     }
+
+    /// 둘 다 쓰러지거나, 하나가 떠나거나, 짝이 가만히 서 있어도 싸움은 끝까지 간다. 떨어진 등은 남지 않는다.
+    #[test]
+    fn goes_on_after_a_fall() {
+        for (case, phase, play) in [(0, 8, (act::PAIR, 1)), (1, 4, (act::MAUL, 2)), (2, 8, (act::PAIR, 1)), (3, 6, (act::GLINT, 2)), (4, 2, (act::ROPE, 2))] {
+            let mut w = staged(Place::Steeple, phase, play, &[0, 1]);
+            w.players.iter_mut().flatten().for_each(|p| p.invulnerable = 0);
+            (0..90).for_each(|_| w.step([w.bot(0), w.bot(1)]));
+            match case {
+                0 | 1 => w.heroes.iter_mut().for_each(|h| h.hp = 0.0),
+                2 => w.leave(0),
+                3 => w.leave(1),
+                _ => {}
+            }
+            // 몸보다 한 틱 늦게 지워진다.
+            let mut lag = 0;
+            while w.finished.is_none() {
+                let idle = case == 4;
+                w.step([w.bot(0), if idle { Input::IDLE } else { w.bot(1) }]);
+                let b = w.level.floor.as_ref().unwrap().boss.as_ref().unwrap();
+                lag = if b.chain.is_some() && b.dazed == 0 { lag + 1 } else { 0 };
+                assert!(lag < 2, "{case} {} {} {}", b.dazed, b.hp, b.awake);
+                assert!(w.time() < 60 * 900, "{case} {:?} {:?}", (b.hp, b.phase, b.act), places(&w));
+            }
+            println!("{case} {}초, 쓰러짐 {}", w.time() / 60, w.faints);
+        }
+    }
 }

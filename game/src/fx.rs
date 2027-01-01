@@ -778,7 +778,7 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 ring(out, at, 1.8, GUARD, run(16.0));
             }
             // 그렝이는 돌짐째 주저앉는다. 빛이 아니라 돌가루와 돌조각이 튄다.
-            Event::Broken | Event::Downed if world.place() == Place::Keep => cave(out, at - Vec3::Y, age, seed),
+            Event::Broken | Event::Downed if matches!(world.place(), Place::Keep | Place::Steeple) => cave(out, at - Vec3::Y, age, seed),
             Event::Broken | Event::Downed => {
                 impact(out, at, 5.0, 0xffd76a, run(36.0), seed);
                 sparks(out, at, age, (30, 9.0), seed);
