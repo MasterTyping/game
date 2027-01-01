@@ -42,7 +42,7 @@ pub const SLAM: f32 = 1.5;
 const SINK: f32 = 0.08;
 /// 단계의 첫 동작을 하기 전에 비틀거리는 틱.
 const GET_UP: u32 = 40;
-const REWARD: (u32, u32) = (120, 10);
+pub(crate) const REWARD: (u32, u32) = (120, 10);
 const ROCK_HEIGHT: f32 = 14.0;
 pub(crate) const ROCK_SPEED: f32 = 26.0;
 /// 바닥을 훑는 고리는 이보다 높이 뛰면 피한다.

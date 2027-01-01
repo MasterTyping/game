@@ -56,7 +56,8 @@ impl World {
             Place::Shop => self.shop_deed(i, deed),
             Place::Keep => crate::keep::deed(self, i, deed),
             Place::Summit => crate::summit::deed(self, i, deed),
-            Place::Roof | Place::Well | Place::Belfry | Place::Steeple => false,
+            Place::Well => crate::well::deed(self, i, deed),
+            Place::Roof | Place::Belfry | Place::Steeple => false,
         }
     }
 }
