@@ -7,10 +7,10 @@ use super::{AXIS, STAGE, tale};
 use crate::camera::{Shot, View, Way};
 use crate::castle::Place;
 use crate::keep::tale::call;
-use crate::level::Level;
 use crate::rooms::Bot;
-use crate::throne::spire::{self, GATE, OUT, ROOF};
-use crate::{Input, RADIUS, World};
+use crate::level::{Level, Look};
+use crate::throne::spire::{self, GATE, LANDINGS, OUT, PADS, RAMPS, ROOF};
+use crate::{Event, Input, RADIUS, World};
 
 /// 이긴 뒤 여기까지 오면 층이 끝난다. 지붕 동쪽의 들창이다.
 pub const EXIT: f32 = AXIS[STAGE].x + OUT;
@@ -23,6 +23,11 @@ pub const BELOW: std::ops::Range<u32> = 3..8;
 /// 디딘 데보다 이만큼 낮아지면 떨어진 것이다.
 const DROP: f32 = 1.5;
 
+/// 널이 살을 타고 구르기 시작한다, 길의 널이 제자리에 물린다, 들마루가 제 높이로 올라앉는다.
+pub const ROLL: u8 = 64;
+pub const LAID: u8 = 65;
+pub const SEATED: u8 = 66;
+
 /// 이 방이 기억하는 것.
 #[derive(Clone, Default, Debug)]
 pub struct Works {
@@ -31,6 +36,8 @@ pub struct Works {
     falling: [bool; 2],
     /// 이긴 뒤 누군가 들창에 닿아 짝을 기다린 틱.
     pub(crate) waited: u32,
+    /// 바로 앞 틱에 길의 널과 들마루가 옮겨 가 있던 정도.
+    parts: Vec<f32>,
 }
 
 pub(super) fn enter() -> (Vec3, Vec3) {
@@ -45,13 +52,45 @@ pub(crate) fn lamps() -> Vec<Vec3> {
 pub(crate) fn level(l: &mut Level) {
     let c = AXIS[STAGE];
     spire::build(l, c, Place::Steeple, STAGE);
+    // 시렁에 쌓은 짐은 밟거나 지나갈 수 없다.
+    for (at, _) in LANDINGS {
+        let away = at.with_y(0.0).normalize();
+        let half = away.abs() * 0.75 + away.cross(Vec3::Y).abs() * 4.4;
+        let mid = c + away * STORES + Vec3::Y * at.y;
+        l.wall(mid - half - Vec3::Y * 0.3, mid + half + Vec3::Y * 2.4, Look::Stage);
+    }
     l.fruits.clear();
     crate::keep::duel::quarry(l);
     l.floor_mut().camps.push(super::camp(c + GATE + Vec3::Z * 1.6));
 }
 
+/// `Stage::pieces`의 `n`번째가 물리는 자리. 들마루 여덟, 비탈, 이음마루의 차례다.
+fn joint(n: usize) -> Vec3 {
+    AXIS[STAGE] + match n {
+        0..8 => crate::keep::around(21.0, 11.25 + 45.0 * n as f32, ROOF),
+        8..13 => RAMPS[n - 8].0,
+        _ => PADS[n - 13].0,
+    }
+}
+
+/// 널이 움직이기 시작하고 물리는 것을 알린다.
+fn boards(w: &mut World) {
+    let floor = w.level.floor_mut();
+    let parts: Vec<f32> = floor.stage.pieces.iter().map(|p| p.part).collect();
+    let before = std::mem::replace(&mut floor.steeple.stage.parts, parts.clone());
+    for (n, (was, now)) in before.into_iter().zip(parts).enumerate() {
+        let event = match (was, now) {
+            (0.0 | 1.0, _) if was != now => ROLL,
+            (_, 0.0) if was > 0.0 => if n < 8 { SEATED } else { LAID },
+            _ => continue,
+        };
+        w.notify(Event::Cue(event), joint(n));
+    }
+}
+
 pub(crate) fn step(w: &mut World) {
     super::duel::step(w);
+    boards(w);
     let floor = w.level.floor_mut();
     let beaten = floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0);
     if !beaten && BELOW.contains(&floor.stage.phase) && let Some(field) = floor.stage.field(floor.stage.phase) {
@@ -85,6 +124,8 @@ pub(crate) fn step(w: &mut World) {
     if beaten && !std::mem::replace(&mut w.level.floor_mut().throne.leaving, true) {
         // 이기고 나면 지붕 어디서든 나가는 들창을 마주 본다.
         let c = AXIS[STAGE];
+        // 열린 들창은 두 짝과 테에 막혀, 그 위의 허공을 딛지 못한다.
+        w.level.wall(c + HATCH - Vec3::new(1.5, 0.5, 1.35), c + HATCH + Vec3::new(1.5, 2.5, 1.35), Look::Stage);
         let out = Shot { back: 13.0, up: 6.5, ahead: 5.0, aim: 1.8, lens: 62.0, solid: false };
         w.level.both(c + Vec3::new(-30.0, ROOF - 3.0, -30.0), c + Vec3::new(30.0, ROOF + 30.0, 30.0), View::Chase { way: Way::Line(Vec3::X), shot: out });
     }
@@ -129,6 +170,23 @@ mod tests {
         p.ground = None;
         (0..40).for_each(|_| w.step([Input::IDLE; 2]));
         assert_eq!(w.level.floor_mut().steeple.stage.fallen, 1);
+    }
+
+    /// 싸움이 끝날 때까지 길과 들마루가 저마다 한 번씩 소리 내며 물리고, 시렁의 짐은 몸을 막는다.
+    #[test]
+    fn every_board_is_heard_to_seat() {
+        let mut w = wake(&[0], CAMPS - 1, 0.0);
+        let mut heard = vec![];
+        while w.level.floor_mut().boss.as_ref().unwrap().hp > 0.0 {
+            w.step([w.bot(0); 2]);
+            heard.extend(w.notices.iter().filter(|n| n.tick == w.tick).filter_map(|n| match n.event { Event::Cue(c @ (LAID | SEATED)) => Some(c), _ => None }));
+            assert!(w.time() < 60 * 400);
+        }
+        assert_eq!([LAID, SEATED].map(|c| heard.iter().filter(|h| **h == c).count()), [RAMPS.len() + PADS.len(), 8]);
+        for (at, _) in LANDINGS {
+            let shelf = AXIS[STAGE] + at.with_y(0.0).normalize() * STORES + Vec3::Y * (at.y + 1.0);
+            assert!(w.level.blocks.iter().any(|b| b.overlap(shelf, 0.1).is_some()));
+        }
     }
 
     /// 이긴 뒤 짝이 가만히 있어도, 들창에 닿은 사람이 잠깐 기다리면 층이 끝난다.

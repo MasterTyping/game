@@ -21,6 +21,7 @@ use crate::models::{hex, instance};
 use crate::render::{Instance, PLAIN};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
+use crate::sound::{Note, TAIKO, WIND, WOOD};
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
 pub const PARTS: &[(Shape, &str)] = &[
@@ -146,6 +147,10 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
         bleached(out, [SteLand0, SteLand1, SteLand2][n], c + at, facing(away), Vec3::ONE);
         let shelf = c + away * STORES + Vec3::Y * at.y;
         put(out, [SteStore0, SteStore1, SteStore2][n], shelf, facing(away), Vec3::ONE);
+        if n == 1 {
+            // 짚을 깐 궤짝마다 실어 올리다 만 유리가 남았다.
+            [-3.2, -0.9, 2.9].into_iter().enumerate().for_each(|(k, s)| glass::heap(out, k, shelf + side * s + Vec3::Y * 0.68, facing(away)));
+        }
         for s in [-4.0, 0.0, 4.0] {
             beam(out, shelf + side * s - away * 0.7 - Vec3::Y * 1.9, shelf + side * s + away * 0.5 - Vec3::Y * 0.3, 0.7);
         }
@@ -316,7 +321,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, _: f32) {
     }
     if let Some(open) = won {
         let at = c + HATCH + Vec3::new(0.9, -1.1, 0.0);
-        fx::sprite(out, at, 4.5, (hex(EMBER), 0.8 * open), (0, 0.0, 0.0));
+        fx::sprite(out, at, 3.2, (hex(EMBER), 0.55 * open), (0, 0.0, 0.0));
     }
 }
 
@@ -330,7 +335,7 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     let c = AXIS[STAGE];
     glows.push(Lamp { at: c + Vec3::new(-15.5, 11.0, 0.0), radius: 20.0, color: hex(0xffc078) * 30.0, seed: 11.0 });
     if floor.boss.as_ref().is_some_and(|b| b.hp <= 0.0) {
-        glows.push(Lamp { at: c + HATCH + Vec3::Y * 0.9, radius: 11.0, color: hex(EMBER) * 26.0, seed: 12.0 });
+        glows.push(Lamp { at: c + HATCH + Vec3::Y * 0.9, radius: 11.0, color: hex(EMBER) * 15.0, seed: 12.0 });
     }
 }
 
@@ -338,10 +343,26 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
 pub fn beyond(_: &mut Vec<Instance>) {}
 
 /// `Event::Cue(64 + n)`의 소리.
-pub const SOUNDS: [Sound; 8] = [QUIET; 8];
+pub const SOUNDS: [Sound; 8] = [
+    // 널이 살을 타고 구른다: 마디마다 덜그럭거리며 점점 빨라진다.
+    (0.35, &[Note::new(&WIND, 0.0, 1.3, 150.0, 210.0, 0.5), Note::new(&WOOD, 0.0, 0.16, 170.0, 120.0, 0.8), Note::new(&WOOD, 0.26, 0.14, 190.0, 130.0, 0.7), Note::new(&WOOD, 0.48, 0.14, 176.0, 124.0, 0.7), Note::new(&WOOD, 0.66, 0.12, 200.0, 140.0, 0.6), Note::new(&WOOD, 0.81, 0.12, 184.0, 130.0, 0.6), Note::new(&WOOD, 0.94, 0.1, 210.0, 146.0, 0.5), Note::new(&WOOD, 1.06, 0.1, 196.0, 138.0, 0.5)]),
+    // 널의 끝이 턱에 물린다.
+    (0.55, &[Note::new(&TAIKO, 0.0, 0.4, 84.0, 46.0, 1.0), Note::new(&WOOD, 0.01, 0.2, 210.0, 104.0, 0.9), Note::new(&WOOD, 0.10, 0.14, 150.0, 92.0, 0.5)]),
+    // 들마루 한 쪽이 올라앉는다. 여덟이 잇달아 나므로 짧다.
+    (0.45, &[Note::new(&TAIKO, 0.0, 0.22, 98.0, 60.0, 0.9), Note::new(&WOOD, 0.0, 0.14, 240.0, 126.0, 1.0)]),
+    QUIET,
+    QUIET,
+    QUIET,
+    QUIET,
+    QUIET,
+];
 
 /// `Event::Cue(64 + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
-pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
+pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
+    if n < 3 {
+        super::knock(out, at, [0.4, 2.0, 2.6][n as usize], age, seed);
+    }
+}
 
 /// 시험이 이 방의 길로 치는 모형과, 방이 제 모습으로 이미 그린 바닥이라 널을 깔지 않는 데.
 #[cfg(test)]

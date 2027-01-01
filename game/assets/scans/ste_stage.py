@@ -90,7 +90,7 @@ def slat(poly, way, tone, slot="Oak", top=0.0, thick=0.0, nails=True):
         ends = (flat[:n] @ way).min(), (flat[:n] @ way).max()
         half = np.ptp(flat[:n] @ across) * 0.26
         for e, s in zip(ends, (0.13, -0.13)):
-            for d in (-half, half) if s > 0 else (0.0,):
+            for d in (-half, half) if s > 0 else ():
                 q = way * (e + s) + across * (middle @ across + d)
                 spin = [(c - a)[0] * (q - a)[1] - (c - a)[1] * (q - a)[0] for a, c in zip(poly, np.roll(poly, -1, 0))]
                 if max(spin) < 0:  # 비스듬히 잘린 끝에서는 못이 널 밖에 나지 않는다
@@ -116,7 +116,7 @@ def toned(base, spread=0.16):
     return np.array(base) * g.dice.uniform(1 - spread, 1 + spread) * (1 + g.dice.normal(0, 0.025, 3))
 
 
-def boards(box, way, planes=(), wide=(0.30, 0.46), long=(2.6, 4.6), base=OLD, gone=0.0, keep=None, top=0.0, nails=True, old=0.25):
+def boards(box, way, planes=(), wide=(0.36, 0.54), long=(3.0, 5.4), base=OLD, gone=0.0, keep=None, top=0.0, nails=True, old=0.25):
     """네모난 데를 `way`의 결로 덮은 널들. 줄마다 폭이 다르고 이음이 엇갈린다."""
     (x0, z0, x1, z1), way = box, np.array(way, float) / np.linalg.norm(way)
     across = np.array((-way[1], way[0]))
@@ -130,7 +130,7 @@ def boards(box, way, planes=(), wide=(0.30, 0.46), long=(2.6, 4.6), base=OLD, go
             if poly is None or g.dice.random() < gone or keep is not None and not keep(poly):
                 continue
             dark = g.dice.random() < old
-            out += slat(poly, way, toned(np.array(base) * (0.80 if dark else 1.0)), "Dark" if dark else "Oak", top, nails=nails)
+            out += slat(poly, way, toned(np.array(base) * (0.70 if dark else 1.0)), "Oak", top, nails=nails)
     return out
 
 
@@ -200,7 +200,7 @@ def stroke(points, wide, y, free, tone, seed):
 def court():
     """석공들이 탑을 제 크기로 그려 보던 회바닥. 첨탑의 평면이 먹선으로 남았다. 회가 떨어진 데에는 널마루가, 둘레에는 쌓다 만 벽의 머리가 드러났다."""
     seed = 9700
-    x, z = np.meshgrid(np.linspace(-20.4, 20.4, 82), np.linspace(-20.4, 20.4, 82), indexing="ij")
+    x, z = np.meshgrid(np.linspace(-20.4, 20.4, 60), np.linspace(-20.4, 20.4, 60), indexing="ij")
     bare = lambda x, z: 0.66 + 0.80 * g.solid_noise(np.stack([x, x * 0, z], -1), 0.17, seed) + 0.38 * g.solid_noise(np.stack([x, x * 0, z], -1), 0.75, seed + 1) - 1.5 * ease(15.5, 19.9, np.hypot(x, z))
     f = bare(x, z)
     q = np.stack([x, np.zeros_like(x), z], -1)
@@ -243,7 +243,7 @@ def tower(kind):
     path = k.curved(r, half, False)
     m = k.ashlar(path, 0.0, 9.0, seed, (0.05, 0.10, 0.0)[kind], (), ((0.38, 0.75), (0.34, 0.70), (0.7, 1.1))[kind], ((0.6, 1.6), (0.5, 1.4), (1.2, 2.4))[kind])
     if kind < 2:
-        a, y = np.meshgrid(np.linspace(half, -half, 26), np.linspace(0.05, 8.95, 30), indexing="ij")
+        a, y = np.meshgrid(np.linspace(half, -half, 22), np.linspace(0.05, 8.95, 26), indexing="ij")
         q = k.at(r, a, y)
         f = (0.30, -0.25)[kind] + 0.85 * g.solid_noise(q, 0.24, seed + 1) + 0.4 * g.solid_noise(q, 0.9, seed + 2)
         q = k.at(1, a, 0) * (r + 0.10 + 0.06 * ease(0.0, 0.35, f))[..., None]
@@ -273,10 +273,10 @@ def spire(kind):
     m = k.ashlar(path, 0.0, TIER, seed, (0.02, 0.05, 0.12, 0.0)[kind], holes, (0.36, 0.70) if kind < 3 else (0.7, 1.1), (0.55, 1.5) if kind < 3 else (1.2, 2.4))
     if kind < 2:
         cuts = [(mid + c, lancet(0.0), SILL, top + 0.1) for c in SILLS] if kind == 0 else [(mid, door(), 0.0, 3.4)]
-        m[0] = k.backing(path, 0.0, TIER, cuts, (np.arange(mid - 2.9, mid + 2.91, 0.2), np.arange(0.0, top + 0.5, 0.2))).tint(2.0)
+        m[0] = k.backing(path, 0.0, TIER, cuts, (np.arange(mid - 2.9, mid + 2.91, 0.29), np.arange(0.0, top + 0.5, 0.29))).tint(2.0)
     m += k.ledge(path, TIER - 0.42, 0.42, 0.20)
     if kind < 3:
-        x, y = np.meshgrid(np.linspace(-SIDE / 2 + 0.2, SIDE / 2 - 0.2, 46), np.linspace(0.1, TIER - 0.45, 42), indexing="ij")
+        x, y = np.meshgrid(np.linspace(-SIDE / 2 + 0.2, SIDE / 2 - 0.2, 34), np.linspace(0.1, TIER - 0.45, 30), indexing="ij")
         q = np.stack([x, y, x * 0], -1)
         f = (0.34, 0.10, 0.02)[kind] + 0.85 * g.solid_noise(q, 0.24, seed + 1) + 0.4 * g.solid_noise(q, 0.95, seed + 2) - 0.4 * ease(1.0, 0.0, y)
         if kind == 0:
@@ -315,7 +315,7 @@ def spire(kind):
 def panes():
     if "stage" not in glass.PANES:
         outline = glass.arched(*LEAN)
-        pieces = [q for q in (glass.trimmed(p, outline) for p in glass.quarries(outline, 0.43, 0.60)) if len(q) > 2 and abs(np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1])) > 0.004]
+        pieces = [q for q in (glass.trimmed(p, outline) for p in glass.quarries(outline, 0.50, 0.70)) if len(q) > 2 and abs(np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1])) > 0.004]
         glass.PANES["stage"] = [p for p in pieces if g.dice.random() > 0.10]
     return glass.PANES["stage"]
 
@@ -360,7 +360,7 @@ def landing(kind):
     m = [worn(m, seed, lambda x, z: 0.5 * np.exp(-((z - 0.6) / 2.6) ** 2)), lining([(x0, z0), (x1, z0), (x1, z1), (x0, z1)])]
     if kind == 2:  # 회를 개다 엎지른 자국
         for cx, cz, r in ((-3.4, -3.6, 2.5), (5.6, -2.0, 1.7), (-8.4, 3.2, 1.3), (1.4, 4.4, 1.0)):
-            x, z = np.meshgrid(np.linspace(-r, r, 22), np.linspace(r, -r, 22), indexing="ij")
+            x, z = np.meshgrid(np.linspace(-r, r, 17), np.linspace(r, -r, 17), indexing="ij")
             f = 0.55 - np.hypot(x, z) / r + 0.55 * g.solid_noise(np.stack([x + cx, x * 0, z + cz], -1), 0.9, seed + 5) + 0.3 * g.solid_noise(np.stack([x + cx, x * 0, z + cz], -1), 2.4, seed + 6)
             m.append(limed(pulled(np.stack([x + cx, 0.026 + 0.008 * ease(0, 0.3, f), z + cz], -1), f, (0, 2)), f, seed + 7, (1.0, 0.95, 0.88), 2.6))
     wood = []
@@ -400,7 +400,7 @@ def store(kind):
                 m += [beam((x - w / 2, y, z), (x + w / 2, y, z), 0.05, 0.30, "Oak", (0, 1, 0), 1).tint(*WARM) for y in (0.18, 0.56)]
             m += [beam((x + s * (w / 2 - 0.04), y, -0.42), (x + s * (w / 2 - 0.04), y, 0.42), 0.05, 0.30, "Oak", detail=0) for s in (-1, 1) for y in (0.18, 0.56)]
             m += [beam((x + s * (w / 2 - 0.08), 0.0, z), (x + s * (w / 2 - 0.08), 0.95, z), 0.09, 0.09, "Dark", detail=0) for s in (-1, 1) for z in (-0.38, 0.38)]
-            for _ in range(26):
+            for _ in range(13):
                 p = np.array((x + g.dice.uniform(-w / 2, w / 2) * 0.95, 0.66 + g.dice.uniform(0, 0.10), g.dice.uniform(-0.42, 0.5)))
                 d = g.dice.normal(0, 0.16, 3) * (1, 0.35, 1)
                 m.append(g.rod(p - d, p + d, 0.008, "Canvas").tint(0.95, 0.78, 0.42))
@@ -418,7 +418,7 @@ def store(kind):
         m += [beam((0.5, 0.45, 0.1), (1.1, 1.75, -0.45), 0.05, 0.05, "Oak", detail=0), block(0.34, 0.03, 0.22, "Iron").spin(20, "x").move(0.45, 0.42, 0.1)]
         for n in range(3):  # 회를 개는 널과 흙손판
             m.append(beam((2.2, 0.04 + 0.07 * n, 0.0), (4.2, 0.04 + 0.07 * n, 0.05 * n), 0.9 - 0.1 * n, 0.06, "Oak", detail=1).tint(1.2, 1.15, 1.05))
-    return k.finish(m, seed, 0.8, 9, soot=0.15)
+    return k.finish(m, seed, 1.4, 9, soot=0.15)
 
 
 # --- 밀어 놓는 널 ----------------------------------------------------------------
@@ -456,7 +456,7 @@ def roof():
     m = []
     for n in range(8):
         tone = np.array(OLD) * (1.16 if n % 2 else 0.98)
-        m += wedge(45.0 * n, 22.5, 0.95, CROWN, 0.0, base=tone, wide=(0.34, 0.50), old=0.16)
+        m += wedge(45.0 * n, 22.5, 0.95, CROWN, 0.0, base=tone, wide=(0.48, 0.66), old=0.16)
     m = [worn(m, 10600, lambda x, z: 0.55 * np.exp(-((np.hypot(x, z) - 7.5) / 4.0) ** 2)), lining(rim(CROWN))]
     for n in range(8):
         a = math.radians(45 * n + 22.5)
@@ -478,7 +478,7 @@ def wing(hatch):
     turn = lambda p: np.stack([p[..., 0] * math.cos(lean) - p[..., 1] * math.sin(lean), p[..., 0] * math.sin(lean) + p[..., 1] * math.cos(lean)], -1)
     clear = lambda poly: not any(x0 < p[0] < x1 and z0 < p[1] < z1 for x0, z0, x1, z1 in hole for p in turn(np.concatenate([poly, (poly + np.roll(poly, -1, 0)) / 2, [poly.mean(0)]])))
     for s in (-1, 1):
-        m += wedge(11.25 * s, 11.25, CROWN + 0.01, WING, 11.25, base=np.array(OLD) * (1.08 if s > 0 else 0.94), keep=clear, wide=(0.34, 0.48), long=(1.6, 3.2) if hatch else (2.4, 4.4))
+        m += wedge(11.25 * s, 11.25, CROWN + 0.01, WING, 11.25, base=np.array(OLD) * (1.08 if s > 0 else 0.94), keep=clear, wide=(0.42, 0.56), long=(1.6, 3.2) if hatch else (3.0, 5.0))
     under = [q for a in (-22.5, 0.0, 22.5) for q in [(WING / math.cos(math.pi / 16) * math.cos(math.radians(a)), WING / math.cos(math.pi / 16) * math.sin(math.radians(a)))]]
     under = [(CROWN * math.cos(math.radians(-22.5)), CROWN * math.sin(math.radians(-22.5))), *under, (CROWN * math.cos(math.radians(22.5)), CROWN * math.sin(math.radians(22.5)))]
     back = lambda p: np.stack([p[..., 0] * math.cos(lean) + p[..., 1] * math.sin(lean), -p[..., 0] * math.sin(lean) + p[..., 1] * math.cos(lean)], -1)
@@ -530,7 +530,7 @@ def turret():
     m = []
     for turn, wide, z in ((180, w, 0.0), (90, deep, 0.0), (-90, deep, 0.0)):
         q = k.ashlar(k.straight(wide), -0.4, tall, seed + turn, 0.05, (), (0.36, 0.7), (0.5, 1.4))
-        x, y = np.meshgrid(np.linspace(-wide / 2, wide / 2, 24), np.linspace(0.4, tall - 0.2, 28), indexing="ij")
+        x, y = np.meshgrid(np.linspace(-wide / 2, wide / 2, 18), np.linspace(0.4, tall - 0.2, 21), indexing="ij")
         p = np.stack([x, y, x * 0], -1)
         f = 0.28 + 0.85 * g.solid_noise(p, 0.27, seed + turn) + 0.4 * g.solid_noise(p, 1.0, seed + 1)
         p = pulled(p, f, (0, 1))
@@ -544,11 +544,11 @@ def turret():
     mid, eave = np.array((0, 0, -deep / 2 - 0.15)), (w / 2 + 0.55, deep / 2 + 0.75)
     for n in range(4):
         half, far = (eave[0], eave[1]) if n % 2 == 0 else (eave[1], eave[0])
-        for r in range(13):
-            t0, t1 = r / 13, (r + 1.25) / 13
+        for r in range(11):
+            t0, t1 = r / 11, (r + 1.25) / 11
             s = -half * (1 - t0)
             while s < half * (1 - t0) - 0.05:
-                c = min(s + g.dice.uniform(0.30, 0.48), half * (1 - t0))
+                c = min(s + g.dice.uniform(0.40, 0.62), half * (1 - t0))
                 slip = g.dice.uniform(0, 0.05) + (0.16 if g.dice.random() < 0.05 else 0)
                 lift = 0.05 + g.dice.uniform(0, 0.025)
                 up = lambda t, q: (np.clip(q, -half * (1 - min(t, 1)), half * (1 - min(t, 1))), tall + 0.15 + 5.4 * t - slip + (lift if t == t0 else 0.0), far * (1 - t))
