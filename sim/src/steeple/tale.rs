@@ -73,7 +73,6 @@ pub(crate) const FOLDS: &[Line] = &[say(Byeotnwi, "뒤는 접힌다. 돌아올 �
 const HEART: &[Line] = &[tease(Two, "아까 화냈다. 아직 난다."), say(One, "안다.")];
 const SWAPPED: &[Line] = &[tease(Two, "네 계단 삐걱거린다."), say(One, "안 떨어진다. 내가 놓았다.")];
 /// 쇠판에 선 사람이 짝을 보낸다. 쇠판을 짓는 갈래가 부른다.
-#[allow(dead_code)]
 pub(crate) const PLATES: [&[Line]; 2] = [&[say(One, "가라. 내가 잡고 있다.")], &[say(Two, "이제 네가 가라. 내가 선다.")]];
 /// 바깥 나선에서 나란히 걸을 때만 한다.
 const ABREAST: &[Line] = &[

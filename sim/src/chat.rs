@@ -126,10 +126,10 @@ const SUPPER: &[Chat] = &[
         ],
     },
     Chat {
-        when: |t| won(t, Place::Glass),
+        when: |t| won(t, Place::Glass) && !won(t, Place::Keep),
         lines: &[
             say(NEOSAE, "바닥 꺼지면 내가 고친다. 서 있지 말고 먹어."),
-            say(Seogi, "그릇이 일곱이네요. 품삯은 그릇 수로 안 셈해요."),
+            say(Seogi, "그릇이 늘었네요. 품삯은 그릇 수로 안 셈해요."),
         ],
     },
     Chat { when: |t| t.contains(&Scene::Supper), lines: &[say(NEOSAE, "그물은 안 걷었어. 걷으라고 하지 마.")] },

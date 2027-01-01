@@ -16,7 +16,7 @@ use crate::camera::nearest;
 use crate::{RADIUS, World};
 
 pub(crate) const ENTER: &[Line] = &[
-    say(Lamp, "그 밑은 오래 비어 있던 데다. 돌아오너라."),
+    say(Lamp, "그 밑은 오래 닫아 둔 데다. 돌아오너라."),
     wonder(Two, "성 속에 성이 있다. 맨 밑에 등이 하나 켜져 있다."),
     say(One, "도르래도 거기 있겠군. 내려가는 건 자신 있다."),
     tease(Two, "지난번에도 그렇게 말했다."),
@@ -82,7 +82,7 @@ pub(crate) const CELLARS: [&[Line]; 6] = [
         wonder(One, "맨 밑은 막내 키다. ...맨 위는 누구지."),
         cry(One, "...장여냐."),
         cry(Gatekeeper, "예. 늦었습니다, 버팀. 매듭. 일곱 해나 늦었습니다."),
-        say(Two, "막내는 심부름을 갔다더니."),
+        say(Two, "심부름 보낸 아이가 이만큼 컸다."),
         ease(Gatekeeper, "좀 오래 걸렸습니다."),
     ],
     &[
