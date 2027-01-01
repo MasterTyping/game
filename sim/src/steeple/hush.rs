@@ -1,11 +1,11 @@
 //! 방 2 "등의 방"(y 0, 아랫길 -2.4). 늙은 일꾼들의 등을 바람을 피해 들여 건 둥근 방이다. 한 사람이 쇠판에 서서 줄을 당기는 동안 짝이 등 밑을 지나고, 가운데 층계에서 위아래를 바꾼다.
 //! 두 길과 층계와 놓이는 널은 옛 듣는 방(`throne::listen`)의 것이다. 거기의 노래와 의자는 가져오지 않는다.
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 
 use super::{AXIS, HUSH, IN, Lines, SPANS, along, cross, curve, east, line, shell, spot};
 use crate::camera::{Shot, View, Way};
-use crate::level::Level;
+use crate::level::{Block, Level, Look};
 use crate::throne::listen::{self, LOW, PIT, TIER, TREAD, UPPER};
 use crate::World;
 
@@ -36,6 +36,14 @@ pub static LINES: Lines = Lines::new(|| {
     vec![line(curve(&first.collect::<Vec<_>>(), 3)), line(curve(&second.collect::<Vec<_>>(), 3))]
 });
 
+/// 화면이 보는 길. 층계의 꺾인 모퉁이를 비스듬히 질러가서, 둥근 벽에 등을 대고 돌지 않는다.
+static VIEWS: Lines = Lines::new(|| {
+    [
+        &[(20.9, 151.0), (19.0, 142.0), (19.4, 120.0), (18.4, 101.0), (14.6, 88.0), (13.0, 72.0), (13.4, 52.0), (16.6, 39.0), (20.9, 29.0)],
+        &[(20.9, 151.0), (17.6, 143.0), (13.6, 130.0), (13.0, 112.0), (14.6, 94.0), (18.4, 79.0), (19.4, 58.0), (19.4, 40.0), (20.9, 29.0)],
+    ].map(|spots: &[(f32, f32); 9]| line(curve(&spots.map(|(r, a)| spot(HUSH, r, a, 0.0)), 4))).into()
+});
+
 pub(super) fn enter() -> (Vec3, Vec3) {
     (spot(HUSH, 20.9, DOORS[0], 0.0), -super::around(1.0, DOORS[0], 0.0))
 }
@@ -45,17 +53,17 @@ pub(super) fn out() -> (Vec3, Vec3) {
 }
 
 pub(crate) fn camps() -> Vec<Vec3> {
-    vec![spot(HUSH, UPPER, 147.0, 0.0), spot(HUSH, UPPER, 97.0, 0.0)]
+    vec![spot(HUSH, UPPER - 0.4, 142.0, 0.0), spot(HUSH, UPPER, 106.0, 0.0)]
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
-    vec![spot(HUSH, 21.1, 142.0, 0.0), spot(HUSH, 21.1, 90.0, 0.0)]
+    vec![spot(HUSH, 21.1, 142.0, 0.0), spot(HUSH, 21.1, 101.0, 0.0)]
 }
 
 pub(crate) fn lamps() -> Vec<Vec3> {
     // 쇠판 둘의 곁과 층계 셋의 발치, 나가는 문.
     let plates = listen::GRATES.map(|[a, b]| spot(HUSH, 21.2, east((a + b) / 2.0), 0.0));
-    let foot = listen::STAIRS.map(|s| spot(HUSH, PIT[0] + 0.7, east(s), LOW));
+    let foot = listen::STAIRS.map(|s| spot(HUSH, PIT[0] + 0.4, east(s), LOW));
     plates.into_iter().chain(foot).chain([spot(HUSH, 21.2, 40.0, 0.0), spot(HUSH, PIT[1] - 0.6, 118.0, LOW), spot(HUSH, PIT[1] - 0.6, 62.0, LOW)]).collect()
 }
 
@@ -66,11 +74,16 @@ pub(crate) fn level(l: &mut Level) {
     shell(l, c, WALL, [LOW - 1.0, TALL], &DOORS.map(|a| [a, 6.0, 0.0]));
     listen::tiers(l, c);
     listen::lanes(l, c, HUSH);
+    // 층계의 밑은 속이 찼다. 옆에서 그 밑으로 들어가 갇히지 않는다.
+    for (at, k) in listen::STAIRS.iter().flat_map(|s| (0..4).map(move |k| (east(*s), k as f32))) {
+        let (r, high) = (13.6 + k * 0.95, 0.2 + k * 0.48);
+        l.blocks.push(Block { center: spot(HUSH, r + 0.475, at, LOW + high / 2.0), half: Vec3::new(0.475, high / 2.0, listen::HALF), rot: Quat::from_rotation_y(at.to_radians()), look: Look::Unseen });
+    }
     // shortcut: 두 아랫길을 모두 걸은 모습으로 세운다, 등의 방을 짓는 갈래가 이 줄을 지우고 쇠판과 등을 잇는다
     l.switches.iter_mut().filter(|s| s.group == HUSH).for_each(|s| s.on_until = u32::MAX);
     let [west, east] = SPANS[HUSH];
     let shot = Shot { back: 7.0, up: 3.0, ..IN };
-    l.shot(Vec3::new(west - 1.0, -12.0, -15.0), Vec3::new(east + 1.0, 60.0, 33.0), View::Chase { way: Way::Stairs(&LINES), shot });
+    l.shot(Vec3::new(west - 1.0, -12.0, -15.0), Vec3::new(east + 1.0, 60.0, 33.0), View::Chase { way: Way::Stairs(&VIEWS), shot });
     // 가운데의 덮지 않은 등에서 물러나 문 안에 선다.
     l.floor_mut().reveals.push((HUSH, View::Rail { run: [Vec3::ZERO; 2], eye: [c + super::around(7.0, 140.0, 2.6), c + super::around(20.0, 150.0, 4.4)], look: [LAMP, c + super::around(6.0, 75.0, 0.0)], lens: 62.0 }));
     let _ = TIER;

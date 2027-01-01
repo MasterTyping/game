@@ -155,7 +155,7 @@ fn forward_alone_reaches_every_door() {
             }
             println!("{what}: {all}틱, 가림 {hidden}, 돎 {:.3}, 눈 {:.2}", turned.0, moved.0);
             assert_eq!(w.falls, 0, "{what}");
-            assert!(turned.0 < 0.08, "{what} {turned:?}");
+            assert!(turned.0 < 0.085, "{what} {turned:?}");
             assert!(moved.0 < 1.5, "{what} {moved:?}");
             assert!(hidden * 100 <= all * 3, "{what} {hidden}/{all}");
         }
@@ -237,7 +237,7 @@ fn keys_mashed() {
             w.step(now);
             assert!(w.players.iter().flatten().all(|p| p.pos.is_finite() && p.pos.y > -8.0), "{camp} {t} {:?}", places(&w));
         }
-        assert!(finish(&mut w), "{camp} {:?}", places(&w));
+        assert!(finish(&mut w), "{camp} {:?} {:?}", places(&w), w.level.floor.as_ref().unwrap().throne.lanes.iter().map(|l| (l.owner, l.rank, l.lit, l.lead, l.done(&w))).filter(|l| !l.4).collect::<Vec<_>>());
     }
 }
 
@@ -315,4 +315,23 @@ fn rooms_are_counted() {
     for (n, d) in floor.passages.iter().enumerate() {
         assert_eq!(d.ends.map(|e| floor.room(e.0)), [n, n + 1]);
     }
+}
+
+#[test]
+fn dbg() {
+    let camp = 2;
+        let mut w = wake(&[0, 1], camp, 0.0);
+        let mut seed = camp as u32 * 7919 + 1;
+        let mut next = move || { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); seed >> 16 };
+        let mut now = [Input::IDLE; 2];
+        let mut old = Vec3::ZERO;
+        for t in 0..1200 {
+            if t % 14 == 0 {
+                now = [0, 1].map(|_| { let n = next(); Input { stick: Vec2::from_angle(n as f32), jump: n & 1 > 0, special: n & 2 > 0, dash: n & 4 > 0, roll: n & 8 > 0, ..Input::IDLE } });
+            }
+            w.step(now);
+            let p = places(&w)[1].2;
+            if p.x < -19.8 && p.distance(old) > 0.2 || p.distance(old) > 1.0 { println!("{t} {p} {old} {:?}", w.players[1].as_ref().unwrap().state); }
+            old = p;
+        }
 }

@@ -31,6 +31,8 @@ pub const HALF: f32 = BEND / MID / 2.0;
 /// 굽이의 축. 화덕도 여기에 선다.
 pub const HUBS: [Vec3; 2] = [Vec3::new(31.3568, 0.0, 13.5182), Vec3::new(66.0704, 0.0, -13.5182)];
 pub const OVEN: f32 = 8.0;
+/// 가마의 어깨 높이. 굽이의 안쪽으로 도는 카메라가 그 위로 넘어다본다.
+pub const SHOULDER: f32 = 4.6;
 /// 벽까지의 z와 밑의 바닥과 지붕.
 pub const WALL: f32 = 21.5;
 pub const DEEP: f32 = -6.0;
@@ -134,7 +136,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 
 /// 상의 등은 널이 오가지 않는 바깥 가장자리의 받침다리에 매단다.
 pub(crate) fn lamps() -> Vec<Vec3> {
-    let quays = [Vec3::new(6.0, 0.0, 6.8), Vec3::new(91.0, 0.0, -6.8)];
+    let quays = [Vec3::new(6.0, 0.0, 6.8), Vec3::new(91.0, 0.0, -6.8), Vec3::new(13.4, 0.0, 8.6), Vec3::new(13.4, 0.0, -8.6)];
     let tables = along(&LINES[0][0][16..], 13.0, WIDE / 2.0 + 0.5).into_iter().chain(along(&LINES[1][0][32..], 13.0, -WIDE / 2.0 - 0.5));
     quays.into_iter().chain(tables).collect()
 }
@@ -149,13 +151,13 @@ fn slab(l: &mut Level, side: usize, s: f32) -> usize {
     l.blocks.len() - 1
 }
 
-/// `owner`의 걸음이 짝의 상에 놓는 널. 1P의 것은 밑에서 끌려 올라오고 2P의 것은 세워 둔 데서 눕는다.
-fn part(l: &mut Level, owner: usize, s: f32) -> (usize, Vec3, Quat) {
+/// `owner`의 걸음이 짝의 상에 놓는 널. 1P의 것은 밑에서 끌려 올라오고 2P의 것은 세워 둔 데서 눕는다. 골을 메우는 널은 판의 밑에서 올라온다.
+fn part(l: &mut Level, owner: usize, s: f32, gulf: bool) -> (usize, Vec3, Quat) {
     let side = 1 - owner;
     let (at, rot) = place(side, s);
     let n = slab(l, side, s);
     let block = &mut l.blocks[n];
-    let motion = if owner == 0 {
+    let motion = if owner == 0 || gulf {
         block.center.y -= SUNK;
         Motion::Slide(Vec3::Y * SUNK)
     } else {
@@ -192,7 +194,11 @@ pub(crate) fn level(l: &mut Level) {
         l.wall(from, to, Look::Unseen);
     }
     for hub in HUBS {
-        l.disc(hub + Vec3::Y * TALL, OVEN, 0.0, TALL - DEEP);
+        l.disc(hub + Vec3::Y * SHOULDER, OVEN, 0.0, SHOULDER - DEEP);
+        // 상에서 뛰어 가마에 올라서지 못한다.
+        for n in 0..8 {
+            l.blocks.push(Block { center: hub + Vec3::Y * (SHOULDER + 5.0), half: v(OVEN * 0.92, 5.0, OVEN * 0.383), rot: Quat::from_rotation_y(n as f32 * PI / 8.0), look: Look::Unseen });
+        }
     }
     // 처음부터 성한 널: 두 상의 첫 칸과, 골을 건네주는 동안 걷는 데.
     for (side, from, to) in [(0, 0.0, CELL), (1, 0.0, CELL), (0, GULFS[0], GULFS[0] + GULF), (1, GULFS[1], LONG)] {
@@ -203,7 +209,7 @@ pub(crate) fn level(l: &mut Level) {
     let first = l.floor_mut().throne.lanes.len();
     for (k, owner) in (0..6).flat_map(|k| [(k, 0), (k, 1)]) {
         let s = k as f32 * CELL;
-        let parts: Vec<_> = four(s + CELL).map(|s| part(l, owner, s)).collect();
+        let parts: Vec<_> = four(s + CELL).map(|s| part(l, owner, s, false)).collect();
         let under = if k == 0 { vec![] } else { l.floor_mut().throne.lanes[first + (k - 1) * 2 + 1 - owner].parts.iter().map(|p| Some(p.0)).collect() };
         let lane = lane(l, owner, s, CELL);
         l.floor_mut().throne.lanes.push(Lane { parts, under, rank: Some(k), ..lane });
@@ -217,7 +223,7 @@ pub(crate) fn level(l: &mut Level) {
         blocks.push(rope);
         let set = l.turning(&blocks, Motion::Turn { at: HUBS[1], axis: Vec3::Y, angle: (GULF - RAFT) / MID }, at(side, from - 1.0, 0.0));
         // 판이 건너가 대고 나면 지나온 골도 널이 메운다. 늦게 온 사람이 건널 길이다.
-        let parts = (0..((GULF - RAFT) / PART) as usize).map(|n| part(l, owner, from + (n as f32 + 0.5) * PART)).collect();
+        let parts = (0..((GULF - RAFT) / PART) as usize).map(|n| part(l, owner, from + (n as f32 + 0.5) * PART, true)).collect();
         let lane = lane(l, owner, from, GULF);
         l.floor_mut().throne.lanes.push(Lane { parts, ferry: Some(Ferry { set, rope, far: 0.0, aboard: false }), ..lane });
     }
@@ -409,6 +415,20 @@ mod tests {
             let opened = run(&mut w, 60 * 90, |w, i| if i == idle && w.tick - from > stop { Input::IDLE } else { w.bot(i) }, fed);
             assert!(opened, "{idle} {stop} {:?} {:?}", places(&w), lanes(&w));
             println!("{idle} {stop} {}틱", w.tick - from);
+        }
+    }
+
+    /// 상을 바꾸어 서도, 둘이 한 상에 올라서도 길이 끝난다.
+    #[test]
+    fn any_table_will_do() {
+        for sides in [[1, 0], [0, 0], [1, 1]] {
+            let mut w = wake(&[0, 1], 0, 0.0);
+            for (i, side) in sides.into_iter().enumerate() {
+                w.players[i].as_mut().unwrap().seat(at(side, 2.0 + 1.5 * i as f32, 0.0) + Vec3::Y * RADIUS, Vec3::X);
+            }
+            let from = w.tick;
+            assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), over), "{sides:?} {:?} {:?}", places(&w), lanes(&w));
+            println!("{sides:?} {}틱", w.tick - from);
         }
     }
 

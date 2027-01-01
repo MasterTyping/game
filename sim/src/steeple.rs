@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 
 use glam::Vec3;
 
+use crate::glass::on_level;
 use crate::camera::{Shot, Way, nearest};
 use crate::castle::{Floor, Place};
 use crate::folk::Pose;
@@ -180,7 +181,7 @@ pub(crate) fn off(p: Vec3) -> f32 {
 /// `i`가 가는 길. 짝의 길로 건너간 사람에게는 그 길이다.
 fn own(room: usize, i: usize, p: Vec3) -> Option<&'static [Vec3]> {
     let lines = roads(room);
-    let near = |n: usize| crate::glass::on_level(&lines[n][0], p).0;
+    let near = |n: usize| on_level(&lines[n][0], p).0;
     let own = i % lines.len().max(1);
     let n = (0..lines.len()).find(|&n| near(own) > 5.0 && near(n) + 1.5 < near(own)).unwrap_or(own);
     lines.get(n).map(|l| &l[0][..])
@@ -190,7 +191,16 @@ fn own(room: usize, i: usize, p: Vec3) -> Option<&'static [Vec3]> {
 pub(crate) fn heading(w: &World, i: usize) -> Option<Vec3> {
     let p = w.players[i].as_ref()?;
     let feet = p.pos - Vec3::Y * RADIUS;
-    Some(Way::Road(own(room_of(p.pos), i, feet)?).dir(feet, p.facing))
+    Some(onward(own(room_of(p.pos), i, feet)?, feet, p.facing))
+}
+
+/// 길을 따라가는 쪽. 길에서 멀리 벗어났으면 먼저 길로 돌아간다. 층계의 옆구리에 대고 밀지 않는다.
+fn onward(road: &'static [Vec3], feet: Vec3, now: Vec3) -> Vec3 {
+    let (far, at) = on_level(road, feet);
+    let (off, dir) = ((at - feet).with_y(0.0), Way::Road(road).dir(feet, now));
+    // 길 위에서 뛰어오른 것은 벗어난 것이 아니다.
+    let astray = if off.length() > 1.2 { ((far - 1.2) / 1.8).clamp(0.0, 1.0) } else { 0.0 };
+    (off * astray + dir * 4.0 * (1.0 - astray)).try_normalize().unwrap_or(dir)
 }
 
 /// `p`에서 깨어난 사람이 볼 쪽.
@@ -218,7 +228,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         return Input::default();
     }
     let Some(road) = own(room, i, b.feet()) else { return Input::default() };
-    let dir = Way::Road(road).dir(b.feet(), p.facing);
+    let dir = onward(road, b.feet(), p.facing);
     // 한 길을 함께 갈 때는 옆으로 비켜서 간다.
     let off = if roads(room).len() == 1 { b.lane * 0.7 - (b.feet() - nearest(road, b.feet()).1).dot(dir.cross(Vec3::Y)) } else { 0.0 };
     b.walk(p.pos + (dir + dir.cross(Vec3::Y) * (off * 0.3).clamp(-0.3, 0.3)) * 8.0)

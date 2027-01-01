@@ -185,10 +185,15 @@ impl Lane {
         // 감아 오르는 길은 위층에서 뛰는 사람까지 듣지 않는다.
         let sky = if self.coil.is_some() { STOREY } else { f32::MAX };
         // 휘어 나란한 두 상에서는 앞만 눌러도 걷도록 상의 폭이 모두 길이다.
-        let wide = if self.coil.is_some_and(|c| c.side != 0.0) { WIDE } else { LANE };
+        let wide = if self.curved() { WIDE } else { LANE };
         let on = if p.ground.is_some() { up.abs() < 0.4 && side < wide / 2.0 } else { (-0.4..sky).contains(&up) && side < WIDE / 2.0 };
         let at = if far > self.long - END { self.long } else if far < END && self.raft.is_some() { 0.0 } else { far.max(0.0) };
         (p.active() && on && self.laid(far, sets) && (-SPILL..=self.long + SPILL).contains(&far)).then_some(at)
+    }
+
+    /// 나란히 휜 두 상의 길인지. 누구든 이 상에 선 사람이 걷는다.
+    fn curved(&self) -> bool {
+        self.coil.is_some_and(|c| c.side != 0.0)
     }
 
     /// 만찬장의 곧은 길인지.
@@ -199,6 +204,20 @@ impl Lane {
     pub fn done(&self, w: &World) -> bool {
         w.level.switches[self.switch].on_until > w.tick
     }
+}
+
+/// 두 상을 걷는 사람과, 그 상을 그림자가 걸어야 하는지. 상을 바꾸어 섰으면 일도 바꾸고, 둘 다 한 상에 섰으면 빈 상은 그림자가 걷는다.
+fn seats(w: &World, lanes: &[Lane], away: [bool; 2]) -> ([usize; 2], [bool; 2]) {
+    if let Some(i) = w.players.iter().position(Option::is_some).filter(|&i| w.players[1 - i].is_none()) {
+        return ([i; 2], away);
+    }
+    let on = |i: usize, side: usize| w.players[i].as_ref().is_some_and(|p| lanes.iter().any(|l| l.owner == side && l.curved() && {
+        let (far, by, _) = l.measure(p.pos);
+        // 판이 오가는 골에는 그 상의 길이 없어, 앞 칸에서 이어 잰다.
+        by < WIDE / 2.0 && (0.0..l.long * 4.0).contains(&far)
+    }));
+    let who = if on(0, 1) && on(1, 0) { [1, 0] } else { [0, 1] };
+    (who, [0, 1].map(|side| away[who[side]] || on(0, 1 - side) && on(1, 1 - side)))
 }
 
 /// 길마다 한 틱. 사람보다 먼저 움직인다.
@@ -215,6 +234,8 @@ pub(crate) fn step(w: &mut World) {
     }
     let echo = works.echo;
     let mut lanes = std::mem::take(&mut works.lanes);
+    let rest = away;
+    let (who, away) = seats(w, &lanes, away);
     // 이번 틱에 메아리가 가도 되는 데. 앞의 길이 끝났으면 같은 차례의 길을 걷는 사람보다 조금 앞서 간다.
     let bound: Vec<Option<f32>> = lanes.iter().map(|lane| {
         // 혼자면 첫 칸도 함께 걸어, 첫걸음부터 제 앞의 계단이 놓인다.
@@ -231,16 +252,16 @@ pub(crate) fn step(w: &mut World) {
             continue;
         }
         if lane.ferry.is_some() {
-            if ferry::step(w, lane, away) {
+            if ferry::step(w, lane, who, away) {
                 finish(w, lane);
             }
             continue;
         }
         let sets = &w.level.floor.as_ref().expect("옥좌다").sets;
-        let foot = |i: usize| w.players[i].as_ref().filter(|_| solo || i == lane.owner).and_then(|p| lane.foot(p, sets));
+        let foot = |i: usize| w.players[i].as_ref().filter(|_| solo || i == lane.owner || lane.curved()).and_then(|p| lane.foot(p, sets));
         let fresh = |&i: &usize| w.players[i].as_ref().is_some_and(|p| p.ground.is_some()) && foot(i).is_some_and(|f| (f - lane.lit).abs() < NEAR);
         // 오래 쉬는 사람은 빛을 붙들고 있지 않는다. 그의 그림자가 마저 걷는다.
-        let lead = lane.lead.filter(|&i| foot(i).is_some()).or_else(|| (0..2).find(fresh)).filter(|&i| solo || !away[i]);
+        let lead = lane.lead.filter(|&i| foot(i).is_some()).or_else(|| (0..2).find(fresh)).filter(|&i| solo || !rest[i]);
         let foot = lead.and_then(foot);
         lane.lead = lead;
         let was = lane.lit;

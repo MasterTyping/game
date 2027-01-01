@@ -49,11 +49,10 @@ pub(super) fn away(w: &mut World) -> [bool; 2] {
 }
 
 /// 한 틱. 다 건넸으면 `true`.
-pub(super) fn step(w: &mut World, lane: &mut Lane, away: [bool; 2]) -> bool {
+pub(super) fn step(w: &mut World, lane: &mut Lane, who: [usize; 2], away: [bool; 2]) -> bool {
     let Some(mut f) = lane.ferry.take() else { return false };
     // 혼자면 어느 상에 섰든 걷는 사람이 되고, 판에 오르면 타는 사람이 된다.
-    let solo = w.players.iter().position(Option::is_some).filter(|&i| w.players[1 - i].is_none());
-    let (owner, mate) = solo.map_or((lane.owner, 1 - lane.owner), |i| (i, i));
+    let (owner, mate, solo) = (who[lane.owner], who[1 - lane.owner], who[0] == who[1]);
     let sets = &w.level.floor.as_ref().expect("층 안이다").sets;
     let foot = w.players[owner].as_ref().and_then(|p| lane.foot(p, sets)).filter(|&at| at <= f.far + NEAR);
     lane.lead = foot.map(|_| owner);
@@ -65,8 +64,8 @@ pub(super) fn step(w: &mut World, lane: &mut Lane, away: [bool; 2]) -> bool {
     // 골을 뛰어넘어 이미 건너편에 선 사람은 기다리지 않는다.
     let past = |i: usize| w.players[i].as_ref().is_some_and(|p| p.ground.is_some() && lane.measure(p.pos).0 > lane.long);
     let beyond = !rides && past(mate);
-    let empty = solo.is_some() || away[mate] || beyond;
-    let goal = match (f.aboard || empty, solo.is_some() && f.aboard || away[owner]) {
+    let empty = solo || away[1 - lane.owner] || beyond;
+    let goal = match (f.aboard || empty, solo && f.aboard || away[lane.owner]) {
         (false, _) => 0.0,
         (true, true) if f.aboard || beyond || past(owner) => lane.long,
         // 쉬는 사람의 앞에서 판이 저 혼자 떠나지 않는다.

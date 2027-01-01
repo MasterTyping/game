@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use super::{AXIS, GATE, IN, Lines, SPANS, STAIR, along, around, beside, cross, curve, lane, line, shell, spot};
 use crate::camera::{Shot, View, Way};
-use crate::level::Level;
+use crate::level::{Level, Look};
 use crate::throne::organ::{BRIDGE, CASE, self, stair_at};
 use crate::throne::steps::{CELL, ROUND};
 use crate::World;
@@ -50,7 +50,7 @@ pub static LINES: Lines = Lines::new(|| {
         let c = AXIS[STAIR];
         // 2P의 계단은 건너편에서 시작한다. 계단 밖으로 크게 돌아 들어간다.
         let mut road = if side == 0 {
-            curve(&[enter().0, spot(STAIR, 14.6, 176.0, 0.0), spot(STAIR, 13.2, 150.0, 0.0), spot(STAIR, 11.4, 128.0, 0.0), tread(0, 0.5), tread(0, 2.0)], 6)
+            curve(&[enter().0, spot(STAIR, 17.4, 176.0, 0.0), spot(STAIR, 13.9, 150.0, 0.0), spot(STAIR, 11.4, 128.0, 0.0), tread(0, 0.5), tread(0, 2.0)], 6)
         } else {
             let round = (0..6).map(|k| spot(STAIR, 14.6, 196.0 + k as f32 * 18.4, 0.0));
             curve(&[enter().0, spot(STAIR, 16.4, 181.0, 0.0)].into_iter().chain(round).chain([spot(STAIR, 13.8, 303.0, 0.0), spot(STAIR, 11.6, 305.0, 0.0), tread(1, 0.4), tread(1, 2.0)]).collect::<Vec<_>>(), 6)
@@ -79,7 +79,7 @@ pub static LINES: Lines = Lines::new(|| {
 });
 
 pub(super) fn enter() -> (Vec3, Vec3) {
-    (spot(STAIR, 19.1, 180.0, 0.0), Vec3::X)
+    (spot(STAIR, 20.5, 180.0, 0.0), Vec3::X)
 }
 
 pub(super) fn out() -> (Vec3, Vec3) {
@@ -87,7 +87,7 @@ pub(super) fn out() -> (Vec3, Vec3) {
 }
 
 pub(crate) fn camps() -> Vec<Vec3> {
-    vec![enter().0 + Vec3::X * 2.0, AXIS[STAIR] + Vec3::new(-BRIDGE, HEART, -5.4), spot(STAIR, 6.0, 238.6, CROWN)]
+    vec![enter().0 + Vec3::X * 4.4, AXIS[STAIR] + Vec3::new(-BRIDGE, HEART, -5.4), spot(STAIR, 6.0, 238.6, CROWN)]
 }
 
 pub(crate) fn lanterns() -> Vec<Vec3> {
@@ -106,19 +106,28 @@ pub(crate) fn lamps() -> Vec<Vec3> {
 pub(crate) fn level(l: &mut Level) {
     let c = AXIS[STAIR];
     l.disc(c, WALL[1], 0.0, 1.0);
-    shell(l, c, WALL, [-1.0, TALL], &[[180.0, 6.0, 0.0]]);
+    shell(l, c, WALL, [-1.0, TALL], &[[180.0, 8.0, 0.0]]);
     organ::core(l, c);
     organ::heart(l, c);
+    // 기둥 속의 길 옆은 한 걸음 꺼져 있었다. 바닥을 맞추어 발이 빠지지 않게 한다.
+    // 낮은 옆벽 위에는 올라서지 못한다.
+    for (from, to) in [(-7.2, -3.3), (3.3, 7.2)] {
+        l.wall(c + Vec3::new(from, HEART + 2.2, -4.6), c + Vec3::new(to, CROWN - 1.0, 4.6), Look::Unseen);
+    }
+    for (x, z) in [(-1.0f32, -1.0f32), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+        let (a, b) = (c + Vec3::new(x * 3.3, HEART - 1.0, z * 4.6), c + Vec3::new(x * 5.6, HEART, z * 6.8));
+        l.wall(a.min(b), a.max(b), Look::Stage);
+    }
     organ::flights(l, c, STAIR, false);
     // shortcut: 두 사람의 길을 모두 걸은 모습으로 세운다, 계단을 짓는 갈래가 이 줄을 지우고 뒤의 널이 물러나게 한다
     l.switches.iter_mut().filter(|s| s.group == STAIR).for_each(|s| s.on_until = u32::MAX);
     lane(l, &BRIDGED[6..], HALF);
     let [west, east] = SPANS[STAIR];
     let low = |y: f32| Vec3::new(west - 1.0, y, -24.0);
-    // 기둥 속과 꼭대기에서는 가까이 붙는다.
+    // 머리 위로 짝의 계단이 지난다. 눈이 그 밑에 들게 낮춘다. 기둥 속과 꼭대기에서는 가까이 붙는다.
     let close = Shot { back: 5.4, up: 2.2, ..IN };
-    l.shot(c + Vec3::new(-7.0, HEART - 1.0, -7.4), c + Vec3::new(7.0, HEART + 6.0, 7.4), View::Chase { way: Way::Stairs(&LINES), shot: close });
-    l.shot(low(-2.0), Vec3::new(east + 1.0, 60.0, 24.0), View::Chase { way: Way::Stairs(&LINES), shot: IN });
+    l.shot(c + Vec3::new(-4.6, HEART - 1.0, -7.4), c + Vec3::new(4.6, HEART + 6.0, 7.4), View::Chase { way: Way::Stairs(&LINES), shot: close });
+    l.shot(low(-2.0), Vec3::new(east + 1.0, 60.0, 24.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.8, up: 2.7, ..IN } });
     // 홈의 빛을 따라 기둥 꼭대기의 흰 등까지 올려다본다.
     l.floor_mut().reveals.push((STAIR, View::Rail { run: [Vec3::ZERO; 2], eye: [c + around(17.0, 200.0, 9.0), c + around(20.0, 183.0, 4.0)], look: [LAMP - Vec3::Y * 2.0, c + Vec3::Y * 9.0], lens: 64.0 }));
     let _ = (CASE, ROUND, GATE, beside as fn(&[Vec3], f32) -> Vec<Vec3>);
