@@ -833,6 +833,10 @@ impl App {
         if self.world.menu.is_none() {
             let bodies: [Option<&sim::Player>; 2] = std::array::from_fn(|i| self.world.players[i].as_ref().or_else(|| mate.as_ref().filter(|m| m.0 == i).map(|m| &m.1)));
             for (k, lantern) in self.lanterns.iter_mut().enumerate() {
+                // 마당에서 챙긴 덮개는 빈 걸이에 걸려 있다. 끝 층에서는 거중기의 일이 정한다.
+                if self.world.place() != Place::Summit {
+                    lantern.cover = (self.world.place() == Place::Well && self.world.cover(k) == Some(true)).then_some(0.0);
+                }
                 let who = lantern::wearer(&self.world, k).filter(|_| lantern::worn(&self.world));
                 let Some((i, p)) = who.and_then(|i| Some((i, bodies[i]?))) else {
                     *lantern = lantern::Lantern::default();

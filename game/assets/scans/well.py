@@ -25,6 +25,7 @@ from village import TAU, bar, beam, block, ease, join, noise, quads, smooth  # n
 v.SLOTS[:] = ["Hewn", "Mossy", "Rubble", "Oak", "Dark", "Iron", "Slate", "Plaster", "Canvas", "Bark"]
 WAYS = ((0, 8), (189, 16), (9, 24), (189, 32))  # 길이 이어지는 문. 1층으로 나가는 문과, 세 층을 이기고 돌아오는 문이다
 UNDER = (180, 0)  # 4층의 밑에서 올라오는 바닥의 문. 굴은 늘 깊고, 닫힌 문짝과 빗장은 `hatch`가 따로 짓는다
+CAGE = (9, 40)  # 끝 층으로 오르는 짐칸이 드나드는 문. 굴이 깊고, 두 문짝은 `gate`가 따로 짓는다
 GLOW = len(v.SLOTS)  # 그림이 없는 칸. 불 켜진 창이 쓴다
 
 WALL, CROWN, STOREY = 17.5, 48.0, 8.0
@@ -107,7 +108,7 @@ def shell():
     mid = np.degrees(np.arctan2(outer.p[..., 2].mean(1), outer.p[..., 0].mean(1)))
     h = outer.p[..., 1].mean(1)
     gone = (np.abs(mid + 90) < 16) & (h > 12) & (h < 21)  # 창으로는 밖이 보이고
-    for a, y in WAYS + (UNDER,):  # 이어지는 문의 굴은 겉벽을 지나 이어진다
+    for a, y in WAYS + (UNDER, CAGE):  # 이어지는 문의 굴은 겉벽을 지나 이어진다
         gone |= (np.abs((mid - a + 180) % 360 - 180) < 7) & (h > y - 1.2) & (h < y + 5)
     outer = outer[~gone]
     v.STONE, v.COURSE = 0.72, 0.56
@@ -159,6 +160,8 @@ def opening(a, y, half, spring):
         out += passage(half, high)
     elif (a, y) == UNDER:
         out += recess(half, high, 3.0, 0.42)
+    elif (a, y) == CAGE:
+        out += recess(half, high, 3.0, 0.62)
     else:
         out += recess(half, high, 0.9)
         out.append(g.leaf(2 * half + 0.3, high).move(0, 0, 0).spin(180).move(0, 0, -0.62))
@@ -788,7 +791,8 @@ def stall():
     page = lambda s: [quads([(s * 0.01, 0.045, -0.17), (s * 0.13, 0.055, -0.17), (s * 0.26, 0.03, -0.17), (s * 0.01, 0.045, 0.17), (s * 0.13, 0.055, 0.17), (s * 0.26, 0.03, 0.17)], [(0, 3, 4, 1), (1, 4, 5, 2)] if s > 0 else [(1, 4, 3, 0), (2, 5, 4, 1)], "Hewn", [(0.1, 0.1), (0.15, 0.1), (0.2, 0.1), (0.1, 0.2), (0.15, 0.2), (0.2, 0.2)])]
     book = join([m.tint(1.0, 0.92, 0.74) for s in (-1, 1) for m in page(s)] + [block(0.56, 0.022, 0.38, "Dark").tint(0.45, 0.3, 0.2).move(0, 0.011, 0)] + [skinned(block(0.25, 0.018, 0.33), "Hewn").tint(0.8, 0.72, 0.56).move(s * 0.13, 0.030, 0) for s in (-1, 1)])
     out.append(book.spin(188).move(-0.25, 0.99, -0.08))
-    out += [block(0.34, 0.05 + 0.02 * (k % 2), 0.25, "Dark").tint(*c).spin(6 * k).move(0.42, 1.02 + 0.062 * k, -0.18) for k, c in enumerate(((0.35, 0.22, 0.15), (0.22, 0.27, 0.22), (0.40, 0.30, 0.17)))]
+    # 묵은 장부는 물건을 놓을 자리를 내주고 뒤의 상자에 얹었다
+    out += [block(0.34, 0.05 + 0.02 * (k % 2), 0.25, "Dark").tint(*c).spin(6 * k).move(-0.95, 0.92 + 0.062 * k, -0.98) for k, c in enumerate(((0.35, 0.22, 0.15), (0.22, 0.27, 0.22), (0.40, 0.30, 0.17)))]
     # 저울
     out += [lathed([(0, 0), (0, 0.10), (0.02, 0.10), (0.03, 0.02), (0.42, 0.014), (0.44, 0.0)], "Iron", 12).move(0.95, 0.99, 0.02), g.rod((0.70, 1.40, 0.02), (1.20, 1.43, 0.02), 0.009)]
     for x, y in ((0.70, 1.40), (1.20, 1.43)):
@@ -1143,6 +1147,90 @@ def weight():
     return aged(v.refine(join(out), 0.5), 1430, moss=0.3, far=0.5, rays=12)
 
 
+def gate():
+    """짐칸 문의 한 짝. 돌쩌귀가 원점이고 +x로 뻗는다. 낯은 -z다."""
+    wide = 1.10 + 0.14
+    return aged(v.refine(g.leaf(wide, 3.40).move(wide / 2, 0, 0), 0.4), 1460, moss=0.05, far=0.5, dark=0.3, streak=0.3)
+
+
+def rack():
+    """무기를 거는 걸대. 생나무 갈래기둥 둘에 장대를 얹고 삼줄로 동였다. 원점은 발밑 가운데, z가 손님 쪽이다."""
+    out = []
+    for s in (-1, 1):
+        out += [beam((s * 1.72, 0, q * 0.42), (s * 1.66, 2.02, -q * 0.05), 0.085, 0.085, "Dark" if q > 0 else "Oak", (1, 0, 0), 1) for q in (-1, 1)]
+        out.append(beam((s * 1.71, 0.45, -0.34), (s * 1.71, 0.45, 0.34), 0.06, 0.05, "Oak", detail=0))
+        out += [v.rope([(s * 1.66 + 0.07 * math.cos(q), 1.90 + 0.005 * q, 0.10 * math.sin(q)) for q in np.linspace(0, TAU * 3, 40)], 0.016)]
+    out += [g.rod((-1.95, 1.97, 0), (1.98, 1.93, 0), 0.042, "Dark")]
+    for x in (-1.2, -0.4, 0.4, 1.2):
+        out += [v.rope([(x + d + 0.055 * math.cos(q), 1.95 + 0.055 * math.sin(q), 0) for q in np.linspace(0, TAU, 16)], 0.010) for d in (-0.10, 0.10)]
+    return aged(v.refine(join(out), 0.4), 1470, moss=0.1, far=0.4, dark=0.3, streak=0.25)
+
+
+def tag():
+    """노끈으로 매단 값패. 헌 널을 깎아 낯을 밀었다. 원점은 낯의 가운데이고 z가 손님 쪽이다."""
+    m = [beam((-0.20, 0, -0.012), (0.20, 0, -0.012), 0.022, 0.21, "Oak", (0, 1, 0), 1).tint(1.75, 1.60, 1.30)]
+    return join(m + [v.rope([(s * 0.14, 0.09, 0.004), (s * 0.13, 0.20, 0), (s * 0.02, 0.34, -0.02)], 0.007) for s in (-1, 1)])
+
+
+def loaf():
+    """꿀을 발라 구운 둥근 빵과 꿀단지. 도마에 놓였다. 원점은 도마의 밑이다."""
+    out = [block(0.50, 0.03, 0.34, "Oak").tint(1.1, 0.95, 0.8).move(0, 0.015, 0)]
+    dome = [(0.0, 0.0), (0.0, 0.125), (0.02, 0.148), (0.055, 0.153), (0.09, 0.135), (0.115, 0.09), (0.128, 0.04), (0.130, 0.0)]
+    bread = skinned(v.refine(lathed(dome, "Dark", 28), 0.03), "Hewn")
+    x, y, z = np.moveaxis(bread.p, 2, 0)
+    bread = bread.tint(0.98, 0.60, 0.28)
+    g.blend(bread, ease(0.05, 0.12, y), (0.72, 0.52, 0.40))  # 위는 더 탔다
+    cut = np.minimum(np.abs(x - 0.35 * z), np.abs(z + 0.25 * x))
+    g.blend(bread, (1 - ease(0.006, 0.016, cut)) * ease(0.06, 0.10, y), (1.7, 1.75, 1.9))  # 칼집 사이로 흰 속이 터졌다
+    out.append(bread.move(-0.07, 0.03, 0.0))
+    out += [lathed([(0, 0), (0, 0.045), (0.03, 0.062), (0.09, 0.060), (0.115, 0.045), (0.125, 0.050), (0.130, 0.044), (0.112, 0.036), (0.108, 0.0)], "Dark", 18).tint(1.1, 0.75, 0.5).move(0.155, 0.03, -0.06)]
+    out += [g.rod((0.155, 0.10, -0.06), (0.20, 0.25, -0.03), 0.007, "Oak")]
+    return join(out)
+
+
+def creel():
+    """그물 깁는 이가 짠 과일 바구니. 버들 골조에 그물을 씌우고 배와 사과를 담았다. 원점은 밑이다."""
+    out, r = [], lambda y: 0.15 + 0.10 * math.sin(min(y / 0.20, 1.0) * 1.35)
+    out += [v.rope([(r(y) * math.cos(q), y, r(y) * math.sin(q)) for q in np.linspace(0, TAU, 36)], 0.012).tint(*([0.62, 0.46, 0.30] if k % 2 else [0.80, 0.62, 0.42])) for k, y in enumerate(np.linspace(0.012, 0.20, 9))]
+    out += [beam((r(0) * math.cos(q), 0, r(0) * math.sin(q)), (r(0.2) * math.cos(q), 0.215, r(0.2) * math.sin(q)), 0.014, 0.014, "Dark", detail=0) for q in np.linspace(0, TAU, 17)[:-1]]
+    out += [v.rope([(0.245 * math.cos(q), 0.215, 0.245 * math.sin(q)) for q in np.linspace(0, TAU, 40)], 0.017)]
+    out += [v.rope([(0.24 * math.cos(q), 0.215 + 0.25 * math.sin(q), 0) for q in np.linspace(0, math.pi, 24)], 0.015)]
+    out += [lathed([(0, 0), (0, 0.15)], "Dark", 14).spin(180, "x").move(0, 0.01, 0)]
+    fruit = [(0.0, 0.0), (0.006, 0.030), (0.03, 0.056), (0.065, 0.058), (0.095, 0.038), (0.105, 0.010), (0.100, 0.0)]
+    pear = [(0.0, 0.0), (0.006, 0.030), (0.035, 0.054), (0.075, 0.050), (0.115, 0.028), (0.138, 0.016), (0.143, 0.0)]
+    for n, (x, z, y, kind) in enumerate(((-0.11, 0.07, 0.15, 0), (0.05, 0.12, 0.155, 1), (0.13, 0.0, 0.15, 0), (0.03, -0.11, 0.15, 1), (-0.10, -0.07, 0.155, 1), (0.01, 0.01, 0.195, 0), (-0.14, 0.0, 0.13, 0))):
+        m = skinned(lathed(pear if kind else fruit, "Dark", 16), "Hewn").tint(*((0.62, 0.72, 0.22) if kind else (0.80, 0.16, 0.10)))
+        out += [m.spin(18 - 7 * n, "z").spin(50 * n).move(x, y, z)]
+    for q in np.linspace(0, TAU, 9)[:-1]:  # 테 밖으로 늘어진 그물
+        for s in (-1, 1):
+            out.append(v.rope([(0.255 * math.cos(q + s * t * 0.39), 0.215 - 0.11 * t, 0.255 * math.sin(q + s * t * 0.39)) for t in np.linspace(0, 1, 5)], 0.005))
+    return join(out)
+
+
+def lift():
+    """끝 층으로 오르는 짐칸. 꼭대기의 `sum_ramp.py`가 지은 `SumCage`와 같은 것이라 치수를 함께 고친다. +z가 트였고 줄은 (0, 2.7, 0)의 고리에 맨다."""
+    m = [beam((-0.95, -0.05, z), (0.95, -0.05, z), 0.28, 0.09, "Oak", detail=0).tint(g.dice.uniform(0.6, 1)) for z in np.arange(-0.8, 0.9, 0.29)]
+    m += [beam((x, -0.16, z), (x, 2.3, z), 0.13, 0.13, "Oak", (0, 0, 1), 1) for x in (-0.95, 0.95) for z in (-0.9, 0.9)]
+    for y in (0.25, 0.6, 0.95):
+        m.append(beam((-1.02, y, -0.9), (1.02, y, -0.9), 0.20, 0.05, "Oak", (0, 0, 1)))
+        m += [beam((s * 0.95, y, -0.9), (s * 0.95, y, 0.9), 0.20, 0.05, "Oak", (1, 0, 0)) for s in (-1, 1)]
+    m += [beam((-1.05, 2.3, z), (1.05, 2.3, z), 0.14, 0.14, "Oak", detail=1) for z in (-0.9, 0.9)] + [beam((0, 2.42, -1.0), (0, 2.42, 1.0), 0.18, 0.16, "Oak", detail=1)]
+    m += [v.hoop(0.11, 0.04).move(0, 2.62, 0)] + [block(0.18, 0.18, 0.18, "Iron").move(x, 2.3, z) for x in (-0.95, 0.95) for z in (-0.9, 0.9)]
+    return aged(v.refine(join(m), 0.5), 1480, moss=0.05, far=0.5, dark=0.3, streak=0.3)
+
+
+def winch():
+    """짐칸의 줄을 감는 물레. 굴대가 x이고 원점이 그 가운데다. 통과 두 손잡이와 톱니바퀴와 감긴 줄이 함께 돈다. 받침은 게임이 세운다."""
+    drum = [(-0.35, 0.0), (-0.35, 0.22), (-0.31, 0.22), (-0.31, 0.13), (0.31, 0.13), (0.31, 0.22), (0.35, 0.22), (0.35, 0.0)]
+    m = [g.lathe(drum, "Oak", 20).spin(90), g.rod((-0.56, 0, 0), (0.56, 0, 0), 0.028)]
+    for s in (-1, 1):
+        m += [g.rod((s * 0.55, 0, 0), (s * 0.55, s * 0.27, 0), 0.020), g.rod((s * 0.54, s * 0.26, 0), (s * 0.72, s * 0.26, 0), 0.026, "Oak")]
+    m += [v.rope([(x, 0.15 * math.cos(q), 0.15 * math.sin(q)) for x, q in zip(np.linspace(-0.28, 0.28, 130), np.linspace(0, TAU * 13, 130))], 0.019)]
+    m += [g.lathe([(0.39, 0.0), (0.39, 0.235), (0.43, 0.235), (0.43, 0.0)], "Iron", 24).spin(90)]
+    m += [block(0.04, 0.07, 0.055, "Iron").spin(24, "x").move(-0.41, 0.25, 0).spin(a, "x") for a in np.arange(0, 360, 22.5)]
+    return aged(v.refine(join(m), 0.2), 1490, moss=0.0, far=0.4, dark=0.3, streak=0.1)
+
+
 # --- 창밖의 성 -------------------------------------------------------------------
 
 BODY, HIGH = 13.4, 4  # 두 탑의 네모난 몸의 높이와 층
@@ -1211,13 +1299,17 @@ def turret(cx, whole):
 
 
 def crane():
-    """남탑 위에 멈춘 거중기. 널집을 인 기둥에서 긴 팔이 나와 돌 하나를 매단 채 섰다."""
+    """남탑 위에 멈춘 거중기. 널집을 인 기둥에서 긴 팔이 나와 추를 매단 채 섰다. 마감돌은 꼭대기에 내려놓았다."""
     cx, y, cz = 2.6, 13.4, 7.6
     out = [beam((cx, y - 0.6, cz), (cx, y + 5.4, cz), 0.42, 0.42, "Oak", (1, 0, 0), 1)]
     out += [beam((cx + a * 1.2, y + 0.2, cz + b * 1.2), (cx, y + 3.2, cz), 0.22, 0.22, "Oak", (0, 0, 1)) for a, b in ((1, 1), (1, -1), (-1, 1), (-1, -1))]
     tip, tail = np.array((cx + 5.6, y + 6.5, cz + 1.8)), np.array((cx - 2.9, y + 4.2, cz - 0.9))
     out += [beam(tail, tip, 0.34, 0.38, "Oak", detail=1), beam((cx, y + 3.0, cz), tail + (tip - tail) * 0.72, 0.22, 0.24, "Oak"), beam((cx, y + 7.2, cz), (cx, y + 5.0, cz), 0.26, 0.26, "Oak", (1, 0, 0))]
-    out += [bar((cx, y + 7.1, cz), tip, 0.07), bar((cx, y + 7.1, cz), tail, 0.07), bar(tip, tip - (0, 3.4, 0), 0.06), slab_(-0.45, 0.45, -0.3, 0.3, -0.35, 0.35).move(*(tip - (0, 3.7, 0)))]
+    out += [bar((cx, y + 7.1, cz), tip, 0.07), bar((cx, y + 7.1, cz), tail, 0.07), bar(tip, tip - (0, 2.9, 0), 0.06)]
+    # 팔 끝의 추. 바람에 팔이 돌지 않게 달아 둔, 쇠테 셋을 두른 긴 궤다. 돌로 보이지 않게 길쭉하고 검다
+    low = tip - (0, 4.5, 0)
+    out += [lathed([(0, 0), (0, 0.30), (0.10, 0.36), (1.22, 0.30), (1.32, 0.10), (1.50, 0.06), (1.62, 0.0)], "Dark", 10).tint(0.55).move(*low)]
+    out += [lathed([(y0, 0.28), (y0, 0.43 - 0.05 * y0), (y0 + 0.13, 0.43 - 0.05 * y0), (y0 + 0.13, 0.28)], "Iron", 10).tint(0.5).move(*low) for y0 in (0.08, 0.55, 1.03)]
     house = [slab_(-1.0, 1.0, 0, 1.3, -0.8, 0.8).tint(0.5)]
     house += [quads([(-1.2, 1.2, s * 1.0), (1.2, 1.2, s * 1.0), (1.2, 2.2, 0), (-1.2, 2.2, 0)][::s], [(0, 1, 2, 3)], "Slate", [(0, 0.8), (0.8, 0.8), (0.8, 0.4), (0, 0.4)][::s]) for s in (1, -1)]
     house += [quads([(s * 1.0, 1.3, -0.8), (s * 1.0, 1.3, 0.8), (s * 1.0, 2.1, 0)][::-s], [(0, 1, 2)], "Dark", [(0, 0), (1, 0), (0.5, 1)]).tint(0.6) for s in (1, -1)]
@@ -1335,6 +1427,7 @@ MODELS = {
     "WellHolds": lambda: rests(1, False), "WellHoldsB": lambda: rests(-1, False), "WellCoverD": lambda: leaf(3), "WellShut": lambda: hatch(True), "WellAjar": lambda: hatch(False), "WellHood": hood,
     "WellDish": dish, "WellSoup": soup, "WellSpoon": lambda: scoop(0.030, 0.20, 0.013, "Dark"), "WellLadle": lambda: scoop(0.060, 0.56, 0.022, "Dark"),
     "WellCoverE": end,
+    "WellGate": gate, "WellRack": rack, "WellTag": tag, "WellLoaf": loaf, "WellCreel": creel, "WellLift": lift, "WellWinch": winch,
 }
 
 
