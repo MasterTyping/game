@@ -480,7 +480,7 @@ impl World {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
         let staged = crate::keep::tale::frame(scene, talk.at(), waiting).map(|f| (crate::keep::AXIS[crate::keep::CELLAR], f));
-        if let Some((own, f)) = staged.or_else(|| (scene == Scene::Supper).then(|| (Vec3::ZERO, crate::keep::supper::frame(talk.at(), talk.wait)))) {
+        if let Some((own, f)) = staged.or_else(|| (scene == Scene::Supper).then(|| (Vec3::ZERO, crate::keep::supper::frame(talk.at(), talk.wait)))).or_else(|| crate::well::frame(scene, talk.at()).map(|f| (Vec3::ZERO, f))) {
             let key = Some((scene, None, Some((own + f.eye[1], Some(f.look[1].to_array())))));
             if self.cinema.framed != key {
                 self.cinema.framed = key;

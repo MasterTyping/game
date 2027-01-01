@@ -12,7 +12,7 @@ use sim::castle::Place;
 use sim::folk::Who;
 use sim::keep::supper::MOTHER;
 use sim::tale::HANDS;
-use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LIFT, LOGS, BOULDER, NIGHT as FOURTH, OUTER, PILE, POT, RIM, SINK, STALL, STOREY, SUN, TABLE, TAUT, TOP, WALL, WIDE, WINDOW, balcony, lamps, peg, spot, turn};
+use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LAST, LEAF, LEAVES, LIFT, LOGS, BOULDER, NIGHT as FOURTH, OUTER, PILE, POT, RIM, SINK, STALL, STOREY, SUN, TABLE, TAUT, TOP, WALL, WIDE, WINDOW, balcony, lamps, peg, spot, turn};
 
 use crate::dangmok;
 use crate::devices;
@@ -397,6 +397,8 @@ pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
             }
         } else if world.party.cleared.contains(&Place::Keep) {
             wear(mood, &MORNING);
+            // 볕이 드는 낮에는 솥불이 곁에 선 사람의 낯빛을 덮지 않는다.
+            lamps.iter_mut().filter(|l| l.at.distance(TABLE.0.with_y(0.0) + HEARTH) < 0.1).for_each(|l| l.color *= 0.3);
             // 덮개 넷이 다 열려, 마당이 생기고 처음으로 볕이 상에 닿는다.
             lamps.push(Lamp { at: TABLE.0 + Vec3::new(1.2, 3.4, 1.6), radius: 6.0, color: Vec3::new(1.0, 0.83, 0.58) * 110.0 * hang(world, FOURTH, t).min(1.0), seed: 0.0 });
         }
@@ -502,6 +504,9 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     gift(out, world);
     if keep {
         mason(out);
+    }
+    if world.party.cleared.contains(&Place::Steeple) {
+        tied(out);
     }
     let sunward = turn(SUN);
     let on = |x: f32, y: f32, z: f32| AXIS + Vec3::Y * (CROWN + y) + sunward * Vec3::new(x, 0.0, z);
@@ -726,6 +731,18 @@ fn gift(out: &mut Vec<Instance>, world: &World) {
     let (at, size) = (TABLE.0 + Vec3::new(2.85, 0.0, 0.12), Vec3::splat(1.5));
     put(out, WellGiftLead, at, Quat::IDENTITY, size);
     glass(out, WellGiftGlass, at, Quat::IDENTITY, size, 0.7, 0.85);
+}
+
+/// 삭은 거중기의 줄을 새로 꼴 때까지 열지 못하게, 끝 층으로 가는 문의 양옆 말뚝에 밧줄을 엇갈려 매었다. 남은 끝은 늘어진다.
+fn tied(out: &mut Vec<Instance>) {
+    let [a, y] = LAST[0];
+    let peg = |side: f32, high: f32| spot(WALL - 0.34, a + side * 5.6, y + high);
+    for (side, high) in [(1.0, 0.85), (1.0, 1.75), (-1.0, 0.85), (-1.0, 1.75)] {
+        put(out, VilPost, peg(side, high) + turn(a) * Vec3::X * 0.4, turn(a) * Quat::from_rotation_z(PI / 2.0), Vec3::new(0.7, 0.17, 0.7));
+    }
+    for (from, to) in [(peg(-1.0, 0.85), peg(1.0, 1.75)), (peg(-1.0, 1.75), peg(1.0, 0.85)), (peg(1.0, 0.85), peg(1.0, 0.10))] {
+        devices::cord(out, CordRope, from, to, 0.5);
+    }
 }
 
 /// 바닥의 문 곁에 그렝이가 걸터앉은 바위와, 그 옆의 낮은 돌에 놓인 여덟째 그릇.
