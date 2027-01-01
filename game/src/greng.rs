@@ -146,10 +146,8 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look) {
     let wick = look.spot("Lamp", WICK);
     fx::flame(s.out, wick - Vec3::Y * 0.06, 0.20, 1.0, 61);
     fx::sprite(s.out, wick, 2.2, (hex(crate::keep::EMBER), 0.55), (0, 0.0, 0.0));
-    if b.hp > 0.0 && let Some(from) = b.chain {
-        // 풀려 내려온 줄이 팔과 허리를 감아 당긴다.
-        let waist = look.spot("Spine", Vec3::new(0.0, 0.95, -0.05));
-        cord(s.out, CordRope, from, waist, 1.3);
+    if b.hp > 0.0 && b.chain.is_some() {
+        // 풀려 내려온 줄이 팔과 허리를 감는다. 그 끝은 `hoist`의 다리 꼭대기에 걸려 있다.
         for k in 0..3 {
             let (at, n) = (look.spot("Chest", Vec3::new(0.0, 0.72 + 0.22 * k as f32, -0.1)), 10);
             let on = |i: u32| at + look.frame("Chest").transform_vector3(Vec3::new((i as f32 / n as f32 * TAU).cos() * 0.86, 0.10 * (i as f32 * 1.3 + k as f32).sin(), (i as f32 / n as f32 * TAU).sin() * 0.62));
@@ -236,6 +234,9 @@ fn hoist(out: &mut Vec<Instance>, b: &Boss, floor: &Floor, at: Vec3, time: f32) 
     for p in guards {
         cord(out, CordRope, p.pos + Vec3::Y * if p.kind == PropKind::Mirror { 0.9 } else { 0.55 }, gin, 1.2);
     }
+    if fallen {
+        cord(out, CordRope, at + Vec3::Y * 0.1, gin, 1.3);
+    }
     if b.guard {
         // 그가 쥔 줄의 끝.
         cord(out, CordRope, at + b.facing * 1.1 + Vec3::Y * 0.5, gin, 1.1);
@@ -279,7 +280,7 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, (floor, time, t): (
             fx::mark(out, at, h.size * 2.4, (h.ticks as f32 / h.life as f32).min(1.0));
             let pack = floor.boss.as_ref().map(|b| b.prev_pos.lerp(b.pos, t) + Vec3::Y * 1.7 - b.facing * 0.5).filter(|_| thrown(h));
             // 짐에서 튀어 오른 돌은 포물선을 그리고, 갱의 비계에서 떨어지는 것은 곧게 떨어진다.
-            let spot = pack.map_or(at + Vec3::Y * h.height(), |from| from.lerp(at + Vec3::Y * 0.5, part) + Vec3::Y * 20.0 * part * (1.0 - part));
+            let spot = pack.map_or(at + Vec3::Y * h.height(), |from| from.lerp(at + Vec3::Y * 0.5, part) + Vec3::Y * 13.0 * part * (1.0 - part));
             let n = (at.x * 3.0 + at.z * 5.0) as i32 as u32 % 997;
             let spin = Quat::from_rotation_y(n as f32) * Quat::from_rotation_x(part * if pack.is_some() { 7.0 } else { 3.0 });
             match h.seed() {
