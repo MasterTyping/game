@@ -137,15 +137,15 @@ def palm(x, y, z):
 
 
 def niche():
-    """가라앉는 길의 가운데에 선 큰 버팀벽. 갱 쪽으로 난 벽감에 걸상이 놓였다. 원점이 길의 높이이고 벽감의 앞낯이 x 0이다. 밑으로 8, 위로 5.4, 뒤로 2.4다."""
+    """가라앉는 길의 가운데에 선 큰 버팀벽. 갱 쪽으로 난 벽감에 걸상이 놓였다. 원점이 길의 높이이고 벽감의 앞낯이 x 0이다. 밑으로 8, 위로 비스듬한 갓돌까지 5.7, 뒤로 2.5다."""
     wide, half, spring = 5.4, 1.35, 1.75
     path = straight(wide, 0.0)
     mid = wide / 2
     hole = lambda y: half + 0.30 if y < spring else math.sqrt(max((half + 0.30) ** 2 - (y - spring) ** 2, 0))
-    top = lambda s: 5.2 - 0.9 * abs(math.sin(s * 1.3 + 0.5)) * ease(1.4, 2.6, abs(s - mid))
+    top = lambda s: 4.12
     m = ashlar(path, -8.0, 5.3, 7270, 0.10, [(mid, hole, -0.1, spring + half + 0.35)], (0.55, 0.9), (0.9, 1.9), top)
-    m[0] = backing(path, -8.0, 4.6, [(mid, lambda y: half if y < spring else math.sqrt(max(half ** 2 - (y - spring) ** 2, 0)), -0.1, spring + half)], (np.arange(mid - 2.0, mid + 2.01, 0.16), np.arange(-0.2, spring + half + 0.5, 0.16))).tint(2.1)
-    m += tears(path, -7.5, 4.4, 15, lambda s, y: abs(s - mid) > 1.9 or not -0.6 < y < 3.7)
+    m[0] = backing(path, -8.0, 4.05, [(mid, lambda y: half if y < spring else math.sqrt(max(half ** 2 - (y - spring) ** 2, 0)), -0.1, spring + half)], (np.arange(mid - 2.0, mid + 2.01, 0.16), np.arange(-0.2, spring + half + 0.5, 0.16))).tint(2.1)
+    m += tears(path, -7.5, 3.9, 15, lambda s, y: abs(s - mid) > 1.9 or not -0.6 < y < 3.7)
     m.append(g.framed(well.flat_path(6), 6, 0, half, spring, 90).move(0, 0, 0.04))
     # 벽감의 속: 뒷벽과 두 옆, 둥근 천장
     inner = (np.array([(-half - 0.1, 0.1), (-half - 0.1, -1.55), (half + 0.1, -1.55), (half + 0.1, 0.1)]), np.array([(1.0, 0.0), (0.7, 0.7), (-0.7, 0.7), (-1.0, 0.0)]))
@@ -158,7 +158,8 @@ def niche():
     # 두 옆과, 비스듬히 얹은 갓돌
     for s in (-1, 1):
         side = (np.array([(s * wide / 2, 0.0), (s * wide / 2, -2.5)][::s]), np.array([(float(s), 0.0)] * 2))
-        m += ashlar(side, -8.0, 5.0, 7276 + s, 0.14, (), (0.55, 0.9), (0.8, 1.6), lambda q: 4.1) + tears(side, -7.0, 3.8, 5)
+        # 비스듬한 갓돌의 밑까지 쌓는다
+        m += ashlar(side, -8.0, 6.0, 7276 + s, 0.14, (), (0.45, 0.6), (0.5, 0.9), lambda q, s=s: 4.05 + 0.62 * (q if s > 0 else 2.5 - q))[1:] + [backing(side, -8.0, 4.0)]
     for k, (z, y) in enumerate(((-0.35, 4.25), (-1.15, 4.75), (-1.95, 5.25))):
         for c, e in zip((cut := g.split(wide + 0.3, 1.0, 1.8) - wide / 2 - 0.15), cut[1:]):
             m.append(stone(e - c - 0.02, 0.34, 1.10, 60, 0.04, 0.13, 6).spin(32, "x").move((c + e) / 2, y, z))
