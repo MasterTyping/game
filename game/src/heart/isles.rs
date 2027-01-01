@@ -227,6 +227,11 @@ fn fire(out: &mut Vec<Instance>, at: Vec3, warn: bool, time: f32) {
 /// 달아오르다가 타는 바닥 한 칸. 테두리까지가 다치는 자리다.
 pub fn flame(out: &mut Vec<Instance>, h: &Hazard) {
     fx::slab(out, h.pos, Vec3::splat(h.size * 2.0), h.ticks as f32 / STOKE as f32);
+    blaze(out, h);
+}
+
+/// 그 칸에서 솟는 불. 타기 전에는 아무것도 그리지 않는다.
+pub fn blaze(out: &mut Vec<Instance>, h: &Hazard) {
     if h.ticks < h.wait {
         return;
     }

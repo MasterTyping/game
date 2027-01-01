@@ -138,7 +138,7 @@ pub fn struck(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         let spot = at + way * far * (0.25 + 0.75 * luck) * (1.0 - (1.0 - p).powi(3)) + Vec3::Y * (0.2 + 0.9 * p * luck);
         fx::puff(out, spot, size * (0.8 + 0.4 * luck), hex(DUST), (seed.wrapping_add(k), p));
     }
-    fx::rubble(out, at, age, chips, 0x8a7a64, seed);
+    crate::greng::chips(out, at, age, chips, seed);
     fx::sparks(out, at, age, sparks, seed);
 }
 

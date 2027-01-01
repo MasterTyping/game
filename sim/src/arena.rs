@@ -529,13 +529,15 @@ impl World {
             let come = |p: &Player| p.pos.y > stage.land(p.pos, 0.0).y - 2.0 && stage.holds(p.pos, -1.0);
             let ahead = self.players.iter().flatten().any(|p| p.active() && come(p));
             let mut late = stage.late;
-            for (p, late) in self.players.iter_mut().zip(&mut late) {
+            for (i, (p, late)) in self.players.iter_mut().zip(&mut late).enumerate() {
                 let Some(p) = p.as_mut().filter(|p| p.active() && p.ground.is_some()) else { continue };
                 *late = if come(p) { 0 } else { *late + 1 };
                 if *late > LATE[usize::from(!ahead)] {
                     *late = 0;
                     p.catch(solo);
-                    p.safe = field.start() + Vec3::Y * RADIUS;
+                    // 그렝이의 층에서는 함께 늦은 둘이 한 점에 겹쳐 서지 않는다.
+                    let beside = if floor.place == crate::Place::Keep { Vec3::X * 1.4 * i as f32 } else { Vec3::ZERO };
+                    p.safe = field.start() + beside + Vec3::Y * RADIUS;
                 }
             }
             stage.late = late;

@@ -1414,7 +1414,9 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         heard.push(Effect::Thud);
     }
     if let Some(n) = before.fell(world).filter(|n| *n > 0) {
-        heard.extend(fx::CHAIN.contains(&n).then_some(Effect::Blast));
+        // 그렝이는 터지지 않고 돌짐이 쏟아진다. 턱을 들이받는 소리(48 + 4)다.
+        let fall = if world.place() == Place::Keep { Effect::Cue(works::lane(Place::Keep), 52) } else { Effect::Blast };
+        heard.extend(fx::CHAIN.contains(&n).then_some(fall));
         heard.extend((n == fx::CHAIN[3] + 8).then_some(Effect::Fanfare));
     }
     // 멈춘 동안에는 지난 틱의 일이 그대로 남아 있으므로 다시 듣지 않는다.

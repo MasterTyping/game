@@ -4,6 +4,7 @@
 use glam::{Quat, Vec3};
 
 use crate::boss::{Arena, Beat, Boss, Hazard, HazardKind, Prop, PropKind, Touch};
+use crate::camera::{Shot, View};
 use crate::castle::Floor;
 use super::{FOOT, tale};
 use crate::tale::HANDS;
@@ -34,12 +35,16 @@ const MOST: usize = 3;
 /// 밀고 가다 턱이나 기둥이나 바닥의 끝에서 멎어 비틀거리는 틱과, 쳐 보낼 돌에 걸려 넘어졌을 때의 틱.
 const CRASH: u32 = 100;
 const TRIP: u32 = 170;
-/// 한 틱에 걷는 거리: 싸우며 다가갈 때, 다음 자리로 건너갈 때, 지게를 앞세워 밀 때.
+/// 한 틱에 걷는 거리: 싸우며 다가갈 때, 덮개돌 밑으로 갈 때, 몸을 낮추고 다음 자리로 서둘러 건널 때, 지게를 앞세워 밀 때.
 const WALK: f32 = 0.05;
 const STRIDE: f32 = 0.085;
+pub const HASTE: f32 = 0.15;
 pub(crate) const CHARGE: f32 = 0.25;
-/// 자리를 옮기기 전에 바닥을 두드리고 다리가 다 내려올 때까지 기다리는 틱.
-const BRIDGED: u32 = 130;
+/// 바닥을 두드리고 걷기 시작하는 틱과, 다리가 다 놓이는 틱. 그 전에 다리의 머리에 닿으면 기다린다.
+const LEAVES: u32 = 55;
+const BRIDGED: u32 = 120;
+/// 건너와서 들머리에서 이만큼 비켜 선다. 늦은 사람이 그의 몸속에 내려서지 않는다.
+const ASIDE: f32 = 7.0;
 /// 곱자의 발이 몸의 앞으로 나간 거리.
 pub const REACH: f32 = 0.9;
 /// 처음 무릎을 꿇고 틈을 재던 자리. 첫 자리의 가운데에서 잰다.
@@ -53,6 +58,8 @@ const LOOSE: u32 = 60;
 const ALONE: u32 = 600;
 /// 이만큼 혼자 붙들고 있으면 짝이 쉬는 것으로 보고 저절로 물려 있는다.
 const PATIENT: u32 = 180;
+/// 밀고 올 때 겨눈 사람과 이만큼은 떨어져서 달린다.
+const RUN: f32 = 11.0;
 /// 덮개돌을 끌어 올리는 틱, 아무도 풀지 못하면 내려놓는 틱, 줄에 묶인 틱.
 pub const HAULED: u32 = 45;
 const TIRED: u32 = 900;
@@ -207,6 +214,10 @@ pub(crate) fn level(l: &mut Level) {
     // 옛 섬에 열리던 과일은 이 물 위에 어울리지 않는다.
     l.fruits.clear();
     let floor = l.floor_mut();
+    // 옛 불 섬의 높은 눈은 이 저수조의 천장 들보 사이에 낀다. 들보 밑으로 내려 다가선다.
+    if let Some(Field { view: Some(View::Chase { shot, .. }), .. }) = floor.stage.fields.iter_mut().find(|f| f.phases.contains(&3)) {
+        *shot = Shot { back: 13.5, up: 10.5, ..*shot };
+    }
     let Some((b, field)) = floor.boss.as_mut().zip(floor.stage.field(0)) else { return };
     seat(b, field);
 }
@@ -216,6 +227,12 @@ pub(crate) fn seat(b: &mut Boss, field: &Field) {
     b.pos = field.mid + field.rot() * SEAT + Vec3::Y * super::foot::STANCE;
     (b.prev_pos, b.mark) = (b.pos, b.pos);
     b.face(field.start());
+}
+
+/// 건너온 그가 멎는 자리. 들머리의 맞은쪽으로 `ASIDE`만큼이고, 고리에서는 구멍을 돈다.
+fn berth(field: &Field) -> Vec3 {
+    let (floor, from) = (field.local(&[]), field.rot().inverse() * (field.start() - field.mid));
+    field.mid + field.rot() * floor.land(floor.circle(from, -from, ASIDE), 4.5)
 }
 
 /// 그가 걸어 건널 길과 턱과 붙들린 도르래를 한 틱 보낸다.
@@ -233,7 +250,7 @@ pub(crate) fn step(w: &mut World) {
     }
     let (fighting, moving) = (b.awake && alive, b.act == CHANGE && b.phase > 0);
     if fighting && moving {
-        b.mark = road(&floor.stage, b.pos);
+        b.mark = road(&floor.stage, b.pos, b.ticks >= BRIDGED);
     }
     // 그가 다 건너기 전에는 지나온 자리가 무너지지 않는다.
     floor.stage.held = fighting && moving && floor.stage.field(phase).is_some_and(|f| !f.holds(b.pos));
@@ -274,11 +291,13 @@ pub(crate) fn step(w: &mut World) {
             }
         }
     }
-    // 겹친 동작으로도 세운다. 세기만큼 40틱 사이를 두고 하나씩이다.
-    let acts = [(b.act, b.level, b.ticks)].into_iter().chain(b.over.iter().map(|o| (o.act, o.level, o.ticks)));
-    let due = acts.filter(|a| a.0 == SILL && a.2 % LINED == 1 && a.2 / LINED < a.1).map(|a| a.2 / LINED).next();
+    // 겹친 동작으로도 세운다. 세기만큼 40틱 사이를 두고 하나씩이고, 돌아서서 다시 밀 때는 다시 세운다.
+    let acts = [(b.act, b.level, b.ticks)].into_iter().chain(b.over.iter().map(|o| (o.act, o.level, if b.act == RUSH { b.ticks } else { o.ticks })));
+    let due = acts.filter(|a| a.0 == SILL).filter_map(|a| Some((a.1, a.2.checked_sub(lays(b, a.1))?))).find(|a| a.1 % LINED == 1 && a.1 / LINED < a.0).map(|a| a.1 / LINED);
     if let Some(n) = due.filter(|_| b.dazed == 0 && fighting) && !feet.is_empty() {
-        let sill = lay(&floor.stage, feet[n as usize % feet.len()], b.pos);
+        // 밀고 올 때는 겨눈 사람의 앞이고, 아니면 사람마다 돌아가며 세운다.
+        let near = feet.iter().copied().min_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos))).filter(|_| b.act == RUSH);
+        let sill = lay(&floor.stage, near.unwrap_or(feet[n as usize % feet.len()]), &feet, b.pos);
         if let Some(free) = sills.iter_mut().find(|s| s.is_none()) {
             *free = sill;
         }
@@ -341,27 +360,34 @@ pub(crate) fn step(w: &mut World) {
 }
 
 /// 자리를 옮기는 그가 다음으로 디딜 데. 앞 자리에서는 가운데의 구멍을 돌아 다리의 머리로 가고, 거기서부터는 사람과 같은 길을 건넌다.
-fn road(stage: &Stage, at: Vec3) -> Vec3 {
+fn road(stage: &Stage, at: Vec3, bridged: bool) -> Vec3 {
     let Some(next) = stage.field(stage.phase) else { return at };
     let gate = next.paths.first().and_then(|p| p.first()).copied().unwrap_or(next.mid);
+    if !bridged && gate.distance(at.with_y(gate.y)) < 3.0 {
+        return at;
+    }
     let old = next.phases.start.checked_sub(1).and_then(|n| stage.field(n)).filter(|f| f.holds(at) && gate.distance(at.with_y(gate.y)) > 1.5 && at.distance(next.mid) > gate.distance(next.mid));
     if let Some(f) = old {
         let inside = |p: Vec3| f.rot().inverse() * (p - f.mid);
         return (f.mid + f.rot() * f.local(&[]).circle(inside(at), inside(gate), 1.0)).with_y(at.y);
     }
-    let halfway = || next.mid + next.rot() * next.local(&[]).land((next.rot().inverse() * (at - next.mid)) * 0.5, 4.5);
-    stage.guide(at).unwrap_or_else(halfway).with_y(at.y)
+    stage.guide(at).unwrap_or_else(|| berth(next)).with_y(at.y)
+}
+
+/// 겹친 턱에 먹줄을 긋기 시작하는 틱. 밀고 올 때는 마지막 턱이 길을 굳히는 틱에 그어져, 비켜난 사람 대신 제가 들이받는다.
+fn lays(b: &Boss, level: u32) -> u32 {
+    if b.act == RUSH { (heart::wind_up(b) + WIND_UP - LOCK).saturating_sub(LINED * (level - 1)) } else { 0 }
 }
 
 /// `prey`의 앞에 세울 턱. 두 팔이 사람을 비켜 `from` 쪽으로 벌어져 사람은 늘 트인 쪽에 있다. 팔이 땅 밖이나 기둥으로 나가지 않는 데를 찾고, 없으면 세우지 않는다.
-fn lay(stage: &Stage, prey: Vec3, from: Vec3) -> Option<Sill> {
+fn lay(stage: &Stage, prey: Vec3, feet: &[Vec3], from: Vec3) -> Option<Sill> {
     let to = (from - prey).with_y(0.0).normalize_or(Vec3::X);
     let spots = [0.0, 2.0, -3.0, 4.0, -5.0, -7.0].into_iter().flat_map(|far| [0.0, 2.5, -2.5, 5.0, -5.0].map(|aside| (far, aside)));
     let spots = spots.flat_map(|(far, aside)| [0.0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6].map(|turn| (far, aside, turn)));
     spots.map(|(far, aside, turn)| {
         let at = stage.land(prey + to * (BEFORE + far) + to.cross(Vec3::Y) * aside, 1.0);
         Sill { at, turn: Quat::from_rotation_y(turn) * Quat::from_rotation_arc(Vec3::new(1.0, 0.0, 1.0).normalize(), to), ticks: 0 }
-    }).find(|s| s.gap(from) > 1.5 && s.gap(prey) > 1.0 && [Vec3::X, Vec3::Z].iter().all(|&arm| (0..=4).all(|n| {
+    }).find(|s| s.gap(from) > 1.5 && feet.iter().all(|&p| s.gap(p) > 1.0) && [Vec3::X, Vec3::Z].iter().all(|&arm| (0..=4).all(|n| {
         let p = s.at + s.turn * arm * (ARM * n as f32 / 4.0);
         stage.holds(p, THIN) && stage.post(p, 0.5).is_none()
     })))
@@ -416,17 +442,17 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     let done = match b.act {
         CHANGE => {
             b.shield = b.shield.max(5);
-            let there = b.phase == 0 || a.stage.holds(b.pos, 4.0);
-            if there || t < BRIDGED {
+            let there = b.phase == 0 || a.stage.holds(b.pos, 4.0) && b.pos.distance(b.mark) < 1.0;
+            if there || t < LEAVES {
                 b.face(prey);
             } else {
                 let to = b.mark;
-                walk(b, a, to, STRIDE);
+                walk(b, a, to, HASTE);
             }
             if there {
                 heart::taunt(b, a);
             }
-            there && (t > 95 && a.gathered() || t > heart::AWAIT + BRIDGED)
+            there && (t > 95 && a.gathered() || t > heart::AWAIT)
         }
         DRIFT => {
             stroll(b, a, prey);
@@ -490,9 +516,14 @@ fn rush(b: &mut Boss, a: &mut Arena, prey: Vec3) -> bool {
     let (t, ready) = (b.ticks, heart::wind_up(b));
     let wide = b.radius * 0.7;
     let clear = |p: Vec3| a.stage.holds(p, 2.0) && a.stage.post(p, wide).is_none();
-    if t <= ready {
+    let far = b.pos.distance(prey);
+    let open = (1..(far * 2.0) as u32).all(|n| clear(b.pos.move_towards(prey, n as f32 * 0.5)));
+    if t <= ready && !open {
+        // 사이에 구멍이나 기둥이 있으면 곧게 밀 수 있는 데로 먼저 돌아간다.
+        walk(b, a, a.stage.land(prey, 2.0), STRIDE);
+    } else if t <= ready {
         b.face(prey);
-        let by = if t <= RETREAT { -WALK } else { match (t - RETREAT) % FEINT { 24..30 => 0.1, 30..36 => -0.1, _ => 0.0 } };
+        let by = if t <= RETREAT { if far < RUN { -STRIDE } else { -WALK } } else { match (t - RETREAT) % FEINT { 24..30 => 0.1, 30..36 => -0.1, _ => 0.0 } };
         let next = b.pos + b.facing * by;
         if clear(next) {
             b.pos = next;
@@ -602,7 +633,7 @@ fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
             t > 24 + 68 * level + 20
         }
         // 턱은 `step`이 세운다.
-        SILL => t > LINED * level + 20,
+        SILL => b.act != RUSH && t > LINED * level + 20,
         _ => played(b, a, act, level, t),
     }
 }
@@ -696,19 +727,25 @@ mod tests {
         }
     }
 
-    /// 혼자든 둘이든 봇이 이기고 두레박까지 가 층을 끝낸다. 턱도 여러 번 선다.
+    /// 혼자든 둘이든 봇이 이기고 두레박까지 가 층을 끝낸다. 제 턱도 거듭 들이받는다.
     #[test]
     fn beaten_by_anyone() {
         for players in ALL {
             let mut w = wake(players, 11, 0.0);
-            let mut sills = 0;
+            let (mut sills, mut rams) = (0, 0);
             while w.finished.is_none() {
+                let stood = w.level.floor_mut().fort.duel.sills;
+                let dazed = w.level.floor_mut().boss.as_ref().map_or(0, |b| b.dazed);
                 w.step([w.bot(0), w.bot(1)]);
+                let floor = w.level.floor_mut();
+                // 서 있던 턱이 그가 비틀거리기 시작한 틱에 내려앉았으면 제 턱을 들이받은 것이다.
+                let sunk = stood.iter().zip(&floor.fort.duel.sills).any(|(old, new)| old.zip(*new).is_some_and(|(old, new)| old.risen() == 1.0 && new.ticks > old.ticks + 1));
+                rams += u32::from(sunk && floor.boss.as_ref().is_some_and(|b| b.dazed > dazed));
                 sills = sills.max(w.level.floor_mut().fort.duel.sills.iter().flatten().count());
                 assert!(w.time() < 60 * 480, "{players:?} {:?}", w.level.floor_mut().boss.as_ref().map(|b| (b.hp, b.phase, b.act)));
             }
-            println!("{players:?} {}초, 떨어짐 {}, 턱 {sills}", w.time() / 60, w.falls);
-            assert!(sills > 1 && w.party.cleared.contains(&Place::Keep));
+            println!("{players:?} {}초, 떨어짐 {}, 턱 {sills}, 들이받음 {rams}", w.time() / 60, w.falls);
+            assert!(sills > 1 && rams > 1 && w.party.cleared.contains(&Place::Keep));
         }
     }
 
@@ -743,29 +780,37 @@ mod tests {
         }
     }
 
-    /// 혼자서도 둘이서도, 짝이 놀아도, 세 번의 자리 바꿈마다 그가 먼저 건너가고 사람이 따라가 싸움이 이어진다.
+    /// 혼자서도 둘이서도, 누가 놀고 있어도, 세 번의 자리 바꿈마다 싸움이 이어진다. 먼저 건너간 사람은 300틱 넘게 기다리지 않고, 늦은 사람은 그의 몸속에 내려서지 않는다.
     #[test]
-    fn every_field_is_reached() {
-        for players in ALL {
+    fn waits_are_short() {
+        for (players, plays) in ALL.map(|p| (p, [true; 2])).into_iter().chain([[true, false], [false, true], [false; 2]].map(|plays| (ALL[2], plays))) {
             for phase in [3, 6, 8] {
                 let mut w = arena(Place::Keep, phase - 1, players);
                 (0..120).for_each(|_| w.step([w.bot(0), w.bot(1)]));
                 let b = w.level.floor_mut().boss.as_mut().unwrap();
                 b.hp = b.max * (1.0 - phase as f32 / 10.0) - 1.0;
                 b.shield = 0;
-                let mut ticks = 0;
+                let (mut ticks, mut came) = (0, None);
                 loop {
-                    w.step([w.bot(0), w.bot(1)]);
+                    w.step([0, 1].map(|i| if plays[i] { w.bot(i) } else { Input::IDLE }));
                     ticks += 1;
                     let floor = w.level.floor.as_ref().unwrap();
                     let b = floor.boss.as_ref().unwrap();
+                    let next = floor.stage.field(phase as u32).unwrap();
+                    if came.is_none() && w.players.iter().flatten().all(|p| next.holds(p.pos)) {
+                        came = Some(ticks);
+                    }
                     if b.phase as usize >= phase && b.act != CHANGE {
+                        for p in w.players.iter().flatten() {
+                            assert!((p.pos - b.pos).with_y(0.0).length() > b.radius + RADIUS, "{players:?} {plays:?} {phase} {} {}", p.pos, b.pos);
+                        }
                         assert!(floor.stage.holds(b.pos, 2.0) && floor.stage.post(b.pos, 0.2).is_none(), "{players:?} {phase} {}", b.pos);
                         break;
                     }
                     assert!(ticks < 60 * 45, "{players:?} {phase} {:?}", (b.phase, b.act, b.ticks, b.pos - AXIS[FOOT], floor.stage.guide(b.pos)));
                 }
-                println!("{players:?} {phase}단계로 {}초", ticks / 60);
+                println!("{players:?} {plays:?} {phase}단계로 {ticks}틱, 닿은 때 {came:?}");
+                assert!(plays != [true; 2] || ticks - came.unwrap() <= 300);
             }
         }
     }

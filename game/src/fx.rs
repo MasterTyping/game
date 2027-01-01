@@ -777,6 +777,8 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 out[first..].iter_mut().for_each(|s| s.color = (hex(GUARD) * 2.2).extend(1.0));
                 ring(out, at, 1.8, GUARD, run(16.0));
             }
+            // 그렝이는 돌짐째 주저앉는다. 빛이 아니라 돌가루와 돌조각이 튄다.
+            Event::Broken | Event::Downed if world.place() == Place::Keep => cave(out, at - Vec3::Y, age, seed),
             Event::Broken | Event::Downed => {
                 impact(out, at, 5.0, 0xffd76a, run(36.0), seed);
                 sparks(out, at, age, (30, 9.0), seed);
@@ -793,8 +795,8 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 out[first..].iter_mut().for_each(|i| i.model *= Mat4::from_scale(Vec3::new(0.16, 2.2, 0.16)));
             }
             Event::Weak(_) => {
-                // 비틀거리는 너새는 줄줄이 맞는다. 불꽃이 가는 몸을 덮지 않게 줄인다.
-                let size = if nest::here(world) { 0.45 } else { 1.0 };
+                // 비틀거리는 너새와 그렝이는 줄줄이 맞는다. 불꽃이 가는 몸을 덮지 않게 줄인다.
+                let size = if nest::here(world) || world.place() == Place::Keep { 0.45 } else { 1.0 };
                 impact(out, at, 3.4 * size, 0xff9a3c, run(22.0), seed);
                 sparks(out, at, age, (16, 6.5), seed);
                 ring(out, at, 3.6 * size, 0xffc65a, run(26.0));
@@ -906,6 +908,13 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 glory(out, at - Vec3::Y * 0.8, 0xfff0a8, run(80.0), seed);
                 ring(out, at, 7.0, 0xfff0a8, run(36.0));
             }
+            // 진 그렝이는 터지지 않는다. 등의 돌이 잇따라 쏟아지며 먼지가 인다.
+            Event::Fanfare if world.place() == Place::Keep => {
+                for (n, beat) in (0..).zip(CHAIN).filter(|c| age >= c.1 as f32) {
+                    let side = Quat::from_rotation_y(random(seed) * TAU + n as f32 * 2.6) * Vec3::X * 0.9;
+                    cave(out, at - Vec3::Y + side, age - beat as f32, seed + n * 7);
+                }
+            }
             Event::Fanfare => {
                 // 골렘과 공주는 져서 땅으로 내려앉으므로 터지는 자리도 따라 내려간다.
                 let sinks = matches!(world.place(), Place::Crystal | Place::Throne | Place::Glass);
@@ -965,6 +974,17 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
 pub fn nearest(world: &World, at: Vec3, t: f32) -> Vec3 {
     let bodies = world.players.iter().flatten().filter(|p| p.active()).map(|p| p.prev_pos.lerp(p.pos, t));
     bodies.min_by(|a, b| a.distance(at).total_cmp(&b.distance(at))).unwrap_or(at)
+}
+
+/// 돌짐이 바닥에 쏟아진 자리의 먼지와 돌조각.
+fn cave(out: &mut Vec<Instance>, foot: Vec3, age: f32, seed: u32) {
+    let p = age / 44.0;
+    for i in 0..if p < 1.0 { 12 } else { 0 } {
+        let way = Quat::from_rotation_y(i as f32 * TAU / 12.0 + random(seed + i)) * Vec3::X;
+        puff(out, foot + way * (1.0 + 2.2 * p.sqrt()) + Vec3::Y * 0.8 * p * random(seed + i), 1.5, hex(crate::greng::DUST), (seed + i, p));
+    }
+    crate::greng::chips(out, foot + Vec3::Y * 0.4, age, (16, 0.24), seed);
+    sparks(out, foot + Vec3::Y, age, (10, 5.0), seed);
 }
 
 /// 크게 터지는 불.

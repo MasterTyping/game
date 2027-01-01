@@ -1068,7 +1068,9 @@ impl World {
             let Some(p) = &self.players[i] else { continue };
             // 옮겨 다니는 무대에서는 자리마다 화면이 다르다. 건너가는 동안에는 가야 할 자리를 보는 보통 화면이다.
             let here = duo.map_or(p.pos, |[a, b]| a.midpoint(b));
-            let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
+            // 그렝이가 걸어서 건너오는 동안은 그 자리의 화면 대신 오는 그를 본다.
+            let coming = floor.is_some_and(|f| f.place == Place::Keep && f.stage.held);
+            let field = || floor.filter(|f| !self.calm && !coming && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
             let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::belfry::porch::lead(self, i, view))).or_else(field);
             // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
@@ -1113,6 +1115,8 @@ impl World {
                         Some(_) if nest && beside.is_some() => Way::Hub(here + beside.unwrap_or_default() * 100.0),
                         // 너새는 사람의 바깥쪽에 서서 당긴다. 화면의 가운데에서 재면 그 등 뒤에서 보게 되므로 사람에게서 잰 쪽을 멀리 적는다.
                         Some(hub) if nest => Way::Hub(rival.map_or(hub, |foe| here + (hub.lerp(foe, NEST_LEAN) - here) * 100.0)),
+                        // 건너가는 사람은 다음 자리를, 먼저 닿은 사람은 다리로 오는 그를 마주 본다.
+                        Some(hub) if coming => Way::Hub(rival.filter(|_| f.stage.guide(here).is_none()).map_or(hub, |foe| here + (foe - here) * 100.0)),
                         Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
                         None => rival.map_or(Way::Line(ahead), Way::Foe),
                     };
@@ -1161,8 +1165,10 @@ impl World {
                     camera.knot = [goal, Vec3::ZERO];
                 }
                 // 너새는 키가 커서 가운데만 담으면 머리나 발이 판에 가린다.
-                let spots = [a, b, foe, middle + camera.knot[0], foe + Vec3::Y * 1.6, foe - Vec3::Y * 1.6];
-                Some(shown.embrace(around(&camera, middle), &spots[..if nest { 6 } else { 3 }]))
+                // 그렝이는 머리 위에 덮개돌까지 매달므로, 위쪽 판 밑으로 내려오게 그만큼 위를 담는다.
+                let keep = floor.is_some_and(|f| f.place == Place::Keep);
+                let spots = [a, b, foe, middle + camera.knot[0], foe + Vec3::Y * if keep { 3.0 } else { 1.6 }, foe - Vec3::Y * 1.6];
+                Some(shown.embrace(around(&camera, middle), &spots[..if nest || keep { 6 } else { 3 }]))
             } else if let ([Some(a), Some(b)], true, View::Chase { .. } | View::Side { .. }) = (pair, joint, shown) {
                 let middle = a.midpoint(b);
                 Some((middle, shown.wide(around(&camera, middle), b - a)))
@@ -1753,12 +1759,10 @@ mod tests {
                     }
                     // 보스가 먼저 다음 섬으로 달아나고 사람이 뒤따라 건너는 동안은 싸움이 아니다.
                     let crossing = |p: &Player| w.level.floor.as_ref().is_some_and(|f| f.stage.guide(p.pos).is_some());
-                    // 그렝이는 걸어서 건너므로 사람이 앞설 수도 있다.
-                    let walking = place == Place::Keep && w.level.floor.as_ref().is_some_and(|f| f.stage.guide(boss).is_some());
                     // 둘이 싸우는 동안에는 언제나 한 화면이고 두 화면의 카메라는 같다.
                     assert_eq!(w.one_screen, people == 2, "{place:?} {}", w.tick);
                     assert!(people == 1 || pose(&w, 0) == pose(&w, 1), "{place:?} {}", w.tick);
-                    for i in (0..people).filter(|&i| !walking && w.players[i].as_ref().is_some_and(|p| p.active() && !crossing(p))) {
+                    for i in (0..people).filter(|&i| w.players[i].as_ref().is_some_and(|p| p.active() && !crossing(p))) {
                         all += 1;
                         let pose = w.cameras[i].pose();
                         far = far.max(pose.eye.distance(at(&w, i)));

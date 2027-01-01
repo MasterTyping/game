@@ -31,6 +31,8 @@ const WICK: Vec3 = Vec3::new(-0.95, 1.56, -0.68);
 
 /// 돌가루와 먹과 쇠와, 곧 닥칠 자리를 알리는 등불의 빛깔.
 pub const DUST: u32 = 0xb49a78;
+const SMOKE: u32 = 0x4a443e;
+const LIME: u32 = 0xe9dcc0;
 const INK: u32 = 0x14110f;
 const STEEL: u32 = 0x5a5350;
 const WARN: u32 = 0xffa040;
@@ -88,9 +90,9 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
             let out = if b.act == HANDS { soft(b.ticks as f32 / 45.0) } else { 0.0 };
             down.mix(stance("offer"), out)
         }
-        _ if m.talk => rest,
-        // 깨우기 전에는 엎드려 돌의 틈을 잰다.
+        // 말을 걸러 일어서기 전에는 두 사람이 들어서며 말하는 동안에도 엎드려 돌의 틈을 잰다.
         _ if !b.awake => stance("measure").clone(),
+        _ if m.talk => rest,
         _ if b.dazed > 0 => stance("kneel").mix(&rest, soft((26.0 - b.dazed as f32) / 26.0)),
         Some((kind, s, hold)) => stroke(rest, kind, s, hold),
         None => match (shoving(b), &kit(Who::Greng).gait) {
@@ -101,7 +103,11 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
                 bent.mix_by(&step, |i| if legs(i) { going } else { going * (1.0 - low) })
             }
             _ if b.act == act::PAIR && (b.guard || b.ticks > 1) => rest.mix(stance("pull"), soft(b.ticks as f32 / 20.0)),
-            (_, Some(gait)) => rest.mix(&walk(kit(Who::Greng), gait, m.far), going),
+            (_, Some(gait)) => {
+                // 다리를 건널 때는 몸을 낮추고 짐을 앞세워 서두른다.
+                let bent = rest.mix(stance("shove"), if b.act == act::CHANGE { 0.55 * soft((speed - 4.0) / 3.0) } else { 0.0 });
+                bent.mix(&walk(kit(Who::Greng), gait, m.far), if b.act == act::CHANGE { going * 0.6 } else { going })
+            }
             _ => rest,
         },
     };
@@ -176,10 +182,57 @@ fn block(out: &mut Vec<Instance>, at: Vec3, turn: Quat, size: Vec3, seed: u32) {
     out.push(instance(shape, at - turn * Vec3::Y * 0.49 * size.y, turn, size, Vec3::new(2.5, 2.25, 1.95).extend(1.0), PLAIN));
 }
 
+/// 튀는 돌조각. 둥근 알갱이가 아니라 모난 돌이다.
+pub fn chips(out: &mut Vec<Instance>, at: Vec3, age: f32, count: (u32, f32), seed: u32) {
+    let first = out.len();
+    fx::rubble(out, at, age, count, DUST, seed);
+    for i in &mut out[first..] {
+        (i.shape, i.color) = (KeeCurb0 as u32, Vec3::new(2.5, 2.25, 1.95).extend(1.0));
+    }
+}
+
 /// 두 점 사이에 박힌 나무. 모형의 길이는 1이다.
 fn timber(out: &mut Vec<Instance>, from: Vec3, to: Vec3, thick: f32) {
     let way = to - from;
     out.push(instance(GlaTimber, from, Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y)), Vec3::new(thick, way.length().max(0.01), thick), Vec3::ONE.extend(1.0), PLAIN));
+}
+
+/// 석회로 그은 금. 때가 가까울수록(`near`) 등불 빛으로 밝아져 어두운 바닥에서도 읽힌다.
+fn limed(out: &mut Vec<Instance>, from: Vec3, to: Vec3, wide: f32, near: f32) {
+    let way = to - from;
+    let color = (hex(LIME) * 0.55).lerp(hex(WARN) * 1.5, near * near);
+    out.push(instance(Box, from.midpoint(to) + Vec3::Y * 0.02, Quat::from_rotation_arc(Vec3::Z, way.normalize_or(Vec3::Z)), Vec3::new(wide, 0.012, way.length().max(0.01)), color.extend(1.0), GLOW));
+}
+
+/// 덮칠 띠. 두 가장자리에 금이 그어지고, 그 사이를 깎아 낼 자리처럼 빗금이 `near`만큼 채운다.
+fn hatched(out: &mut Vec<Instance>, from: Vec3, way: Vec3, (long, half): (f32, f32), near: f32) {
+    let way = way.normalize_or(Vec3::X);
+    let side = way.cross(Vec3::Y) * half;
+    for s in [side, -side] {
+        limed(out, from + s, from + s + way * long, 0.10, near);
+    }
+    let step = half.clamp(0.5, 1.1);
+    for n in 0..(long * near / step) as u32 {
+        let at = from + way * (n as f32 * step);
+        let slant = way * (half * 0.9).min(long - n as f32 * step);
+        limed(out, at - side * 0.86, at + side * 0.86 + slant, 0.05, near);
+    }
+}
+
+/// 돌이 떨어질 자리. 걸음쇠로 그린 동그라미와 가운데의 열십자이고, 안쪽 동그라미가 바깥에 닿을 때 떨어진다. 위에서는 돌가루가 먼저 흘러내린다.
+fn compass(out: &mut Vec<Instance>, spot: Vec3, wide: f32, near: f32) {
+    let on = |i: u32, n: u32, r: f32| spot + Quat::from_rotation_y(i as f32 * TAU / n as f32) * Vec3::X * r;
+    for (n, r, thick) in [(18, wide * 0.5, 0.11), (12, wide * 0.5 * near, 0.07)] {
+        (0..n).for_each(|i| limed(out, on(i, n, r), on(i + 1, n, r), thick, near));
+    }
+    for i in 0..2 {
+        limed(out, on(i, 4, wide * 0.16), on(i + 2, 4, wide * 0.16), 0.06, near);
+    }
+    let seed = (spot.x * 13.0 + spot.z * 29.0) as i32 as u32;
+    for k in 0..2 {
+        let p = (near * 2.5 + 0.5 * k as f32).fract();
+        fx::puff(out, spot + Vec3::Y * 4.5 * (1.0 - p * p), 0.5, hex(DUST), (seed.wrapping_add(k), p));
+    }
 }
 
 /// 바닥에 친 먹줄.
@@ -201,7 +254,7 @@ pub fn omen(out: &mut Vec<Instance>, b: &Boss, floor: &Floor, at: Vec3, time: f3
         let near = (b.ticks - wind_up(b)) as f32 / act::WIND_UP as f32;
         let (from, long) = (at.with_y(floor.stage.ground() + 0.03), at.distance(b.mark) + b.radius);
         let side = b.facing.cross(Vec3::Y) * b.radius;
-        fx::lane(out, from, b.facing, (long, b.radius), (hex(WARN), 0.45 + 0.4 * near), near);
+        hatched(out, from, b.facing, (long, b.radius), near);
         for side in [side, -side] {
             inked(out, from + side, from + side + b.facing * long * (near * 2.0).min(1.0), 0.07);
         }
@@ -216,16 +269,18 @@ fn hoist(out: &mut Vec<Instance>, b: &Boss, floor: &Floor, at: Vec3, time: f32) 
     let side = inward.cross(Vec3::Y);
     let back = foot - inward * 1.5;
     let fallen = b.chain.is_some();
-    // 줄을 당기기 시작하면 두 다리 기둥이 서고 돌이 딸려 올라간다.
+    // 줄을 당기기 시작하면 두 다리 기둥이 서고 돌이 딸려 올라간다. 뒤에서 보아도 그를 가리지 않게 셋째 다리 대신 버팀줄로 당긴다.
     let up = if b.guard || fallen { 1.0 } else { soft((b.ticks as f32 - 4.0) / (HAULED as f32 - 4.0)) };
     if up <= 0.0 {
         return;
     }
     let gin = back + Vec3::Y * 7.4 * up + inward * 1.1;
-    for s in [-2.6, 2.6] {
-        timber(out, back + side * s, gin + side * s * 0.06, 1.0);
+    for s in [-3.3, 3.3] {
+        timber(out, back + side * s, gin + side * s * 0.05, 0.85);
     }
-    timber(out, back - inward * 2.6, gin, 0.8);
+    let stay = back - inward * 2.6;
+    timber(out, stay - Vec3::Y * 0.1, stay - inward * 0.3 + Vec3::Y * 0.6, 0.6);
+    cord(out, CordRope, stay - inward * 0.2 + Vec3::Y * 0.45, gin, 1.0);
     let guards: Vec<&Prop> = floor.props.iter().filter(|p| p.kind.guards()).collect();
     let stopped = guards.iter().filter(|p| p.down > 0).count() as f32;
     // 내려앉은 돌은 발을 땅에 박고 그의 뒤에 기댄다.
@@ -275,15 +330,33 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, (floor, time, t): (
             }
             if h.vel.y < -1.0 && at.y > ground + 0.5 {
                 let left = (at.y - ground - 0.5) / -h.vel.y;
-                fx::mark(out, (at + h.vel * left).with_y(ground), h.size * 2.4, 1.0 - left.min(1.0));
+                compass(out, (at + h.vel * left).with_y(ground), h.size * 2.4, 1.0 - left.min(1.0));
             }
         }
-        HazardKind::Beam => line(out, h, at.with_y(ground + 0.03), t),
+        HazardKind::Beam => line(out, h, at.with_y(ground + 0.03), &floor.stage, t),
         HazardKind::Ring => heave(out, h, at.with_y(ground), &floor.stage, t),
+        HazardKind::Flame => {
+            // 판돌 밑에 묻힌 숯이 달아오르며 틈으로 연기가 샌다. 둘레의 금 안이 타는 자리다.
+            let near = (h.ticks as f32 / h.wait.max(1) as f32).min(1.0);
+            let on = |x: f32, z: f32| h.pos + Vec3::new(x, 0.09, z) * Vec3::new(h.size, 1.0, h.size);
+            for (from, to) in [((-1.0, -1.0), (1.0, -1.0)), ((1.0, -1.0), (1.0, 1.0)), ((1.0, 1.0), (-1.0, 1.0)), ((-1.0, 1.0), (-1.0, -1.0))] {
+                limed(out, on(from.0, from.1), on(to.0, to.1), 0.12, near);
+            }
+            if h.ticks < h.wait {
+                fx::embers(out, h.pos + Vec3::Y * 0.09, h.size * 2.0, 0.1 + 0.45 * near, false);
+                let seed = (h.pos.x * 3.0 + h.pos.z * 17.0).abs() as u32;
+                for k in 0..5 {
+                    let p = (time * 0.7 + random(seed + k)).fract();
+                    let spot = on(1.6 * random(seed + k + 20) - 0.8, 1.6 * random(seed + k + 40) - 0.8);
+                    fx::puff(out, spot + Vec3::Y * 1.8 * p, 1.1, hex(SMOKE), (seed + k, 1.0 - (1.0 - p) * near));
+                }
+            }
+            crate::heart::isles::blaze(out, h);
+        }
         HazardKind::Wave => swell(out, h, at, Danger::Tear, 0x4f7f8c),
         HazardKind::Rock => {
             let part = h.sunk(t);
-            fx::mark(out, at, h.size * 2.4, (h.ticks as f32 / h.life as f32).min(1.0));
+            compass(out, at, h.size * 2.4, (h.ticks as f32 / h.life as f32).min(1.0));
             let pack = floor.boss.as_ref().map(|b| b.prev_pos.lerp(b.pos, t) + Vec3::Y * 1.7 - b.facing * 0.5).filter(|_| thrown(h));
             // 짐에서 튀어 오른 돌은 포물선을 그리고, 갱의 비계에서 떨어지는 것은 곧게 떨어진다.
             let spot = pack.map_or(at + Vec3::Y * h.height(), |from| from.lerp(at + Vec3::Y * 0.5, part) + Vec3::Y * 13.0 * part * (1.0 - part));
@@ -300,7 +373,7 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, (floor, time, t): (
     true
 }
 
-/// 달구질에 밀려 퍼지는 고리. 지나가는 자리의 판돌이 차례로 들썩인다. 판돌은 제자리에 있고 맞는 데는 호박빛 띠다.
+/// 달구질에 밀려 퍼지는 고리. 지나가는 자리의 판돌이 차례로 들썩인다. 판돌은 제자리에 있고 맞는 데는 두 금 사이다.
 fn heave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, stage: &sim::arena::Stage, t: f32) {
     const ROW: f32 = 0.95;
     let reach = h.size + h.grow * sim::DT * t;
@@ -331,28 +404,31 @@ fn heave(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, stage: &sim::arena::Stag
     }
     let count = (reach * 2.6).clamp(14.0, 56.0) as u32;
     for i in 0..count {
-        let turn = Quat::from_rotation_y(i as f32 * TAU / count as f32);
-        let spot = at + turn * Vec3::X * reach;
-        if stage.holds(spot, 0.0) {
-            let half = (reach + RING_WIDTH) * (PI / count as f32).tan();
-            fx::lane(out, spot - turn * Vec3::X * RING_WIDTH + Vec3::Y * 0.04, turn * Vec3::X, (RING_WIDTH * 2.0, half), (hex(WARN), 0.6), 0.0);
+        let on = |i: u32, r: f32| at + Quat::from_rotation_y(i as f32 * TAU / count as f32) * Vec3::X * r;
+        if stage.holds(on(i, reach), 0.0) {
+            // 갈라지는 두 금이 맞는 폭이다. 앞의 금이 더 밝다.
+            limed(out, on(i, reach + RING_WIDTH) + Vec3::Y * 0.04, on(i + 1, reach + RING_WIDTH) + Vec3::Y * 0.04, 0.16, 1.0);
+            limed(out, on(i, (reach - RING_WIDTH).max(0.0)) + Vec3::Y * 0.04, on(i + 1, (reach - RING_WIDTH).max(0.0)) + Vec3::Y * 0.04, 0.08, 0.5);
         }
     }
 }
 
 /// 먹줄. 바닥에 먹이 먼저 비치고, 무릎 높이로 팽팽히 당겨졌다가 퉁겨지며 먹가루가 터진다.
-fn line(out: &mut Vec<Instance>, h: &Hazard, foot: Vec3, t: f32) {
-    let way = h.way * h.reach;
+fn line(out: &mut Vec<Instance>, h: &Hazard, foot: Vec3, stage: &sim::arena::Stage, t: f32) {
+    // 바닥의 끝에서 끝까지다. 물 위에는 못을 박지 못한다.
+    let on: Vec<f32> = (0..=(h.reach * 2.0) as u32).map(|n| n as f32 / 2.0).filter(|&n| stage.holds(foot + h.way * n, 0.0)).collect();
+    let Some((&from, &to)) = on.first().zip(on.last()) else { return };
+    let (foot, way) = (foot + h.way * from, h.way * (to - from));
     let now = h.ticks as f32 + t;
     let near = (now / h.wait.max(1) as f32).min(1.0);
     inked(out, foot, foot + way * (near * 3.0).min(1.0), 0.06);
     if h.life < h.wait {
         // 치지 않는 줄. 곧 무언가 들이칠 자리다.
-        fx::lane(out, foot, way, (way.length(), 0.5), (hex(WARN), 0.35 + 0.3 * near), near);
+        hatched(out, foot, way, (way.length(), 0.5), near);
         return;
     }
     let live = h.ticks >= h.wait;
-    fx::lane(out, foot, way, (way.length(), h.size), (hex(WARN), if live { 0.9 } else { 0.35 + 0.4 * near }), near);
+    hatched(out, foot, way, (way.length(), h.size), near);
     // 양 끝의 쇠못에 걸린 줄이 바닥에서 들린다.
     let high = Vec3::Y * (0.08 + 0.5 * soft((near - 0.45) / 0.4));
     let buzz = if live { 0.16 * ((now - h.wait as f32) * 2.4).sin() * (1.0 - (now - h.wait as f32) / 14.0).max(0.0) } else { 0.0 };
@@ -431,7 +507,7 @@ pub fn prop(out: &mut Vec<Instance>, p: &Prop, at: Vec3, floor: &Floor, time: f3
             let (way, part) = (p.vel.normalize_or(Vec3::X), (p.ticks as f32 / sim::clock::REV as f32).min(1.0));
             let waits = sim::clock::waits(p);
             if waits {
-                fx::lane(out, foot + Vec3::Y * 0.03, way, (sim::clock::TRACK * part, 0.82), (hex(WARN), 0.8), part);
+                hatched(out, foot + Vec3::Y * 0.03, way, (sim::clock::TRACK * part, 0.82), part);
             }
             let roll = Quat::from_rotation_arc(Vec3::X, way) * Quat::from_rotation_z(-if waits { 0.15 * (time * 9.0).sin() } else { at.dot(way) / p.size });
             for k in 0..6 {
@@ -541,6 +617,14 @@ mod tests {
             }
         }
         assert!(low > -0.08 && low < 0.08 && (0.12..0.3).contains(&high), "{rest} {low} {high}");
+        // 두 사람이 들어서며 말하는 동안에도 깨기 전에는 엎드려 있고, 깨어 말을 걸 때 선다.
+        let mut high = |awake: bool| {
+            b.awake = awake;
+            (0..60).for_each(|_| puppet.tick(&troupe, Some(&b), (true, false)));
+            puppet.bones(&troupe).1[kit.find("Head")].y
+        };
+        let [low, tall] = [high(false), high(true)];
+        assert!(low < tall - 0.4, "{low} {tall}");
         for (name, _) in STANCES {
             assert!(kit.place(stance(name)).iter().all(|m| m.w_axis.is_finite() && m.w_axis.truncate().length() < 6.0), "{name}");
         }
