@@ -12,7 +12,7 @@ use sim::castle::Place;
 use sim::folk::Who;
 use sim::keep::supper::MOTHER;
 use sim::tale::HANDS;
-use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LIFT, LOGS, BOULDER, NIGHT as FOURTH, OUTER, PILE, POT, RIM, SINK, STALL, STOREY, SUN, TABLE, TAUT, TOP, WALL, WIDE, balcony, lamps, peg, spot, turn};
+use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LIFT, LOGS, BOULDER, NIGHT as FOURTH, OUTER, PILE, POT, RIM, SINK, STALL, STOREY, SUN, TABLE, TAUT, TOP, WALL, WIDE, WINDOW, balcony, lamps, peg, spot, turn};
 
 use crate::dangmok;
 use crate::devices;
@@ -22,7 +22,7 @@ use crate::hall::{Lamp, Mood, Tone};
 use crate::keep::cellar::NIGHT;
 use crate::models::{hex, instance, random};
 use crate::puppet::{Hands, Look, Pose, Stage};
-use crate::render::{DRY, EARTH, GLOW, Instance, PLAIN};
+use crate::render::{DRY, EARTH, GLOW, Instance, PLAIN, SCAN};
 use crate::roof::{FLAME, RIDGES, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
@@ -317,6 +317,27 @@ pub fn surround(out: &mut Vec<Instance>) {
     }
 }
 
+/// 큰 창으로 내다보이지 않는 마을의 집과 나무를 뺀다. 벽에 가려도 그리는 값은 마당만큼 든다. 산과 성은 늘 둔다.
+pub fn behind(out: &mut Vec<Instance>, eyes: &[Vec3]) {
+    // 어느 집이나 나무도 넘지 않는 반지름.
+    const REACH: f32 = 13.0;
+    let [_, low, high, half] = WINDOW;
+    let pane = AXIS.z - WALL;
+    // 마을로 나간 눈은 다 본다.
+    if eyes.iter().any(|e| (*e - AXIS).with_y(0.0).length() > WALL - 0.5) {
+        return;
+    }
+    out.retain(|i| {
+        let at = i.model.w_axis.truncate();
+        let village = at.z < AXIS.z - 50.0 && i.model.x_axis.truncate().length() < 20.0 && ![CastleSouth, CastleNorth, CastleNave, CastleCrane, CastleLights, VilCastleCrag, VilYard].iter().any(|s| *s as u32 == i.shape);
+        !village || eyes.iter().any(|eye| {
+            let part = (pane - eye.z) / (at.z - eye.z);
+            let (through, slack) = (eye.lerp(at, part), 1.0 + REACH * part);
+            (through.x - AXIS.x).abs() < half + slack && (low - slack..high + 1.0 + slack).contains(&through.y)
+        })
+    });
+}
+
 /// 밧줄이 풀린 지 `age`(다 떨어질 때까지를 1로 친다)만큼 지난 것이 돈 각. 끝까지 떨어지고 나서 `bounce`만큼 한 번 튀고 멎는다.
 fn drop(age: f32, down: f32, bounce: f32) -> f32 {
     if age < 1.0 { down * age * age } else { down + bounce * ((age - 1.0) * 4.2).sin().abs() * (-(age - 1.0) * 1.9).exp() }
@@ -439,6 +460,11 @@ pub fn seated(s: &mut Stage, feet: Vec3, near: Option<Vec3>, time: f32) {
     Look::new(h.bones, &h.pose, [0.0; 2], at).coat(s, &UNARMED, Vec3::ONE, (PLAIN, DRY));
 }
 
+/// 식구가 지니던 것을 마당에 놓는다. 마당의 것과 같은 결로 그려야 화면이 다가가도 비워지지 않는다.
+fn lent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat) {
+    out.push(Instance { form: SCAN, ..instance(shape, at, rot, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN) });
+}
+
 /// 처진 밧줄.
 fn slack(out: &mut Vec<Instance>, from: Vec3, to: Vec3, deep: f32) {
     let parts = (from.distance(to) / 0.5).ceil() as u32;
@@ -464,7 +490,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     put(out, if keep { WellAjar } else { WellShut }, AXIS, Quat::IDENTITY, Vec3::ONE);
     if keep {
         // 이제 지킬 문이 없어 세워 둔 장여의 빗장.
-        put(out, JangyeoBar, AXIS + Vec3::new(-17.45, 0.50, -2.55), Quat::from_rotation_z(0.16), Vec3::ONE);
+        lent(out, JangyeoBar, AXIS + Vec3::new(-17.45, 0.50, -2.55), Quat::from_rotation_z(0.16));
     }
     // 먼저 떨어진 두 덮개는 뜯어 다섯째 계단을 놓았다.
     let built = world.level.floor.as_ref().is_some_and(|f| f.well.laid[FOURTH - 1]);
@@ -506,10 +532,10 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             // 볕뉘가 제 것과 바꾸어 준 다음에는 상 위에서 끝 층을 기다린다.
             if world.traded() {
                 wheel(out, top, top.y * 1.4);
-                let lay = Quat::from_rotation_y(0.5) * Quat::from_rotation_z(PI / 2.0);
-                put(out, GrengPulley, TABLE.0 + Vec3::new(-1.35, 0.17, 0.0) - lay * PULLEY_MIDDLE, lay, Vec3::ONE);
+                let lay = Quat::from_rotation_y(0.9) * Quat::from_rotation_arc(PULLEY_FLAT.normalize(), Vec3::Y);
+                lent(out, GrengPulley, TABLE.0 + Vec3::new(-1.35, 0.14, 0.0) - lay * PULLEY_MIDDLE, lay);
             } else {
-                put(out, GrengPulley, top - PULLEY, Quat::IDENTITY, Vec3::ONE);
+                lent(out, GrengPulley, top - PULLEY, Quat::IDENTITY);
             }
         }
         // 난간의 줄은 두레박이 매달려 있는 동안에만 팽팽하다. 바닥에 닿으면 넷 모두, 발코니에 닿으면 마주 선 둘이 처져 길을 터 준다.
@@ -711,7 +737,9 @@ fn mason(out: &mut Vec<Instance>) {
 }
 /// 그렝이의 모형에서 도르래의 고리가 있는 자리.
 const PULLEY: Vec3 = Vec3::new(-0.444, -0.20, -0.68);
-const PULLEY_MIDDLE: Vec3 = Vec3::new(-0.444, 0.11, -0.68);
+/// 상에 눕힐 때 쓰는 그 가운데와, 바퀴의 납작한 쪽.
+const PULLEY_MIDDLE: Vec3 = Vec3::new(-0.436, 0.136, -0.731);
+const PULLEY_FLAT: Vec3 = Vec3::new(0.909, -0.244, 0.337);
 
 /// 0은 덮개가 떨어져 매달리는 것, 1은 두레박이 풀리는 것, 2는 위의 계단이 내려앉는 것이다.
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
@@ -724,5 +752,21 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         let luck = |m: u32| random(seed.wrapping_add(k * 11 + m));
         let off = turn(SUN) * Vec3::new((luck(0) - 0.5) * 2.0, 0.0, (luck(1) - 0.5) * 2.0 * wide) - Vec3::Y * p * (1.0 + 4.0 * luck(2));
         fx::puff(out, at + off, size * (0.5 + p), hex(0x5a554b), (seed.wrapping_add(k), p));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 바닥에서는 마을을 그리지 않고, 큰 창 앞과 마을에 나간 눈에는 다 그린다.
+    #[test]
+    fn the_village_is_drawn_only_through_the_window() {
+        let mut all = vec![];
+        surround(&mut all);
+        let left = |eye: Vec3| { let mut out = all.clone(); behind(&mut out, &[eye]); out.len() };
+        assert!(left(AXIS + Vec3::Y * 2.0) < 30);
+        assert!(left(Vec3::new(24.0, 16.8, -12.4)) > all.len() * 2 / 5);
+        assert_eq!(left(MOTHER + Vec3::new(0.0, 1.5, 3.0)), all.len());
     }
 }

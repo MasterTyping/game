@@ -945,6 +945,9 @@ impl App {
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
+        if self.world.place() == Place::Well {
+            well::behind(&mut instances, &views.iter().map(|v| v.0.eye).collect::<Vec<_>>());
+        }
         let mut ui = Ui::new(size);
         let beasts = std::array::from_fn(|i| self.animators[i].look(&self.casts[i], t).beast);
         let screen = hud::Screen {
