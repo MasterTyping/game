@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use glam::{Quat, Vec2, Vec3};
 
-use crate::camera::{Shot, View, Way, nearest};
+use crate::camera::{Camera, Shot, View, Way, nearest};
 use crate::castle::{Door, Place};
 use crate::folk::{Pose, Stand, Who};
 use crate::keep::tale::Frame;
@@ -22,7 +22,7 @@ use crate::roof::{THICK, board};
 use crate::rooms::Bot;
 use crate::rpg::Event;
 use crate::story::{Scene, Speaker};
-use crate::{Input, RADIUS, World};
+use crate::{Input, Player, RADIUS, World};
 
 pub const AXIS: Vec3 = Vec3::new(24.0, 0.0, 0.0);
 /// 벽 안쪽의 반지름과 우물의 깊이.
@@ -144,6 +144,8 @@ pub struct Works {
     pub freed: Option<u32>,
     /// 막 이기고 돌아왔다. 장면이 시작될 때까지다.
     came: bool,
+    /// 이기고 돌아와 아직 아무도 바닥에 닿지 않았다. 이 동안 둘을 벌린다.
+    homing: bool,
     /// 비추는 차례: 1은 창, 2는 덮개, 3은 내려앉는 계단, 4는 볕이 닿은 상.
     pub(crate) scene: u8,
     /// 두레박이 가는 높이와, 움직이기까지 더 서 있을 틱과, 지금 빠르기.
@@ -526,7 +528,7 @@ pub fn arrive(l: &mut Level, from: Place, won: bool) {
     let floor = l.floor_mut();
     floor.camp = Some(home(leaf, won));
     floor.visited[0] = true;
-    (floor.well.came, floor.well.leaf) = (won, leaf);
+    (floor.well.came, floor.well.homing, floor.well.leaf) = (won, won, leaf);
 }
 
 /// 확인용. `LEAVES[n]`까지 막 이기고 돌아온 마당이다. 옛 성을 지나온 두 사람은 이름을 알고 등을 바꿔 찼다.
@@ -606,7 +608,11 @@ pub(crate) fn step(w: &mut World) {
         w.notify(Event::Cue(TAP), sill);
     }
     let steeple = w.party.cleared.contains(&Place::Steeple);
-    if steeple {
+    let landed = w.players.iter().flatten().any(|p| p.pos.y < 1.0);
+    let works = &mut w.level.floor_mut().well;
+    works.homing &= !landed;
+    // shortcut: 다섯 층을 다 이기기 전에는 내려오는 길에서만 벌린다, 오르는 길의 계단 머리에서 밀면 난간의 끝에 걸린다
+    if steeple || works.homing {
         abreast(w);
     }
     let shut = spot(WALL, LAST[0][0], LAST[0][1] + 1.5);
@@ -714,20 +720,29 @@ pub(crate) fn step(w: &mut World) {
     }
 }
 
-/// 같은 길을 함께 가는 둘이 한 몸처럼 포개지지 않게, 걷는 사람을 옆으로 조금씩 벌린다. 쉬는 사람은 밀지 않고, 문과 난간의 틈으로 모여드는 발코니와 그 가까운 계단에서는 벌리지 않는다.
+/// 같은 길을 함께 가는 둘이 한 몸처럼 포개지지 않게, 걷는 사람을 옆으로 조금씩 벌린다. 쉬는 사람은 밀지 않는다.
+/// 문과 난간의 틈으로 모여드는 발코니와 그 가까운 계단에서 옆으로 벌리면 한 사람이 틈을 지나쳐 두레박을 놓친다. 거기서는 뒤의 사람이 조금 늦추어 한 줄로 간다. 두레박 위에서는 서 있어도 나란히 비켜선다.
 fn abreast(w: &mut World) {
     let [Some(p), Some(q)] = &mut w.players else { return };
     let off = q.pos - p.pos;
     let funnel = |p: Vec3| (1..6).any(|n| (-0.3..2.5).contains(&(p.y - RADIUS - STOREY * n as f32))) && (p - AXIS).with_y(0.0).length() > RIM - 0.5;
-    if funnel(p.pos) || funnel(q.pos) || !p.active() || !q.active() || p.ground.is_none() || q.ground.is_none() || off.length() > SHOULDER * 1.5 {
+    if !p.active() || !q.active() || p.ground.is_none() || q.ground.is_none() || off.length() > SHOULDER * 1.5 {
         return;
     }
-    let ahead = (w.cameras[0].heading + w.cameras[1].heading).with_y(0.0);
-    let Some(side) = ahead.cross(Vec3::Y).try_normalize() else { return };
-    let gap = off.dot(side);
-    let by = side * 1f32.copysign(gap) * ((SHOULDER - gap.abs()) * 0.1).max(0.0);
-    for (p, by) in [(p, -by), (q, by)] {
-        if p.held.stick != Vec2::ZERO {
+    let wish = |p: &Player, c: &Camera| c.heading * p.held.stick.y + c.heading.cross(Vec3::Y) * p.held.stick.x;
+    let mut ahead = (wish(p, &w.cameras[0]) + wish(q, &w.cameras[1])).with_y(0.0);
+    if ahead.length() < 0.1 {
+        ahead = w.cameras[0].heading.with_y(0.0);
+    }
+    let file = funnel(p.pos) || funnel(q.pos);
+    let Some(way) = if file { ahead } else { ahead.cross(Vec3::Y) }.try_normalize() else { return };
+    let gap = off.dot(way);
+    // 좁은 데서 둘 다 걸으면 몸이 닿기 전에 뒤의 사람이 선다. 앞사람이 쉬고 있으면 비켜 지날 수 있게 늦추기만 한다.
+    let firm = if file && p.held.stick != Vec2::ZERO && q.held.stick != Vec2::ZERO { 0.4 } else { 0.1 };
+    let by = way * 1f32.copysign(gap) * ((SHOULDER - gap.abs()) * firm).max(0.0);
+    let aboard = [p.pos, q.pos].iter().all(|p| (*p - spot(BUCKET[1], BUCKET[0], p.y)).length() < BUCKET[2] * 1.5);
+    for (p, by, last) in [(p, -by, gap >= 0.0), (q, by, gap < 0.0)] {
+        if (last || !file) && (aboard || p.held.stick != Vec2::ZERO) {
             p.pos += by;
         }
     }
@@ -840,13 +855,19 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let above = w.party.cleared.contains(&Place::Glass) && feet.y > STOREY * 2.0 + 0.1;
     if above || w.party.cleared.contains(&Place::Belfry) && feet.y < STOREY * 2.0 + 0.1 {
         // 두레박을 타는 발코니에서는 두레박을 탄다. 실린 동안에는 서 있는다.
-        let (deck, gate) = (spot(BUCKET[1], BUCKET[0], 0.0), spot(RIM + 1.1, BUCKET[0], 0.0));
+        // 둘이면 저마다 반쪽에 선다. 틈을 지나기 전에는 가운데로 가야 난간의 끝에 걸리지 않는다.
+        let half = if flat.with_y(0.0).length() < RIM - 0.4 { b.lane * 3.8 } else { 0.0 };
+        let (deck, gate) = (spot(BUCKET[1], BUCKET[0] + half, 0.0), spot(RIM + 1.1, BUCKET[0], 0.0));
         let (far, back) = ((feet - deck).with_y(0.0).length(), (feet - gate).with_y(0.0).length());
         if far < 0.5 && feet.y > BUCKET[3] + 0.1 {
             return Input::IDLE;
         }
         if feet.y > if above { TOP } else { STOREY * 2.0 } - 0.1 {
             return b.walk(if far < 2.2 || back < 0.8 { deck } else { gate });
+        }
+        if far < 2.0 && feet.y < 1.0 {
+            // 바닥에서는 두레박을 비워 주어야 짝이 탄다.
+            return b.walk(spot(9.6, 211.0, 0.0));
         }
     }
     if (STOREY * 2.0 - 0.1..STOREY * 2.0 + 0.3).contains(&feet.y) {
@@ -1542,6 +1563,28 @@ mod tests {
                 if at(&w, i).y > STOREY * 3.0 && at(&w, i).x > 12.0 { break; }
             }
             assert!((at(&w, i).y > STOREY * 3.0) == won && w.falls == 0, "{i} {won} {}", at(&w, i));
+        }
+    }
+
+    /// 세 층 가운데 어느 것을 이기고 돌아와도, 같은 안내를 따르는 둘은 내려가고 두레박을 타는 동안 한 자리에 포개지지 않는다.
+    #[test]
+    fn two_never_stand_in_one_another() {
+        for (leaf, bot, calm) in [0, 1, 2].into_iter().flat_map(|leaf| [(leaf, false, false), (leaf, false, true), (leaf, true, false)]) {
+            let mut w = wake(&[], 2 + leaf, 0.0, true);
+            w.calm = calm;
+            let works = &mut w.level.floor_mut().well;
+            (works.came, works.homing, works.leaf) = (true, true, leaf);
+            [0, 1].into_iter().for_each(|i| w.join(i));
+            let (mut close, mut aboard) = (0, 0);
+            while (0..2).any(|i| at(&w, i).y > 1.0) {
+                w.step([0, 1].map(|i| if bot { w.bot(i) } else { UP }));
+                let (p, q) = (at(&w, 0), at(&w, 1));
+                close += u32::from(p.distance(q) < 0.6);
+                aboard += u32::from([p, q].iter().all(|p| (*p - (spot(BUCKET[1], BUCKET[0], p.y) - AXIS)).length() < 1.9 && (1.2..STOREY * 2.0 - 1.0).contains(&p.y)));
+                assert!(w.time() < 60 * 45, "{leaf} {bot} {calm} {p} {q}");
+            }
+            // 1층을 이긴 뒤의 자동 입력은 계단으로 걸어 내려간다.
+            assert!(close <= 12 && w.falls == 0 && (aboard > 200 || bot && leaf == 0), "{leaf} {bot} {calm} {close} {aboard}");
         }
     }
 
