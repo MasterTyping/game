@@ -59,11 +59,11 @@ pub const QUIET: Sound = (0.0, &[]);
 const STEPS: usize = 41;
 const CUES: usize = 80;
 
-// shortcut: 걸음과 계단의 소리는 옛 만찬장과 오르간의 것이다, 밥상과 계단을 짓는 갈래가 제 `SOUNDS`로 바꾼다
+// shortcut: 걸음의 소리는 옛 만찬장의 것이다, 밥상을 짓는 갈래가 제 `SOUNDS`로 바꾼다
 static SOUNDS: [Sound; CUES] = {
     let (mut all, mut n) = ([QUIET; CUES], 0);
     while n < STEPS {
-        all[n] = throne::works::WORKS.sounds[n];
+        all[n] = if n < 5 { throne::works::WORKS.sounds[n] } else { stair::SOUNDS[n - 5] };
         n += 1;
     }
     n = 0;
@@ -120,7 +120,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     wind::decor(out, level);
     stage::decor(out, level);
     for room in BOARD..=STAGE {
-        lamps(room).iter().for_each(|&at| lamp(out, at));
+        // 계단의 등은 기둥의 등걸이에 걸려 있어 방이 그린다.
+        lamps(room).iter().filter(|_| room != STAIR).for_each(|&at| lamp(out, at));
         if let Some((sill, inward)) = amber(room) {
             let (foot, ahead) = frame(room, sill, inward);
             sconce(out, foot + ahead.cross(Vec3::Y) * 2.95 + Vec3::Y * 3.35 + ahead * 0.4, ahead);
