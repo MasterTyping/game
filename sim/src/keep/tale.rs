@@ -134,6 +134,8 @@ pub const MARKS: Vec3 = Vec3::new(-101.6, 1.7, -18.15);
 pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
     match (scene, line) {
         (Scene::Sight(Place::Keep, 0), 0) => Some((super::spot(ATTIC, super::attic::HOLE[1], super::attic::HOLE[0], super::attic::FLOOR + 6.0), Some([17.0, 0.3, 0.95]))),
+        // 비계의 단마다 감긴 실까지, 남탑의 세 단이 한 화면에 든다.
+        (Scene::Sight(Place::Keep, 2 | 4), 0 | 2) => Some((super::model::HEART + Vec3::new(12.0, 8.6, 22.2), Some([19.0, 0.25, 0.1]))),
         (Scene::Cellar(0), 0) => Some((AXIS[CELLAR] + MARKS - Vec3::Z * 0.5, Some([2.0, 0.25, 0.04]))),
         _ => None,
     }

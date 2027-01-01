@@ -6,7 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Mat4, Quat, Vec3};
 use sim::World;
-use sim::keep::model::{ACROSS, HEART, LEVERS, LOW, PLINTH, SCALE, SLIDE, STUDIES, THUD, away, grown, out as exit, slider, stop, study, tiny, tread};
+use sim::keep::model::{ACROSS, HEART, LEVERS, LOW, PLINTH, SCALE, SLIDE, STUDIES, THUD, away, dozes, looms, out as exit, slider, stop, study, tiny, tread};
 use sim::keep::{AXIS, MODEL, turn};
 use sim::level::{Level, Switch};
 
@@ -16,7 +16,7 @@ use crate::fx;
 use crate::glass::facing;
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
-use crate::render::{Instance, PLAIN};
+use crate::render::{HERO, Instance, PLAIN, PRICED};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
@@ -55,6 +55,12 @@ pub const PARTS: &[(Shape, &str)] = &[
 const PIECES: [Shape; 5] = [ModCentring, ModCart, ModStack, ModTub, ModTemplate];
 /// 성이 가장 크게 기우는 각(라디안).
 const LEAN: f32 = 0.085;
+/// 저울 마루가 가장 크게 기우는 각(라디안).
+const SWAY: f32 = 0.03;
+/// 탁자 위의 작은 사람을 제 크기보다 키우는 정도. 거인의 눈높이에서도 사람 꼴이 보인다.
+const TINY: f32 = 2.4;
+/// `HERO`의 `Instance::form`에서 거인으로 비친 몸의 자리. 셰이더가 멀리서도 윤곽을 굵게 두르지 않아 벽보다 큰 살과 옷으로 보인다.
+const GIANT: u32 = 1 << 13;
 /// 톱밥과 회의 먼지, 톱밥.
 const DUST: u32 = 0xb9a582;
 const SAW: u32 = 0xc79a5c;
@@ -76,7 +82,7 @@ fn mini(world: &World, n: usize, t: f32) -> Frame {
     let model = &world.level.floor.as_ref().expect("층 안이다").heart.model;
     let tilt = model.was.lerp(model.tilt, t);
     let rot = Quat::from_scaled_axis(Vec3::Y.cross(Vec3::new(tilt.x, 0.0, tilt.y)) * LEAN);
-    Frame { at: STUDIES[n] + Vec3::Y * PLINTH, rot, size: 1.0 / SCALE, tone: Vec3::new(1.9, 1.7, 1.4) }
+    Frame { at: STUDIES[n] + Vec3::Y * PLINTH, rot, size: 1.0 / SCALE, tone: Vec3::new(1.05, 0.95, 0.8) }
 }
 
 impl Frame {
@@ -86,7 +92,9 @@ impl Frame {
     }
 
     fn put(&self, out: &mut Vec<Instance>, shape: Shape, at: Vec3, a: f32, size: Vec3) {
-        out.push(instance(shape, self.spot(at), self.rot * Quat::from_rotation_y(a), size * self.size, self.tone.extend(1.0), PLAIN));
+        // 작은 성은 거인의 몸과 눈 사이에 들어도 비우지 않는다.
+        let form = if self.size < 1.0 { PRICED } else { 0 };
+        out.push(Instance { form, ..instance(shape, self.spot(at), self.rot * Quat::from_rotation_y(a), size * self.size, self.tone.extend(1.0), PLAIN) });
     }
 }
 
@@ -113,13 +121,12 @@ fn castle(out: &mut Vec<Instance>, f: &Frame) {
 /// 대팻밥이 쌓인 자리. 방의 서쪽 끝에서 잰 x와 z다.
 const CURLS: [[f32; 2]; 9] = [[36.0, 15.8], [47.0, -15.6], [35.8, -10.6], [54.2, 15.6], [67.8, 14.4], [54.0, -15.8], [72.2, -15.8], [85.6, -14.8], [71.8, 9.6]];
 
-/// 도면실 한 벌: 바닥과 저울 마루, 받침, `gap`(각과 반각)에 문이 난 둥근 벽, 천막.
+/// 도면실 한 벌: 바닥과 받침, `gap`(각과 반각)에 문이 난 둥근 벽, 천막.
 fn room(out: &mut Vec<Instance>, at: Vec3, size: f32, gap: [f32; 2]) {
     let whole = Vec3::splat(size);
     for shape in [ModFloor, ModStand, ModTent] {
         put(out, shape, at, Quat::IDENTITY, whole);
     }
-    (0..12).for_each(|k| put(out, ModRim, at, turn(30.0 * k as f32), whole));
     let wide = (360.0 - 2.0 * gap[1]) / 17.0;
     for k in 0..17 {
         let a = gap[0] + gap[1] + wide * (k as f32 + 0.5);
@@ -174,6 +181,11 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             f.put(out, PIECES[k], at + way * away(floor, k), if way.x == 0.0 { FRAC_PI_2 } else { 0.0 }, Vec3::ONE);
         }
     }
+    // 거인의 저울 마루는 모형과 한 저울이다. 밟은 쪽이 내려앉고, 밑의 쇠 지렛대가 모형을 따라 기울인다.
+    for (mid, f) in STUDIES.into_iter().zip(&frames[1..]) {
+        let sway = Quat::IDENTITY.slerp(f.rot, SWAY / LEAN);
+        (0..12).for_each(|k| put(out, ModRim, mid + Vec3::Y * 0.03, sway * turn(30.0 * k as f32), Vec3::ONE));
+    }
     slides(out, world);
     marks(out, world, &frames, time);
     // 다 건너면 오르는 창살과, 그것을 끄는 사슬과 돌 추
@@ -222,14 +234,14 @@ fn slides(out: &mut Vec<Instance>, world: &World) {
     }
 }
 
-/// 무게를 실을 자리. 지금 막힌 문을 여는 데에만 옅은 빛이 숨 쉰다. 거인에게는 탁자의 테에, 혼자 모형 속에 선 사람에게는 바닥에 뜬다.
+/// 무게를 실을 자리. 지금 막힌 문을 여는 데에만 옅은 빛이 숨 쉰다. 거인에게는 탁자의 테에, 혼자거나 짝이 자리를 비워 제 힘으로 건너야 하는 사람에게는 모형의 바닥에 뜬다.
 fn marks(out: &mut Vec<Instance>, world: &World, frames: &[Frame], time: f32) {
     let floor = world.level.floor.as_ref().expect("층 안이다");
     let pulse = 0.55 + 0.25 * (time * 3.0).sin();
     for (i, p) in world.players.iter().enumerate() {
         let Some(p) = p.as_ref().filter(|p| p.active() && tiny(p.pos)) else { continue };
         let Some(k) = stop(p.pos).filter(|&k| away(floor, k) < 0.9) else { continue };
-        let mate = world.players[1 - i].as_ref().and_then(|m| study(m.pos));
+        let mate = world.players[1 - i].as_ref().and_then(|m| study(m.pos)).filter(|_| !dozes(world, 1 - i));
         let (at, wide) = match mate {
             Some(n) => (tread(n, k), 1.6),
             None => (HEART + LEVERS[k], 3.0),
@@ -252,8 +264,8 @@ fn marks(out: &mut Vec<Instance>, world: &World, frames: &[Frame], time: f32) {
 
 /// `n`번 탁자 곁의 `at`에 선 사람을 거인으로 그려도 되는지. 문 곁에 섰거나 테의 동쪽과 서쪽 끝에 선 거인은 두 도면실의 천막에 묻힌다.
 fn towers(n: usize, at: Vec3) -> bool {
-    let tall = grown(n, at);
-    (at - STUDIES[n]).with_y(0.0).length() < 7.6 && STUDIES.iter().all(|s| (tall - *s).with_y(0.0).length() > 20.0)
+    let tall = looms(n, at, HEART).0;
+    (at - STUDIES[n]).with_y(0.0).length() < 7.6 && STUDIES.iter().all(|s| (tall - *s).with_y(0.0).length() > 16.5)
 }
 
 /// `out[first..]`에 그린 `at`의 사람을 다른 크기로 한 번 더 그린다. 탁자의 테를 밟은 사람은 모형을 굽어보는 거인으로, 모형 속의 사람은 탁자 위의 작은 사람으로.
@@ -261,27 +273,26 @@ pub fn echo(out: &mut Vec<Instance>, first: usize, world: &World, at: Vec3) {
     if world.place() != sim::castle::Place::Keep || world.room() != Some(MODEL) {
         return;
     }
-    let mut copy = |to: Mat4| {
-        for n in first..out.len() {
+    let foot = at.with_y(0.0);
+    let last = out.len();
+    let copy = |out: &mut Vec<Instance>, to: Vec3, rot: Quat, size: f32, mark: u32| {
+        let to = Mat4::from_scale_rotation_translation(Vec3::splat(size), rot, to) * Mat4::from_translation(-foot);
+        for n in first..last {
             let part = out[n];
-            out.push(Instance { model: to * part.model, ..part });
+            out.push(Instance { model: to * part.model, form: part.form | if part.material == HERO { mark } else { 0 }, ..part });
         }
     };
     if let Some(n) = study(at) {
-        if towers(n, at) && world.players.iter().flatten().any(|p| tiny(p.pos)) {
-            copy(Mat4::from_scale_rotation_translation(Vec3::splat(SCALE), Quat::IDENTITY, grown(n, Vec3::ZERO)));
+        if let Some(p) = world.players.iter().flatten().find(|p| tiny(p.pos)).filter(|_| towers(n, at)) {
+            let (to, size) = looms(n, foot, p.pos);
+            copy(out, to, Quat::IDENTITY, size, GIANT);
         }
     } else if tiny(at) {
-        let last = out.len();
         for n in 0..2 {
             let f = mini(world, n, 1.0);
-            let to = Mat4::from_scale_rotation_translation(Vec3::splat(f.size), f.rot, f.at) * Mat4::from_translation(-HEART);
-            for k in first..last {
-                let part = out[k];
-                out.push(Instance { model: to * part.model, ..part });
-            }
+            copy(out, f.spot(foot), f.rot, f.size * TINY, 0);
             // 작은 사람은 제 등불의 빛으로 찾는다.
-            fx::sprite(out, f.spot(at) + Vec3::Y * 0.04, 0.55, (hex(0xffd9a0), 0.55), (0, 0.0, 0.0));
+            fx::sprite(out, f.spot(at) + Vec3::Y * 0.04, 1.3, (hex(0xffb35a), 0.55), (0, 0.0, 0.0));
         }
     }
 }
@@ -291,8 +302,8 @@ pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: f32
 
 /// 이 방의 장치가 바꾸는 빛. 매 프레임 불리고, 방의 날씨에서 처음 값이 온다.
 pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
-    mood.low *= Vec3::new(2.0, 1.75, 1.45);
-    mood.high *= Vec3::new(1.9, 1.7, 1.45);
+    mood.low *= Vec3::new(2.7, 2.35, 1.9);
+    mood.high *= Vec3::new(2.5, 2.2, 1.8);
     // 탁자마다 천막의 들보에 걸린 큰 등
     for (n, mid) in STUDIES.into_iter().enumerate() {
         glows.push(Lamp { at: mid + Vec3::new(1.5, 7.5, 2.0), radius: 20.0, color: hex(0xffc58a) * 40.0, seed: n as f32 });
@@ -300,17 +311,19 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     }
     glows.push(Lamp { at: goal() + Vec3::new(-1.4, 0.2, 0.0), radius: 15.0, color: hex(EMBER) * 20.0, seed: 4.0 });
     // 모형 속은 거인의 방의 등과, 거인이 허리에 찬 등이 비춘다. 거인이 돌면 빛도 따라 돈다.
-    glows.push(Lamp { at: HEART + Vec3::new(-6.0, 30.0, 10.0), radius: 80.0, color: hex(0xffc58a) * 900.0, seed: 5.0 });
+    glows.push(Lamp { at: HEART + Vec3::new(-6.0, 30.0, 10.0), radius: 80.0, color: hex(0xffc58a) * 1300.0, seed: 5.0 });
     for at in world.players.iter().flatten().map(|p| p.pos).chain(world.shade().map(|s| s.feet)) {
         if let Some(n) = study(at).filter(|&n| towers(n, at)) {
-            glows.push(Lamp { at: grown(n, at.with_y(0.9)), radius: 60.0, color: hex(0xffd9a0) * 200.0, seed: 6.0 });
+            glows.push(Lamp { at: looms(n, at, HEART).0 + Vec3::Y * 12.0, radius: 70.0, color: hex(0xffd9a0) * 420.0, seed: 6.0 });
         }
     }
 }
 
 /// 방의 구역 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다. 모형을 두른 거인의 도면실이다.
 pub fn beyond(out: &mut Vec<Instance>) {
-    room(out, HEART - Vec3::Y * PLINTH * SCALE, SCALE, [0.0; 2]);
+    let foot = HEART - Vec3::Y * PLINTH * SCALE;
+    room(out, foot, SCALE, [0.0; 2]);
+    (0..12).for_each(|k| put(out, ModRim, foot, turn(30.0 * k as f32), Vec3::splat(SCALE)));
 }
 
 /// `Event::Cue(8 * 3 + n)`의 소리.
@@ -373,7 +386,7 @@ pub fn bare(_: Vec3) -> bool {
 mod tests {
     use super::*;
     use glam::Vec2;
-    use sim::keep::model::{LINES, ROUND, TRAY_HALF, TREADS};
+    use sim::keep::model::{LINES, grown, ROUND, TRAY_HALF, TREADS};
 
     /// 길의 어디나 도면실의 둥근 바닥이나 자, 모형의 판 위다.
     #[test]

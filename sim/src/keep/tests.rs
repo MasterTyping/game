@@ -86,7 +86,7 @@ fn every_party_gets_through() {
             w.step([w.bot(0), w.bot(1)]);
             for &i in players {
                 let p = w.players[i].as_ref().unwrap().pos;
-                let back = w.cameras[i].dir.dot(ahead(w.level.floor.as_ref().unwrap(), p)) < -0.3;
+                let back = !model::treads(p) && w.cameras[i].dir.dot(ahead(w.level.floor.as_ref().unwrap(), p)) < -0.3;
                 faced[i] = if back && w.room() != Some(FOOT) { faced[i] + 1 } else { 0 };
                 assert!(faced[i] < 45, "{players:?} {i} {:?}", places(&w));
             }

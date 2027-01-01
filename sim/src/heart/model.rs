@@ -94,7 +94,7 @@ const ARM: Vec2 = Vec2::new(9.0, 17.0);
 /// 가구가 한 틱에 가는 거리.
 const PACE: f32 = 0.115;
 /// 거인이든 모형 속의 사람이든 이만큼 가만히 서 있으면 무게를 잃어 짐벌이 도로 반듯해진다. 자리를 비운 짝이 문을 붙들고 있지 못하게 한다.
-const DOZE: u32 = 240;
+pub(crate) const DOZE: u32 = 240;
 
 #[derive(Clone, Default, Debug)]
 pub struct Model {
@@ -107,7 +107,7 @@ pub struct Model {
     pub tilt: Vec2,
     pub was: Vec2,
     /// 저마다 가만히 서 있은 틱.
-    still: [u32; 2],
+    pub(crate) still: [u32; 2],
     /// 사람마다 화면이 기운 정도.
     bank: [f32; 2],
 }
@@ -147,7 +147,10 @@ fn lean(w: &World, model: &Model) -> Vec2 {
         None if tiny(model.home(p.pos)) => (Vec2::new(model.home(p.pos).x - HEART.x, p.pos.z) / ARM).clamp(Vec2::NEG_ONE, Vec2::ONE),
         None => Vec2::ZERO,
     };
-    w.players.iter().zip(model.still).filter_map(|(p, still)| Some((p.as_ref()?, still))).map(weigh).sum()
+    let people = || w.players.iter().zip(model.still).filter_map(|(p, still)| Some((p.as_ref()?, still)));
+    // 그렝이의 성에서는 거인이 선 쪽으로만 기운다. 속의 짝은 아홉 배 가벼워 거인의 일을 되돌리지 못한다.
+    let giants: Vec2 = people().filter(|(p, _)| w.place() == Place::Keep && treads(model.home(p.pos)).is_some()).map(weigh).sum();
+    if giants != Vec2::ZERO { giants } else { people().map(weigh).sum() }
 }
 
 fn stage(l: &mut Level, low: Vec3, high: Vec3) -> usize {
