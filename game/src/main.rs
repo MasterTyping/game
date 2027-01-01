@@ -880,7 +880,8 @@ impl App {
         // 귀는 크기를 곱으로 느끼므로 제곱해야 단계가 고르게 들린다.
         let loud = |level: i32| (level as f32 / settings::STEPS as f32).powi(2);
         sound.volume(loud(self.settings.music), loud(self.settings.effects));
-        sound.music(track(&self.world));
+        // 볕뉘의 등이 바닥에 구르는 동안에는 곡이 끊겨 바람과 구르는 소리만 남는다.
+        sound.music(Some(track(&self.world)).filter(|_| !byeotnwi::hush(&self.world)), byeotnwi::tools(&self.world));
         // 종탑의 종은 모두 입이 묶였다. 첫 종소리는 당목이 종 기둥에 박힐 때 난다.
         let dumb = self.world.place() == Place::Belfry && !self.world.level.floor.as_ref().is_some_and(|f| f.belfry.rung);
         effects(before, &self.world).into_iter().for_each(|effect| sound.play(if dumb { sound::dull(effect) } else { effect }));

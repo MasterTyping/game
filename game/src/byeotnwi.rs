@@ -7,11 +7,12 @@ use std::sync::LazyLock;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use sim::arena::Stage as Ground;
 use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
-use sim::castle::Floor;
+use sim::castle::{Floor, Place};
 use sim::folk::Who;
-use sim::steeple::duel::{act, hung};
+use sim::World;
+use sim::steeple::duel::{BACK, act, hung};
 use sim::steeple::{AXIS, STAGE};
-use sim::throne::spire::ROOF;
+use sim::throne::spire::COURT;
 
 use crate::devices::cord;
 use crate::folk::{kit, read, walk};
@@ -22,7 +23,7 @@ use crate::puppet::{Hands, Look, Moves, Pose, Stage};
 use crate::render::{DRY, Instance, PLAIN};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
-use crate::sound::{BELL, HISS, IRON, Note, TAIKO, WOOD};
+use crate::sound::{BELL, IRON, Note, TAIKO, WIND, WOOD};
 use crate::steeple::{Sound, WHITE};
 
 const BODY: [Shape; 5] = [ByeotnwiHead, Byeotnwi, ByeotnwiGear, ByeotnwiStaff, ByeotnwiRing];
@@ -33,8 +34,8 @@ const WICK: Vec3 = Vec3::new(1.237, 1.505, -0.502);
 const HOOK: Vec3 = Vec3::new(1.232, 1.75, -0.502);
 const FIST: Vec3 = Vec3::new(-1.0, 0.40, 0.0);
 pub const GRIP: Vec3 = Vec3::new(0.82, 0.93, -0.26);
-/// 거중기의 팔 끝. 볕뉘가 타는 줄이 여기서 내려온다.
-const TIP: Vec3 = Vec3::new(AXIS[STAGE].x, ROOF + 21.0, AXIS[STAGE].z);
+/// 거중기 둘: 탑의 축에서 잰 밑동, 기둥 꼭대기의 높이, 팔의 길이. 팔은 길이가 같아 가까운 데를 가리킬수록 높이 선다.
+const CRANES: [(Vec3, f32, f32); 2] = [(Vec3::new(-34.0, -30.0, -34.0), 33.0, 56.0), (Vec3::new(38.0, -30.0, 40.0), 28.0, 45.0)];
 
 /// 먼지와 회와 먹과 새벽빛.
 const DUST: u32 = 0xb8a68a;
@@ -56,6 +57,43 @@ const STANCES: [(&str, &str); 8] = [
 fn stance(name: &str) -> &'static Pose {
     static ALL: LazyLock<Vec<Pose>> = LazyLock::new(|| STANCES.iter().map(|(_, text)| read(&kit(Who::Byeotnwi).bones, text, |joint, by| Some((joint.to_owned(), by)))).collect());
     &ALL[STANCES.iter().position(|s| s.0 == name).unwrap_or_else(|| panic!("볕뉘에게 {name} 자세가 없다"))]
+}
+
+/// `phase`에 거중기 `n`의 팔 끝이 서는 데. 벽에 내민 단에서는 지붕에 줄이 걸리지 않게 바깥쪽에 선다.
+fn berth(n: usize, phase: u32) -> Vec3 {
+    match (n, phase) {
+        (0, 3) => Vec3::X * -27.0,
+        (0, 4) => Vec3::Z * -30.0,
+        (0, _) => Vec3::ZERO,
+        (_, ..3) => COURT,
+        _ => Vec3::X * 27.0,
+    }
+}
+
+/// 거중기 `n`의 팔 끝. 자리를 옮기는 동안 다음 자리로 돈다.
+fn tip(b: &Boss, n: usize) -> Vec3 {
+    let (foot, top, long) = CRANES[n];
+    let turned = if b.act == act::CHANGE { soft(b.ticks as f32 / 90.0) } else { 1.0 };
+    let over = berth(n, b.phase.saturating_sub(1)).lerp(berth(n, b.phase), turned);
+    let far = (over - foot).with_y(0.0).length();
+    AXIS[STAGE] + over.with_y(top + (long * long - far * far).max(0.0).sqrt())
+}
+
+/// 볕뉘가 타는 줄이 내려오는 데.
+fn pulley(b: &Boss) -> Vec3 {
+    tip(b, usize::from(matches!(b.phase, 0..3 | 5)))
+}
+
+/// 꺼낸 연장의 수. 그만큼 곡에 악기가 얹힌다.
+pub fn tools(world: &World) -> usize {
+    let phase = world.level.floor.as_ref().and_then(Floor::fighting).filter(|b| b.kind == Place::Steeple).map(|b| b.phase);
+    phase.map_or(0, |phase| 1 + [3, 6, 7].iter().filter(|&&n| phase >= n).count())
+}
+
+/// 등이 바닥에 구르는 동안인지.
+pub fn hush(world: &World) -> bool {
+    let b = world.level.floor.as_ref().and_then(|f| f.boss.as_ref()).filter(|b| b.kind == Place::Steeple);
+    b.is_some_and(|b| b.chain.is_some() || b.hp <= 0.0 && b.ticks <= BACK && world.talk.is_some())
 }
 
 fn soft(x: f32) -> f32 {
@@ -139,7 +177,7 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
     let sway = (m.clock * 2.2).sin();
     h.pose = match b.act {
         // 등을 놓치고, 스스로 무릎을 꿇고, 돌아온 등에 제 손으로 덮개를 씌운다.
-        _ if b.hp <= 0.0 => stance("drop").mix(stance("kneel"), soft((m.down - 1.0) / 1.1)).mix(stance("cover"), soft((m.down - RETURNED) / 1.4)),
+        _ if b.hp <= 0.0 => stance("drop").mix(stance("kneel"), soft((m.down - 1.0) / 1.1)).mix(stance("cover"), soft(covering(b) / 0.5)),
         _ if m.talk || !b.awake => rest,
         _ if b.chain.is_some() => stance("drop").mix(&rest, soft((26.0 - b.dazed as f32) / 26.0)),
         _ if stuck(b) => {
@@ -160,8 +198,14 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
         _ => gait,
     };
     // 매달린 만큼 줄을 잡는다. 망치를 든 동안에는 등의 띠가 걸려 두 팔이 빈다.
-    if b.hp > 0.0 && b.act != act::MAUL && b.dazed == 0 {
+    if (b.hp <= 0.0 || b.act != act::MAUL && b.dazed == 0) && hung(b) > 0.0 {
         h.pose = h.pose.mix(stance("hang"), soft(hung(b) / 0.9));
+    }
+    if b.dazed == 0 && hung(b) > 0.0 {
+        // 줄이 비스듬하면 몸도 그 줄을 따라 기운다.
+        let way = Quat::from_rotation_y(-m.yaw) * (pulley(b) - b.pos);
+        let lean = |x: f32| x.atan2(way.y.max(1.0)).to_degrees().clamp(-24.0, 24.0) * soft(hung(b) / 0.9);
+        h.turn("Hips", lean(way.z), 0.0, -lean(way.x));
     }
     if held(b).is_some() || b.act == act::CHAIN {
         h.pose = h.pose.mix_by(stance("hang"), |i| f32::from(u8::from(["FingL", "CurlL", "ThumbL"].contains(&h.bones.names[i].as_str()))));
@@ -253,10 +297,10 @@ fn aim(b: &Boss, kind: Tool) -> [Vec3; 2] {
     }
 }
 
-/// 진 뒤에 등이 줄을 타고 고리로 돌아오는 초와 걸리는 초, 덮개가 다 내려앉는 초.
-const PULLED: f32 = 2.6;
-const RETURNED: f32 = 4.6;
-const COVERED: f32 = 7.2;
+/// 이긴 뒤 덮개를 씌우기 시작한 뒤의 초. 그 앞이면 0이다.
+fn covering(b: &Boss) -> f32 {
+    b.ticks.saturating_sub(BACK) as f32 / 60.0
+}
 
 /// 손에서 떨어진 등이 `s`초에 있는 자리와 구른 각. 몸을 기준으로 하고, 바닥에서는 반지름만큼 떠 있다.
 fn rolled(s: f32) -> (Vec3, f32) {
@@ -303,17 +347,17 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look) {
         tool(s.out, kind, fist, (turn * down, turn * side), 1.0);
     }
     // 매달린 줄. 손으로 탈 때는 줄 끝의 막대를 쥐고, 망치를 들 때는 등의 띠에 걸린다.
-    if b.hp > 0.0 && b.dazed == 0 && hung(b) > 0.02 {
-        let end = if b.act == act::MAUL { look.spot("Ring", Vec3::new(0.0, 1.02, 0.52)) } else { fist };
+    if b.dazed == 0 && hung(b) > 0.02 {
+        let (end, tip) = (if b.act == act::MAUL { look.spot("Ring", Vec3::new(0.0, 1.02, 0.52)) } else { fist }, pulley(b));
         if b.act != act::MAUL {
             let bar = look.frame("HandL").transform_vector3(Vec3::new(0.25, 0.1, 1.0)).normalize_or(Vec3::X) * 0.34;
             beam(s.out, end - bar, end + bar, 0.20);
             for side in [bar, -bar] {
                 cord(s.out, CordRope, end + side * 0.85, end + Vec3::Y * 0.75, 0.5);
             }
-            cord(s.out, CordRope, end + Vec3::Y * 0.75, TIP, 1.0);
+            cord(s.out, CordRope, end + Vec3::Y * 0.75, tip, 1.0);
         } else {
-            cord(s.out, CordRope, end, TIP, 1.0);
+            cord(s.out, CordRope, end, tip, 1.0);
         }
     }
     if b.hp > 0.0 && b.dazed == 0 && b.act == act::CHAIN {
@@ -323,13 +367,13 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look) {
     let hook = look.spot("Lamp", HOOK);
     let swung = || look.frame("Lamp").to_scale_rotation_translation().1;
     let down = look.dials[0];
-    let loose = if b.hp <= 0.0 { down < RETURNED } else { b.chain.is_some() };
+    let loose = if b.hp <= 0.0 { b.ticks < BACK } else { b.chain.is_some() };
     if !loose {
-        let hid = if b.hp <= 0.0 { soft((down - RETURNED - 1.3) / (COVERED - RETURNED - 1.3)) } else { 0.0 };
+        let hid = if b.hp <= 0.0 { soft((covering(b) - 0.5) / 1.1) } else { 0.0 };
         let wick = look.spot("Lamp", WICK);
         lamp(s.out, wick, swung());
         fx::sprite(s.out, wick, 2.4 - 1.3 * hid, (hex(WHITE), 0.7 - 0.38 * hid), (0, 0.0, 0.0));
-        if b.hp <= 0.0 && down > RETURNED + 0.3 {
+        if b.hp <= 0.0 && covering(b) > 0.1 {
             // 왼손에 쥔 천 덮개가 등 위에서 내려앉는다. 덮여도 올의 틈으로 빛이 샌다.
             let at = (fist - Vec3::Y * 0.10).lerp(wick + Vec3::Y * 0.02, hid);
             hood(s.out, at, hid);
@@ -339,8 +383,9 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look) {
     let since = if b.hp <= 0.0 { down } else { (240 - b.dazed.min(240)) as f32 / 60.0 };
     let (spot, angle) = rolled(since);
     let ground = look.model.transform_point3(spot);
-    // 이긴 사람이 줄을 당기면 바닥을 미끄러져 와 고리에 도로 걸린다.
-    let back = if b.hp <= 0.0 { soft((down - PULLED) / (RETURNED - PULLED)) } else { 0.0 };
+    // 이긴 사람이 줄을 던져 걸면, 그 줄과 손의 줄에 끌려 바닥을 미끄러져 와 고리에 도로 걸린다.
+    let part = if b.hp <= 0.0 { b.ticks as f32 / BACK as f32 } else { 0.0 };
+    let back = soft((part - 0.25) / 0.75);
     let home = hook - Vec3::Y * 0.25;
     let at = ground.lerp(home, back) - Vec3::Y * 0.7 * (PI * back).sin().max(0.0) * (home.y - ground.y).max(0.0) * 0.5;
     let lying = turn * Quat::from_rotation_y(angle * 0.12) * Quat::from_rotation_z(FRAC_PI_2) * Quat::from_rotation_y(angle);
@@ -351,9 +396,11 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look) {
     let high = ((at.y - low) / 1.3).clamp(0.0, 1.0);
     fx::sprite(s.out, at + Vec3::Y * 0.12, 0.6 + 1.8 * high, (hex(WHITE), 0.8), (0, 0.0, 0.0));
     fx::floor(s.out, at.with_y(low + 0.03), 4.4, (hex(WHITE), 0.75 * (1.0 - high)), (0, 0.0));
-    slack(s.out, hook, at + Vec3::Y * 0.1, (0.9 * (1.0 - back) * fall, low + 0.03));
-    if back > 0.0 {
-        slack(s.out, hook, b.mark.with_y(low + 0.03), (0.5 * (1.0 - back), low + 0.03));
+    // 등의 줄은 지팡이를 쥔 손에서 풀려 나간다.
+    slack(s.out, look.spot("Staff", GRIP), at + Vec3::Y * 0.1, (0.9 * (1.0 - back) * fall, low + 0.03));
+    let thrown = (part.min(1.0 - part) * 4.0).clamp(0.0, 1.0);
+    if thrown > 0.0 {
+        slack(s.out, b.mark, b.mark.lerp(at + Vec3::Y * 0.1, thrown), (1.1 - 0.6 * back, low + 0.03));
     }
 }
 
@@ -370,14 +417,22 @@ fn hood(out: &mut Vec<Instance>, at: Vec3, hid: f32) {
 fn chalk(out: &mut Vec<Instance>, from: Vec3, to: Vec3, wide: f32, near: f32) {
     let way = to - from;
     let color = (hex(LIME) * 0.7).lerp(hex(DANGER) * 1.3, near * near);
-    out.push(instance(Box, from.midpoint(to) + Vec3::Y * 0.05, Quat::from_rotation_arc(Vec3::Z, way.normalize_or(Vec3::Z)), Vec3::new(wide, 0.012, way.length().max(0.01)), color.extend(1.0), crate::render::GLOW));
+    out.push(instance(Box, from.midpoint(to) + Vec3::Y * 0.07, Quat::from_rotation_arc(Vec3::Z, way.normalize_or(Vec3::Z)), Vec3::new(wide, 0.012, way.length().max(0.01)), color.extend(1.0), crate::render::GLOW));
 }
 
 /// 떨어질 자리. 안쪽 동그라미가 바깥에 닿을 때 떨어진다.
 fn compass(out: &mut Vec<Instance>, spot: Vec3, wide: f32, near: f32) {
     let on = |i: u32, n: u32, r: f32| spot + Quat::from_rotation_y(i as f32 * TAU / n as f32) * Vec3::X * r;
-    for (n, r, thick) in [(28, wide, 0.10), (20, wide * near, 0.07)] {
+    for (n, r, thick) in [((wide * 14.0).clamp(12.0, 28.0) as u32, wide, 0.10), ((wide * 9.0).clamp(8.0, 20.0) as u32, wide * near, 0.07)] {
         (0..n).for_each(|i| chalk(out, on(i, n, r), on(i + 1, n, r), thick, near));
+    }
+}
+
+/// 위험이 지날 띠. 두 금의 사이가 맞는 폭이다.
+fn strip(out: &mut Vec<Instance>, foot: Vec3, way: Vec3, half: f32, near: f32) {
+    let side = way.cross(Vec3::Y).normalize_or(Vec3::X) * half;
+    for s in [side, -side] {
+        chalk(out, foot + s, foot + s + way, 0.09, near);
     }
 }
 
@@ -389,7 +444,7 @@ fn chord(ground: &Ground, from: Vec3, way: Vec3) -> Option<[Vec3; 2]> {
 
 /// 하늘에 선 거중기, 지붕의 유리 받침, 몸이 벌이는 일의 예고, 바람개비와 유리에서 지팡이(`staff`)로 이어진 줄.
 pub fn omen(out: &mut Vec<Instance>, b: &Boss, floor: &Floor, at: Vec3, staff: Vec3) {
-    crane(out);
+    (0..CRANES.len()).for_each(|n| crane(out, n, tip(b, n)));
     let low = floor.stage.ground();
     let acts = || b.over.iter().map(|o| (o.act, o.level, o.ticks)).chain((b.dazed == 0).then_some((b.act, b.level, b.ticks)));
     if b.phase >= 6 && b.act != act::CHANGE {
@@ -469,11 +524,10 @@ fn gust(out: &mut Vec<Instance>, ground: &Ground, at: Vec3, way: Vec3, near: f32
     }
 }
 
-// shortcut: 통나무로만 엮은 거중기다, 무대를 짓는 갈래가 `SteCrane`을 세우면 `TIP`에 팔 끝을 맞추고 이것을 걷는다
-fn crane(out: &mut Vec<Instance>) {
-    let c = AXIS[STAGE];
-    let foot = c + Vec3::new(-34.0, -30.0, -34.0);
-    let (inward, top) = ((c - foot).with_y(0.0).normalize(), TIP.y - 3.0);
+// shortcut: 통나무로만 엮은 거중기다, 무대를 짓는 갈래가 `SteCrane`을 세우면 `tip`에 팔 끝을 맞추고 이것을 걷는다
+fn crane(out: &mut Vec<Instance>, n: usize, tip: Vec3) {
+    let (foot, top) = (AXIS[STAGE] + CRANES[n].0, CRANES[n].1);
+    let inward = (tip - foot).with_y(0.0).normalize();
     let side = inward.cross(Vec3::Y);
     let leg = |s: f32, y: f32| foot.with_y(y) + side * s * (4.2 - 3.0 * (y - foot.y) / (top - foot.y));
     let step = (top - foot.y) / 10.0;
@@ -485,16 +539,16 @@ fn crane(out: &mut Vec<Instance>) {
         beam(out, leg(-1.0, y), leg(1.0, y), 1.5);
         beam(out, leg(if n % 2 == 0 { 1.0 } else { -1.0 }, y), leg(if n % 2 == 0 { -1.0 } else { 1.0 }, y + step), 1.2);
     }
-    // 팔은 기둥 꼭대기에서 탑의 한가운데 위로 뻗고, 뒤에서 줄이 당긴다.
+    // 팔은 기둥 꼭대기에서 볕뉘가 싸우는 데 위로 뻗고, 뒤에서 줄이 당긴다.
     let head = foot.with_y(top);
-    let on = |k: u32| head.lerp(TIP, k as f32 / 8.0);
+    let on = |k: u32| head.lerp(tip, k as f32 / 8.0);
     (0..8).for_each(|k| beam(out, on(k), on(k + 1), 2.2));
     let king = head + Vec3::Y * 9.0;
     beam(out, head, king, 1.8);
-    for to in [TIP, on(4), leg(1.0, top - step * 4.0) - inward * 1.0] {
+    for to in [tip, on(4), leg(1.0, top - step * 4.0) - inward * 1.0] {
         cord(out, CordRope, king, to, 1.4);
     }
-    put(out, SteSheave, TIP, facing(side), Vec3::splat(2.0));
+    put(out, SteSheave, tip, facing(side), Vec3::splat(2.0));
 }
 
 /// 날아오고 떨어지고 훑는 것. 여기서 다 그렸으면 `true`다.
@@ -505,12 +559,12 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, (floor, time, t): (
     match h.kind {
         HazardKind::Orb if h.wait > 0 => ink(out, h, at, &floor.stage, seed),
         HazardKind::Orb => {
-            // 줄에서 떨군 회 덩이. 굳은 모서리가 부서지며 흰 가루를 끈다.
-            let spin = Quat::from_rotation_y(seed as f32) * Quat::from_rotation_x(time * 6.0);
-            for (k, size) in [5.2, 3.4, 2.6].into_iter().enumerate() {
-                let off = Quat::from_rotation_y(k as f32 * 2.3) * Vec3::new(0.26, 0.12, 0.0) * k.min(1) as f32;
-                out.push(instance(CelChunk, at + spin * off, spin * Quat::from_rotation_z(k as f32 * 1.9), Vec3::splat(size), (Vec3::ONE * 1.7).extend(1.0), PLAIN));
-            }
+            // 줄에서 떨군 회 자루. 손에서 떨어져 마루에 부딪고, 튀며 굴러간다. 떨어지는 동안에는 아무도 맞지 않는다.
+            let (fall, high) = ((now / 18.0).min(1.0), floor.boss.as_ref().map_or(at.y, |b| b.pos.y) - ground);
+            let bounce = 0.30 * (((now - 18.0) * 0.19).sin().abs()) * (1.0 - ((now - 18.0) / 90.0).min(1.0));
+            let at = at.with_y(ground + 0.45 + if fall < 1.0 { (high - 0.45).max(0.0) * (1.0 - fall * fall) } else { bounce });
+            let roll = Quat::from_rotation_arc(Vec3::X, h.vel.with_y(0.0).normalize_or(Vec3::X)) * Quat::from_rotation_z(-now * 0.13 - seed as f32);
+            out.push(instance(Sacks, at - roll * Vec3::Y * 0.35, roll, Vec3::splat(0.62), Vec3::new(0.85, 0.80, 0.70).extend(1.0), PLAIN));
             fx::sprite(out, at, h.size * 3.2, (hex(DANGER), 0.30), (0, 0.0, 0.0));
             for k in 0..4 {
                 let p = ((now + k as f32 * 5.0) % 20.0) / 20.0;
@@ -521,14 +575,14 @@ pub fn hazard(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, (floor, time, t): (
             // 치지 않는 줄. 곧 무언가 들이칠 자리다.
             let near = (now / h.wait as f32).min(1.0);
             let foot = at.with_y(ground);
-            fx::lane(out, foot + Vec3::Y * 0.05, h.way, (h.way.length(), 0.5), (hex(DANGER), 0.6 + 0.3 * near), near);
+            strip(out, foot, h.way, 0.5, near);
             for k in 0..(h.way.length() / 1.5) as u32 {
                 fx::puff(out, foot + h.way.normalize_or(Vec3::X) * (k as f32 + 0.5) * 1.5 + Vec3::Y * 0.2, 1.0, hex(DUST), (k, (near * 2.0 + random(k)).fract()));
             }
         }
         HazardKind::Beam if h.way.y > 0.0 => frame(out, h, at.with_y(ground), now),
         HazardKind::Beam if h.turn != 0.0 => chain(out, h, at, ground, now),
-        HazardKind::Beam => fx::hazard(out, h, at, hex(DAWN), (Bulk::Beam, Style::Tint(hex(DAWN))), ground),
+        HazardKind::Beam => ray(out, h, at, ground, now),
         HazardKind::Ring => heave(out, h, at.with_y(ground), &floor.stage, t),
         HazardKind::Wave if h.way.length() > 15.0 => ripple(out, h, at.with_y(ground), &floor.stage),
         HazardKind::Wave => {
@@ -585,15 +639,53 @@ fn ink(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, ground: &Ground, seed: u32
     }
 }
 
-/// 눕혀 둔 창틀이 벌떡 선다.
+/// 유리가 되쏜 새벽빛. 유리에서 마루로 비스듬히 내려와 널을 훑고, 그 밑의 두 금이 맞는 폭이다.
+fn ray(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, ground: f32, now: f32) {
+    let (near, way) = ((now / h.wait.max(1) as f32).min(1.0), h.way * h.reach);
+    strip(out, at.with_y(ground), way, h.size, near);
+    // 네 귀퉁이의 유리는 마루에서 1.25 위에 있다.
+    let (from, to) = (at.with_y(ground + 1.25), (at + way).with_y(ground + 0.25));
+    let knee = from.lerp(to, (3.0 / way.length().max(3.0)).min(1.0)).with_y(ground + 0.3);
+    let thick = if near < 1.0 { 0.03 + 0.04 * near } else { h.size };
+    for (a, b) in [(from, knee), (knee, to)] {
+        fx::streak(out, (Bulk::Beam, Style::Tint(hex(DAWN))), a, b, thick, (if near < 1.0 { 0.35 + 0.35 * near } else { 1.0 }, 1.0));
+    }
+    if near >= 1.0 {
+        fx::sparks(out, to, (h.ticks % 24) as f32, (8, 3.5), h.ticks / 24);
+    }
+}
+
+/// 마루에 난 들창이 벌떡 선다. 누워 있을 때는 마루의 널과 같다가, 밑에서 당긴 줄에 젖혀지면 컴컴한 구멍과 안쪽에 댄 창살이 드러난다.
 fn frame(out: &mut Vec<Instance>, h: &Hazard, foot: Vec3, now: f32) {
     let near = (now / h.wait as f32).min(1.0);
     let up = soft((now - h.wait as f32 + 3.0) / 6.0).min(soft((h.life as f32 - now) / 5.0));
-    let way = Quat::from_rotation_y((foot.x * 1.7 + foot.z * 0.9).sin() * 0.5);
-    let lie = Quat::from_rotation_x(-(FRAC_PI_2 - 0.03) * (1.0 - up) - 0.04 * (near * 40.0).sin() * (near - 0.6).max(0.0));
-    let hinge = foot + way * Vec3::new(0.0, 0.06, 1.0 - up);
+    let n = (foot.x * 1.7 + foot.z * 7.3).abs() as u32;
+    let luck = |k: u32| random(n * 5 + k);
+    // 마루의 널과 결을 맞춘다. 경첩은 왼쪽이나 오른쪽이다.
+    let way = Quat::from_rotation_y(FRAC_PI_2 * if n % 2 == 0 { 1.0 } else { -1.0 });
+    let rattle = 0.03 * (now * 1.3).sin().abs() * ((near - 0.5) * 2.0).max(0.0) * (1.0 - up);
+    let open = way * Quat::from_rotation_x((0.10 + 0.20 * luck(0)) * up - FRAC_PI_2 * (1.0 - up) + rattle);
+    let hinge = foot + Vec3::Y * 0.01;
+    let tall = h.way.y * (0.88 + 0.14 * luck(1));
     compass(out, foot, h.size * 1.25, near);
-    pane(out, hinge, way * lie, [0.72, h.way.y * 0.98], &[]);
+    let grain = open * Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::Z, Vec3::X));
+    for k in 0..3 {
+        // 낡은 것은 널 한 장이 짧게 부러졌다.
+        let long = if k == n % 5 { tall * 0.62 } else { tall };
+        put(out, SteBoard, hinge + open * Vec3::new((k as f32 - 1.0) * 0.48, long / 2.0, 0.015), grain, Vec3::new(long / 2.62, 1.0, 0.95));
+    }
+    if up > 0.0 {
+        // 창살을 댄 것, 가로대만 댄 것이 섞여 있다.
+        if n % 3 == 0 {
+            pane(out, hinge - open * Vec3::Z * 0.05, open, [0.66, tall * 0.94], &[]);
+        } else {
+            for y in [0.25, 0.75] {
+                beam(out, hinge + open * Vec3::new(-0.66, tall * y, -0.05), hinge + open * Vec3::new(0.66, tall * y, -0.05), 0.5);
+            }
+        }
+        out.push(instance(Box, foot + way * Vec3::NEG_Z * tall / 2.0 + Vec3::Y * 0.025, way, Vec3::new(1.4, 0.01, tall), (hex(INK) * 0.2).extend(1.0), crate::render::GLOW));
+        cord(out, CordRope, hinge + open * Vec3::new(0.0, tall * 0.9, 0.0), foot + way * Vec3::NEG_Z * tall * 0.9, 0.6);
+    }
     if up > 0.0 {
         for k in 0..3 {
             fx::puff(out, foot + way * Vec3::new(k as f32 * 0.6 - 0.6, 0.2, 0.3), 1.0, hex(DUST), (k, (1.0 - up * 0.6).clamp(0.0, 1.0)));
@@ -623,7 +715,7 @@ fn chain(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, ground: f32, now: f32) {
     (0..count).for_each(|k| cord(out, CordChain, on(k), on(k + 1), 1.5));
     let bob = on(count);
     out.push(instance(GlaWeight, bob, Quat::from_rotation_arc(Vec3::NEG_Y, (way * near + Vec3::NEG_Y * (1.0 - near * 0.9)).normalize()), Vec3::splat(1.7), Vec3::ONE.extend(1.0), PLAIN));
-    fx::lane(out, foot + Vec3::Y * 0.05, way, (long, h.size.max(0.3)), (hex(DANGER), if near < 1.0 { 0.55 + 0.25 * near } else { 0.85 }), near);
+    strip(out, foot, way * long, h.size.max(0.3), near);
     if near >= 1.0 {
         fx::sprite(out, bob, 1.5, (hex(DANGER), 0.35), (0, 0.0, 0.0));
     }
@@ -702,7 +794,12 @@ fn twister(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, time: f32) {
     let wet = 1.0 - h.reach;
     let (wide, tall) = (h.size * 2.74 * grown, 2.9 * (0.35 + 0.65 * grown));
     compass(out, at, h.size * 1.2, 1.0);
-    fx::lane(out, at + Vec3::Y * 0.05 + h.way.normalize_or(Vec3::X) * h.size * 1.3, h.way, (1.8, 0.65), (hex(DANGER), 0.9), 1.0);
+    // 갈 쪽을 가리키는 촉.
+    let way = h.way.normalize_or(Vec3::X);
+    let point = at + way * (h.size * 1.2 + 0.9);
+    for s in [0.55, -0.55] {
+        chalk(out, point, point - way * 0.6 + way.cross(Vec3::Y) * s, 0.10, 1.0);
+    }
     let seed = (h.way.x * 40.0 + h.way.z * 90.0) as i32 as u32;
     fx::bulk(out, (Bulk::Twister, Style::Tint(hex(DUST).lerp(hex(0x4f7384), wet))), at + Vec3::Y * (tall / 2.0 + 0.03), Quat::IDENTITY, Vec3::new(wide, tall, wide), 1.0, (seed, 0.0));
     for n in 0..12 {
@@ -779,13 +876,13 @@ fn signal(out: &mut Vec<Instance>, p: &Prop, at: Vec3) {
 /// `Event::Cue(72 + n)`의 소리.
 pub const SOUNDS: [Sound; 8] = [
     // 부채가 바람을 민다.
-    (0.4, &[Note::new(&HISS, 0.0, 0.5, 260.0, 1100.0, 0.9), Note::new(&HISS, 0.18, 0.5, 900.0, 300.0, 0.6), Note::new(&WOOD, 0.0, 0.1, 520.0, 380.0, 0.3)]),
+    (0.4, &[Note::new(&WIND, 0.0, 0.5, 260.0, 1100.0, 0.9), Note::new(&WIND, 0.18, 0.5, 900.0, 300.0, 0.6), Note::new(&WOOD, 0.0, 0.1, 520.0, 380.0, 0.3)]),
     // 줄이 몸무게를 받아 삐걱거리고 도르래가 돈다.
-    (0.35, &[Note::new(&WOOD, 0.0, 0.4, 130.0, 205.0, 0.7), Note::new(&IRON, 0.12, 0.07, 520.0, 500.0, 0.3), Note::new(&IRON, 0.26, 0.07, 540.0, 520.0, 0.3), Note::new(&HISS, 0.05, 0.6, 380.0, 760.0, 0.5)]),
+    (0.35, &[Note::new(&WOOD, 0.0, 0.4, 130.0, 205.0, 0.7), Note::new(&IRON, 0.12, 0.07, 520.0, 500.0, 0.3), Note::new(&IRON, 0.26, 0.07, 540.0, 520.0, 0.3), Note::new(&WIND, 0.05, 0.6, 380.0, 760.0, 0.5)]),
     // 망치가 마루에 박힌다.
     (0.65, &[Note::new(&TAIKO, 0.0, 0.8, 70.0, 34.0, 1.0), Note::new(&WOOD, 0.01, 0.35, 170.0, 88.0, 0.9), Note::new(&WOOD, 0.10, 0.3, 240.0, 140.0, 0.4)]),
     // 사슬이 팽팽해진다.
-    (0.45, &[Note::new(&IRON, 0.0, 0.1, 380.0, 350.0, 0.6), Note::new(&IRON, 0.11, 0.1, 430.0, 400.0, 0.5), Note::new(&IRON, 0.22, 0.1, 470.0, 440.0, 0.5), Note::new(&IRON, 0.34, 0.4, 240.0, 228.0, 0.8), Note::new(&HISS, 0.3, 0.6, 200.0, 420.0, 0.5)]),
+    (0.45, &[Note::new(&IRON, 0.0, 0.1, 380.0, 350.0, 0.6), Note::new(&IRON, 0.11, 0.1, 430.0, 400.0, 0.5), Note::new(&IRON, 0.22, 0.1, 470.0, 440.0, 0.5), Note::new(&IRON, 0.34, 0.4, 240.0, 228.0, 0.8), Note::new(&WIND, 0.3, 0.6, 200.0, 420.0, 0.5)]),
     // 유리가 빛을 받아 운다.
     (0.35, &[Note::new(&BELL, 0.0, 0.7, 1480.0, 1470.0, 0.6), Note::new(&BELL, 0.06, 0.6, 2220.0, 2200.0, 0.35), Note::new(&WOOD, 0.0, 0.08, 700.0, 520.0, 0.4)]),
     // 먹줄을 튕기고, 그 자리의 돌이 밀려 올라온다.
@@ -793,7 +890,7 @@ pub const SOUNDS: [Sound; 8] = [
     // 쇳덩이를 친 소리가 마루를 지나간다.
     (0.6, &[Note::new(&BELL, 0.0, 1.0, 196.0, 194.0, 0.9), Note::new(&IRON, 0.0, 0.2, 392.0, 380.0, 0.6), Note::new(&TAIKO, 0.02, 0.7, 62.0, 40.0, 0.8), Note::new(&WOOD, 0.2, 0.4, 120.0, 90.0, 0.4)]),
     // 등이 떨어져 구른다.
-    (0.5, &[Note::new(&WOOD, 0.0, 0.1, 300.0, 180.0, 0.5), Note::new(&IRON, 0.40, 0.25, 620.0, 560.0, 1.0), Note::new(&IRON, 0.58, 0.18, 700.0, 640.0, 0.5), Note::new(&IRON, 0.80, 0.12, 660.0, 630.0, 0.3), Note::new(&HISS, 0.5, 0.9, 500.0, 260.0, 0.3)]),
+    (0.5, &[Note::new(&WOOD, 0.0, 0.1, 300.0, 180.0, 0.5), Note::new(&IRON, 0.40, 0.25, 620.0, 560.0, 1.0), Note::new(&IRON, 0.58, 0.18, 700.0, 640.0, 0.5), Note::new(&IRON, 0.80, 0.12, 660.0, 630.0, 0.3), Note::new(&WIND, 0.5, 0.9, 500.0, 260.0, 0.3)]),
 ];
 
 /// `Event::Cue(72 + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
@@ -849,6 +946,8 @@ mod tests {
             puppet.draw(&troupe, &mut Stage { out: &mut out, bones: &mut bones }, b, 1.0, 0.0);
             assert!(out.iter().all(|i| i.model.is_finite()));
             assert!(BODY.iter().all(|s| out.iter().any(|i| i.shape == *s as u32)));
+            // 부채는 천 일곱 폭이다.
+            assert_eq!(out.iter().filter(|i| i.shape == FlyGreat as u32).count(), 7);
             [DangmokHammer, GrengSquare, GlaMirror, ByeotnwiLamp].map(|s| out.iter().filter(|i| i.shape == s as u32).count())
         };
         for n in 0..act::SILL + 1 {
@@ -864,6 +963,24 @@ mod tests {
         for (name, _) in STANCES {
             let bones = &kit(Who::Byeotnwi).bones;
             assert!(bones.place(stance(name)).iter().all(|m| m.w_axis.is_finite() && m.w_axis.truncate().length() < 6.0), "{name}");
+        }
+    }
+
+    /// 어느 단에서 매달려도 줄은 탑과 지붕을 뚫지 않고 내려온다. 지붕과 같은 높이에서 잡은 줄은 그 밖으로 나간 다음부터 본다.
+    #[test]
+    fn the_rope_clears_the_roof() {
+        use sim::throne::spire::{CROWN, LANDINGS, ROOF, SPIRE};
+        for (phase, (mid, turn)) in (3..).zip(LANDINGS) {
+            let mut b = Boss::new(Place::Steeple, Vec3::ZERO, 1.0, 1.0);
+            (b.phase, b.act) = (phase, act::DRIFT);
+            for (x, z) in [-9.0, -4.0, 0.0, 4.0, 9.0].into_iter().flat_map(|x| [-5.0, 0.0, 5.0].map(|z| (x, z))) {
+                let hand = mid + Quat::from_rotation_y(turn) * Vec3::new(x, 5.5, z);
+                let way = pulley(&b) - AXIS[STAGE] - hand;
+                for p in (0..400).map(|k| hand + way * k as f32 / 400.0) {
+                    let (r, inside) = (p.with_y(0.0).length(), hand.y > ROOF - 3.0);
+                    assert!(r > SPIRE && (inside || r > CROWN || !(ROOF - 3.0..ROOF).contains(&p.y)), "{phase} {hand} {p}");
+                }
+            }
         }
     }
 }

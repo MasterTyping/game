@@ -872,6 +872,36 @@ fn struck(pattern: &str, at: usize, width: usize) -> Option<(u8, f32)> {
     (mark != b'-' && mark != b'.').then_some((mark, 1.0 + held as f32))
 }
 
+/// 볕뉘의 싸움에서 연장을 꺼낼 때마다 `Track::Boss`에 얹히는 악기: 바람 피리, 큰북, 유리, 돌 쪼는 박자. 두 마디가 되풀이된다.
+static LAYERS: [&[Note]; 4] = {
+    // `SONGS`에서 그 곡의 한 칸(초).
+    const S: f32 = 30.0 / 160.0;
+    [
+        &[Note::new(&MOAN, 0.0, S * 5.0, 700.0, 1180.0, 0.5), Note::new(&MOAN, S * 6.0, S * 4.0, 1180.0, 880.0, 0.4), Note::new(&MOAN, S * 11.0, S * 4.0, 880.0, 590.0, 0.4)],
+        &[Note::new(&TAIKO, 0.0, 0.7, 62.0, 38.0, 1.0), Note::new(&TAIKO, S * 6.0, 0.5, 62.0, 40.0, 0.7), Note::new(&TAIKO, S * 8.0, 0.7, 62.0, 38.0, 0.9), Note::new(&TAIKO, S * 14.0, 0.3, 74.0, 46.0, 0.6)],
+        &[Note::new(&BELL, S * 2.0, 0.8, 1760.0, 1758.0, 0.5), Note::new(&BELL, S * 7.0, 0.8, 2349.0, 2345.0, 0.4), Note::new(&BELL, S * 12.0, 0.6, 1760.0, 1758.0, 0.4)],
+        &[
+            Note::new(&IRON, S * 1.0, 0.06, 1900.0, 1700.0, 0.6),
+            Note::new(&IRON, S * 3.0, 0.06, 1900.0, 1700.0, 0.5),
+            Note::new(&IRON, S * 4.0, 0.06, 2100.0, 1800.0, 0.8),
+            Note::new(&IRON, S * 9.0, 0.06, 1900.0, 1700.0, 0.6),
+            Note::new(&IRON, S * 11.0, 0.06, 1900.0, 1700.0, 0.5),
+            Note::new(&IRON, S * 12.0, 0.06, 2100.0, 1800.0, 0.8),
+        ],
+    ]
+};
+
+/// `LAYERS` 하나의 소리. 꼬리는 앞으로 이어져 되풀이해도 끊기지 않는다.
+fn layer(notes: &[Note]) -> Vec<[f32; 2]> {
+    let song = &SONGS[Track::Boss as usize];
+    let mut out = vec![[0.0; 2]; (2.0 * song.bar as f32 * song.step() * RATE) as usize];
+    notes.iter().for_each(|note| strike(&mut out, note));
+    hall(&mut out, song.hall, 2);
+    let top = out.iter().flatten().fold(0.0f32, |top, x| top.max(x.abs()));
+    out.iter_mut().flatten().for_each(|x| *x *= 0.16 / top);
+    out
+}
+
 /// 음악의 평균 크기(RMS).
 const LOUDNESS: f32 = 0.1;
 
@@ -1237,22 +1267,27 @@ fn render(effect: Effect) -> Vec<[f32; 2]> {
 struct Shared {
     /// 듣고 싶은 곡의 번호. 아직 고르지 않았으면 `SONGS`의 길이다.
     track: AtomicUsize,
+    /// `LAYERS`에서 얹을 악기의 수.
+    layers: AtomicUsize,
     /// 음악과 효과음의 크기. `f32`의 비트로 담는다.
     volumes: [AtomicU32; 2],
     songs: [OnceLock<Vec<[i16; 2]>>; SONGS.len()],
     /// 효과음의 차례. `effects`와 `Mixer::ready`가 같은 차례다.
     list: Vec<Effect>,
     effects: OnceLock<Vec<Vec<[f32; 2]>>>,
+    loops: OnceLock<Vec<Vec<[f32; 2]>>>,
 }
 
 impl Shared {
     fn new() -> Self {
         Self {
             track: AtomicUsize::new(SONGS.len()),
+            layers: AtomicUsize::new(0),
             volumes: from_fn(|_| AtomicU32::new(1.0f32.to_bits())),
             songs: from_fn(|_| OnceLock::new()),
             list: effects(),
             effects: OnceLock::new(),
+            loops: OnceLock::new(),
         }
     }
 
@@ -1271,6 +1306,8 @@ struct Mixer {
     queue: Receiver<Effect>,
     /// 곡마다 읽는 자리와 크기.
     decks: [(usize, f32); SONGS.len()],
+    /// 얹은 악기마다의 크기.
+    layers: [f32; LAYERS.len()],
     /// 울리고 있는 효과음과 읽는 자리.
     voices: [Option<(usize, usize)>; VOICES],
     clock: u64,
@@ -1288,6 +1325,7 @@ impl Mixer {
             shared,
             queue,
             decks: [(0, 0.0); SONGS.len()],
+            layers: [0.0; LAYERS.len()],
             voices: [None; VOICES],
             clock: 0,
             volumes: [0.0; 2],
@@ -1306,6 +1344,7 @@ impl Mixer {
         let wanted = self.shared.track.load(Relaxed);
         let targets = self.shared.volumes.each_ref().map(|v| f32::from_bits(v.load(Relaxed)));
         let effects = self.shared.effects.get();
+        let (layers, loops) = (self.shared.layers.load(Relaxed), self.shared.loops.get());
         for frame in out.iter_mut() {
             // 크기를 바꿀 때 튀는 소리가 나지 않게 조금씩 옮긴다.
             for (volume, target) in self.volumes.iter_mut().zip(targets) {
@@ -1314,7 +1353,8 @@ impl Mixer {
             let mut sum = [0.0; 2];
             for (i, (at, gain)) in self.decks.iter_mut().enumerate() {
                 let Some(song) = self.shared.songs[i].get() else { continue };
-                let change = 1.0 / (FADE * RATE);
+                // 들을 곡이 없으면 뚝 끊긴다.
+                let change = if wanted < SONGS.len() { 1.0 } else { 4.0 } / (FADE * RATE);
                 *gain = (*gain + if i == wanted { change } else { -change }).clamp(0.0, 1.0);
                 if *gain == 0.0 {
                     *at = 0;
@@ -1322,6 +1362,14 @@ impl Mixer {
                 }
                 for (sum, x) in sum.iter_mut().zip(song[*at]) {
                     *sum += x as f32 / i16::MAX as f32 * *gain * self.volumes[0];
+                }
+                for (n, level) in self.layers.iter_mut().enumerate().filter(|_| i == Track::Boss as usize) {
+                    *level = (*level + if n < layers { change } else { -change }).clamp(0.0, 1.0);
+                    if let Some(own) = loops.map(|l| &l[n]).filter(|_| *level > 0.0) {
+                        for (sum, x) in sum.iter_mut().zip(own[*at % own.len()]) {
+                            *sum += x * *level * *gain * self.volumes[0];
+                        }
+                    }
                 }
                 *at = (*at + 1) % song.len();
             }
@@ -1395,7 +1443,11 @@ impl Sound {
         let thread = thread.ok()?;
         // 효과음은 따로 만들어 첫 곡이 기다리지 않게 한다.
         let effects = Arc::downgrade(&shared);
-        thread::spawn(move || effects.upgrade().map(|shared| shared.effects.get_or_init(|| shared.list.iter().map(|&e| render(e)).collect()).len()));
+        thread::spawn(move || {
+            let shared = effects.upgrade()?;
+            shared.effects.get_or_init(|| shared.list.iter().map(|&e| render(e)).collect());
+            Some(shared.loops.get_or_init(|| LAYERS.iter().map(|l| layer(l)).collect()).len())
+        });
         // 게임이 끝나면 곡을 만들던 스레드도 하던 곡까지만 하고 멈춘다.
         let work = Arc::downgrade(&shared);
         thread::spawn(move || while work.upgrade().is_some_and(|shared| shared.prepare()) {});
@@ -1409,9 +1461,10 @@ impl Sound {
         }
     }
 
-    /// 같은 곡이면 그대로 이어지므로 틱마다 불러도 된다.
-    pub fn music(&self, track: Track) {
-        self.shared.track.store(track as usize, Relaxed);
+    /// 같은 곡이면 그대로 이어지므로 틱마다 불러도 된다. 곡이 없으면 조용하고, `layers`는 `Track::Boss`에 얹을 악기의 수다.
+    pub fn music(&self, track: Option<Track>, layers: usize) {
+        self.shared.track.store(track.map_or(SONGS.len(), |t| t as usize), Relaxed);
+        self.shared.layers.store(layers, Relaxed);
     }
 
     /// 0에서 1까지.
@@ -1822,6 +1875,27 @@ mod tests {
         assert_eq!((mixer.decks[Track::Title as usize], mixer.decks[Track::Boss as usize].1), ((0, 0.0), 1.0));
         drop(queue);
         assert!(!mixer.fill(&mut block));
+    }
+
+    /// 얹는 악기는 곡의 두 마디에 꼭 맞고, 곡이 없으면 모두 금세 끊긴다.
+    #[test]
+    fn layers_join_the_boss_song_and_all_stop_at_once() {
+        let song = &SONGS[Track::Boss as usize];
+        assert!(song.tempo == 160.0 && song.steps().is_multiple_of(2 * song.bar));
+        for notes in LAYERS {
+            let audio = layer(notes);
+            assert!(notes.iter().all(|n| n.at < 2.0 * song.bar as f32 * song.step()) && audio.iter().flatten().all(|x| x.abs() < 0.17));
+        }
+        let (_queue, mut mixer) = mixer();
+        mixer.shared.loops.get_or_init(|| LAYERS.iter().map(|l| layer(l)).collect());
+        let mut block = [[0.0; 2]; BLOCK];
+        mixer.shared.track.store(Track::Boss as usize, Relaxed);
+        mixer.shared.layers.store(2, Relaxed);
+        (0..150).for_each(|_| _ = mixer.fill(&mut block));
+        assert_eq!(mixer.layers, [1.0, 1.0, 0.0, 0.0]);
+        mixer.shared.track.store(SONGS.len(), Relaxed);
+        (0..40).for_each(|_| _ = mixer.fill(&mut block));
+        assert!(block.iter().flatten().all(|&x| x == 0.0));
     }
 
     #[test]
