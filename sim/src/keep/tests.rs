@@ -255,6 +255,7 @@ fn walking_surfaces() {
     let mut roads: Vec<_> = (0..FOOT).flat_map(|n| roads(w.level.floor_mut(), n)).collect();
     roads.extend(&*cellar::BACK);
     cellar::recall(&mut w.level, &HEARD);
+    ring::recall(&mut w.level);
     let mut holes = vec![];
     for (n, line) in roads.into_iter().enumerate() {
         let (mut far, mut gap) = (0.0, 0.0);
