@@ -133,7 +133,7 @@ pub const MARKS: Vec3 = Vec3::new(-101.6, 1.7, -18.15);
 /// `line`째 대사에서 얼굴 대신 비출 것. 방을 짓는 갈래가 더 채운다.
 pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
     match (scene, line) {
-        (Scene::Sight(Place::Keep, 0), 0) => Some((super::spot(ATTIC, super::attic::HOLE[1], super::attic::HOLE[0], super::attic::FLOOR + 6.0), Some([17.0, 0.3, 0.95]))),
+        (Scene::Sight(Place::Keep, 0), 0) => Some((super::spot(ATTIC, super::attic::HOLE[1], super::attic::HOLE[0], super::attic::FLOOR + 2.0), Some([22.0, 0.3, 1.2]))),
         (Scene::Cellar(0), 0) => Some((AXIS[CELLAR] + MARKS - Vec3::Z * 0.5, Some([2.0, 0.25, 0.04]))),
         _ => None,
     }

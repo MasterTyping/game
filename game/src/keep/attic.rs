@@ -12,12 +12,12 @@ use sim::keep::attic::{BAYS, FLOOR, HALF, HIGH, HOLE, LOW, LOWER, SPIN, UPPER, W
 use sim::keep::{ATTIC, AXIS, WALL, spot, turn};
 use sim::level::Switch;
 
-use super::{paved, work_lamp};
+use super::{EMBER, paved, work_lamp};
 use crate::crystal::light::{MOONLIGHT, ray};
-use crate::glass::{along, beam, boards, facing};
+use crate::glass::{along, beam, boards, facing, WATER};
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
-use crate::render::{GLOW, Instance, PLAIN};
+use crate::render::{GLOW, Instance, PLAIN, RUNNING, SPRITE, STONE};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
@@ -26,8 +26,12 @@ use crate::{devices, fx};
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
 pub const PARTS: &[(Shape, &str)] = &[(AttFace, "AttFace"), (AttCrib0, "AttCrib0"), (AttCrib1, "AttCrib1"), (AttCrib2, "AttCrib2"), (AttCrib3, "AttCrib3"), (AttCrib4, "AttCrib4"), (AttCrib5, "AttCrib5"), (AttCrib6, "AttCrib6"), (AttWest, "AttWest"), (AttEast, "AttEast"), (AttReel, "AttReel"), (AttCoil, "AttCoil"), (AttPawl, "AttPawl"), (AttCheek, "AttCheek"), (AttSheave, "AttSheave"), (AttSeat, "AttSeat"), (AttTread, "AttTread"), (AttLamp, "AttLamp"), (AttLampGlass, "AttLampGlass"), (AttWeb, "AttWeb"), (AttRib, "AttRib"), (AttRim0, "AttRim0"), (AttRim1, "AttRim1")];
 
+/// 통의 윗문 곁에 걸린 작업등. 들머리에서도 보이게 널벽을 밝힌다.
+const DOORLAMP: Vec3 = Vec3::new(-1.0, HIGH - LOW + 3.4, -4.6);
 /// 아랫길 밑의 땅.
 const GROUND: f32 = 36.0;
+/// 길 둘레의 궁륭이 만나는 골의 높이. 걷는 등을 뚫지 않게 낮다.
+const SPRING: f32 = HIGH - 3.5;
 /// 구를 때마다 눌러야 하는 두 닻이 놓인 돌짐. `sim::heart::drum`의 차례와 같다.
 const ANCHORS: [[usize; 2]; TURNS as usize] = [[0, 1], [0, 2]];
 /// 면마다의 돌짐의 모형. `FURNITURE`와 같은 차례다.
@@ -56,7 +60,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     piers(out);
     trusses(out);
     // 가는 데를 알리는 작업등. 통의 윗문 곁과, 통 속에서 보이는 아랫문 곁의 벽에 걸렸다.
-    work_lamp(out, west() + Vec3::new(-1.0, HIGH - LOW + 3.4, -4.6), Vec3::NEG_X);
+    work_lamp(out, DOORLAMP + west(), Vec3::NEG_X);
     work_lamp(out, west() + Vec3::new(0.0, 5.3, 4.5), Vec3::X);
     // 통의 돌지 않는 끝벽과 도르래의 쇠테
     put(out, AttWest, west(), facing(Vec3::X), Vec3::ONE);
@@ -114,14 +118,12 @@ fn vaults(out: &mut Vec<Instance>) {
         let count = (112.0 / step).ceil();
         for k in 0..count as usize {
             let a = 132.0 + 112.0 * (k as f32 + 0.5) / count + 0.5 * (ring % 2) as f32;
-            let at = spot(ATTIC, r, a, HIGH - 2.6);
+            // 칸마다 높이가 같아야 이음이 벌어져 본당이 새어 보이지 않는다.
+            let at = spot(ATTIC, r, a, SPRING);
             if flat(at, hole) < 10.2 || at.x > west().x - 5.0 && at.z > west().z - 13.0 {
                 continue;
             }
-            let near = UPPER.iter().min_by(|p, q| flat(**p, at).total_cmp(&flat(**q, at))).expect("길에 점이 있다");
-            // 길 밑에서는 더 내려앉아 등을 뚫지 않는다.
-            let down = if flat(*near, at) < HALF[0] + 4.6 { 0.9 } else { 0.0 };
-            put(out, KeeVault, at - Vec3::Y * down, turn(a), Vec3::new(wide / 8.0 * 1.02, 1.0, 112.0f32.to_radians() / count * (r + 3.7) / 8.0 * 1.02));
+            put(out, KeeVault, at, turn(a), Vec3::new(wide / 8.0 * 1.02, 1.0, 112.0f32.to_radians() / count * (r + 3.7) / 8.0 * 1.02));
         }
     }
 }
@@ -130,8 +132,9 @@ fn vaults(out: &mut Vec<Instance>) {
 fn hole(out: &mut Vec<Instance>) {
     let at = spot(ATTIC, HOLE[1], HOLE[0], 0.0);
     for k in 0..12 {
-        for (size, up) in [(1.0, -1.45), (1.27, -1.25)] {
-            put(out, if k % 4 == 1 && size == 1.0 { AttRim1 } else { AttRim0 }, at + Vec3::Y * (HIGH + up), turn(30.0 * k as f32 + 15.0 * (size - 1.0) * 4.0), Vec3::new(size, 1.0, size));
+        // 맨 바깥 줄은 궁륭의 칸 사이에 남은 틈을 덮는다.
+        for (size, up) in [(1.0, -1.45), (1.27, -1.25), (1.56, -1.75)] {
+            put(out, if k % 4 == 1 && size == 1.0 { AttRim1 } else { AttRim0 }, at + Vec3::Y * (HIGH + up), turn(30.0 * k as f32 + 60.0 * (size - 1.0)), Vec3::new(size, 1.0, size));
         }
     }
 }
@@ -142,9 +145,20 @@ static NAVE: LazyLock<Vec<Instance>> = LazyLock::new(|| {
     let mut hall = vec![];
     crate::crystal::ballroom::decor(&mut hall);
     // 창의 머리가 궁륭의 등을 뚫지 않게 조금 줄인다.
-    let small = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.72)) * Mat4::from_translation(-sim::crystal::ballroom::CENTER);
+    let small = Mat4::from_translation(at) * Mat4::from_scale(Vec3::new(0.72, 0.66, 0.72)) * Mat4::from_translation(-sim::crystal::ballroom::CENTER);
     hall.iter_mut().for_each(|i| i.model = small * i.model);
-    hall.retain(|i| { let off = i.model.w_axis.truncate() - at; off.with_y(0.0).length() < 16.0 && off.y < 6.0 });
+    // 비가 들이친 뒤라 촛불과 벽등은 꺼졌다. 분수의 돌테는 물에 잠겼다.
+    let gone = [JetBasin, IronCandelabrum, CandelabrumFlames, Sconce, Ball].map(|s| s as u32);
+    hall.retain(|i| { let off = i.model.w_axis.truncate() - at; off.with_y(0.0).length() < 21.0 && off.y < 6.0 && !gone.contains(&i.shape) && i.material != SPRITE });
+    let [long, wide] = sim::crystal::ballroom::HALF.map(|h| 2.0 * 0.72 * h);
+    hall.push(instance(Box, at - Vec3::Y * 0.27, Quat::IDENTITY, Vec3::new(long, 0.5, wide), hex(0x9ea6a8).extend(1.0), STONE));
+    // 온 바닥에 얕게 고인 빗물과, 거기에 떨어져 잠긴 궁륭의 돌
+    hall.push(Instance { form: RUNNING, ..instance(Box, at + Vec3::Y * 0.10, Quat::IDENTITY, Vec3::new(long, 0.04, wide), hex(WATER).extend(0.38), GLOW) });
+    for n in 0..14 {
+        let (a, r) = (2.4 * n as f32, 0.8 + 4.6 * random(n * 7));
+        let lean = Quat::from_euler(glam::EulerRot::YXZ, a, 1.3 * random(n * 13) - 0.3, 0.8 * random(n * 17) - 0.4);
+        put(&mut hall, if n % 3 == 0 { KeeCurb1 } else { KeeCurb0 }, at + Vec3::new(r * a.cos(), -0.15, r * a.sin()), lean, Vec3::splat(0.7 + 0.7 * random(n * 11)));
+    }
     hall
 });
 
@@ -168,23 +182,28 @@ fn piers(out: &mut Vec<Instance>) {
 /// 길을 넘어 선 지붕틀. 궁륭의 등에 세운 두 기둥에 보를 걸고 대공과 버팀목으로 서까래를 받친다.
 fn trusses(out: &mut Vec<Instance>) {
     let hole = spot(ATTIC, HOLE[1], HOLE[0], 0.0);
-    // 들머리의 기둥은 이야기하는 화면을 가리므로 세우지 않는다.
-    for (at, _) in along(&UPPER, 8.9).into_iter().skip(2) {
+    // 들머리의 기둥은 이야기하는 화면을, 통 앞의 기둥은 여는 화면의 윗문을 가리므로 세우지 않는다. 거기는 통의 집이 지붕을 받친다.
+    let spots = along(&UPPER, 8.9);
+    for &(at, _) in &spots[2..spots.len() - 1] {
         let [r, a] = sim::keep::polar(ATTIC, at);
         let tie = at.y + 6.4;
         let ends = [(r - 5.0).max(WALL[1] - 0.2), r + 5.2];
+        // 구멍에 발을 딛던 틀은 궁륭과 함께 꺼졌다.
+        if (spot(ATTIC, ends[1], a, 0.0) - hole).length() < 8.0 {
+            continue;
+        }
         beam(out, spot(ATTIC, ends[0] - 0.8, a, tie), spot(ATTIC, ends[1] + 0.8, a, tie), 1.9);
         beam(out, spot(ATTIC, r, a, tie), spot(ATTIC, r, a, rafter(r)), 1.5);
         for (n, end) in ends.into_iter().enumerate() {
             let side = if n == 0 { 1.0 } else { -1.0 };
             beam(out, spot(ATTIC, r, a, tie + 0.3), spot(ATTIC, r - side * 3.6, a, rafter(r - side * 3.6).min(tie + 6.0)), 1.1);
-            let foot = spot(ATTIC, end, a, HIGH - 2.6);
-            if (foot - hole).with_y(0.0).length() < 8.0 || end < WALL[1] {
+            let foot = spot(ATTIC, end, a, SPRING);
+            if end < WALL[1] {
                 continue;
             }
             beam(out, foot, foot.with_y(rafter(end) - 0.3), 1.7);
             beam(out, spot(ATTIC, end, a, tie - 1.9), spot(ATTIC, end + side * 1.8, a, tie - 0.1), 1.1);
-            put(out, KeeCurb0, foot + Vec3::Y * 0.6, turn(a), Vec3::new(1.1, 0.7, 2.0));
+            put(out, KeeCurb0, foot, turn(a), Vec3::new(1.1, 1.5, 2.0));
         }
     }
 }
@@ -265,6 +284,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         fx::sprite(out, at, 2.8, (hex(WICK), 0.42 + 0.04 * (time * 3.1 + n as f32).sin()), (0, 0.0, 0.0));
     }
     rain(out, time);
+    fx::sprite(out, west() + DOORLAMP - Vec3::X * 0.9, 9.0, (hex(EMBER), 0.34), (0, 0.0, 0.0));
 }
 
 /// 밟는 닻. `left`는 눌린 채로 남은 틱이고 아직 차례가 아니면 없다.
@@ -330,6 +350,7 @@ pub fn mood(world: &World, t: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
         let (r, a, _) = shingle(k, row);
         glows.push(Lamp { at: spot(ATTIC, r - 1.0, a + 1.0, HIGH + 2.0), radius: 8.0, color: MOONLIGHT * 3.0, seed: 0.0 });
     }
+    glows.push(Lamp { at: west() + DOORLAMP - Vec3::new(2.2, 0.8, -3.0), radius: 17.0, color: hex(EMBER) * 20.0, seed: 0.0 });
     let inside = |p: &sim::Player| p.pos.x > west().x - 4.0 && p.pos.z > west().z - 15.0;
     let Some(d) = drum(world).filter(|_| world.players.iter().flatten().any(inside)) else { return };
     // 모두 통 속이면 바깥 길의 등이 통 속의 등을 밀어내지 않게 뺀다.
