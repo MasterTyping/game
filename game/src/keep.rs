@@ -466,7 +466,8 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
     if matches!(room, COURT | RING | FOOT) {
         shaft(out, room);
         hoist(out, room);
-        pool(out, at - Vec3::Y * 4.0, if room == FOOT { 64.0 } else { 36.0 });
+        // 물판의 옆낯은 흰 거품이라, 밑둥에서는 저수조의 벽 속까지 넓혀 가린다.
+        pool(out, at - Vec3::Y * 4.0, if room == FOOT { 80.0 } else { 36.0 });
     }
     [court::beyond, attic::beyond, ring::beyond, model::beyond, cellar::beyond, foot::beyond][room](out);
     if matches!(room, COURT | ATTIC | RING) {

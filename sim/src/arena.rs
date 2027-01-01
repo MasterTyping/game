@@ -133,7 +133,7 @@ pub struct Piece {
     /// 번호와 처음 자리.
     pub(crate) blocks: Vec<(usize, Vec3, Quat)>,
     pub phases: Range<u32>,
-    away: Vec3,
+    pub(crate) away: Vec3,
     pub(crate) turn: f32,
     /// 도는 가운데. 없으면 무대의 가운데다.
     pub(crate) hub: Option<Vec3>,
