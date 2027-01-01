@@ -1278,6 +1278,10 @@ impl World {
 
     /// 메뉴나 능력치 창이 열려 있으면 `true`.
     fn step_menu(&mut self, inputs: [Input; 2]) -> bool {
+        // 끝 층의 이름을 넘기는 Start가 메뉴까지 열어 이름을 멈추지 않는다. 패드가 빠져 이미 열린 것은 닫을 수 있다.
+        if self.menu.is_none() && self.finished.is_some() && self.place() == Place::Summit {
+            return false;
+        }
         let tapped = |button: fn(&Input) -> bool| self.players.iter().zip(&inputs).any(|(p, input)| p.as_ref().is_some_and(|p| button(input) && !button(&p.held)));
         // Select를 모르는 컨트롤러도 메뉴에서 무기 바꾸기를 눌러 능력치 창으로 건너갈 수 있다.
         let sheet = tapped(|i| i.sheet) || self.menu.is_some() && !self.sheet && tapped(|i| i.swap);

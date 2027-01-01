@@ -694,3 +694,36 @@ fn the_scaffold_answers_each_step() {
         assert_eq!(heard, [3, 3, 3], "{who:?}");
     }
 }
+
+/// 이름이 다 오르면 마지막으로 오르기 전의 마당이 남는다. 처음에는 넘길 수 없고 다시 보면 넘긴다.
+#[test]
+fn the_end_returns_to_the_yard() {
+    let mut w = on_deck(&[0, 1], &[]);
+    w.story = true;
+    for again in [false, true] {
+        w.finished = Some(w.tick - w.entered);
+        assert_eq!(w.credited(), again);
+        w.hasten();
+        let mut ticks = 0;
+        let save = loop {
+            if let Some(save) = w.close() {
+                break save;
+            }
+            // 넘기는 Start는 메뉴 버튼이기도 하다. 한동안 누르고 있어도 이름이 멎지 않는다.
+            w.step([Input { menu: ticks < 6, ..Input::IDLE }; 2]);
+            ticks += 1;
+        };
+        // 넘겨도 어두워질 틈은 남는다.
+        assert!(ticks == if again { tale::FADE } else { CREDITS }, "{ticks}");
+        let mut next = World::new(crate::level::Level::of(Place::Well));
+        next.story = true;
+        next.restore(&save);
+        assert_eq!(next.place(), Place::Well);
+        assert!(next.credited() && !next.told.iter().any(|s| tale::fades(*s)) && next.finished.is_none());
+        // 다시 오르고 한참 지난 뒤로 친다.
+        w = on_deck(&[0, 1], &[]);
+        w.story = true;
+        w.told = next.told;
+        w.tick += CREDITS;
+    }
+}

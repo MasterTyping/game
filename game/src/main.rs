@@ -9,6 +9,7 @@ mod glass;
 mod keep;
 mod clock;
 mod critters;
+mod credits;
 mod crystal;
 mod dangmok;
 mod devices;
@@ -268,9 +269,10 @@ impl Stats {
 }
 
 impl App {
-    /// 시험 코스를 처음부터 다시 한다. 성에서는 저절로 안뜰로 돌아간다.
+    /// 시험 코스를 처음부터 다시 한다. 성에서는 저절로 안뜰로 돌아가고, 끝 층에서는 다시 보는 이름을 넘긴다.
     fn restart(&mut self) {
         if self.world.level.floor.is_some() {
+            self.world.hasten();
             return;
         }
         let joined = self.world.players.each_ref().map(Option::is_some);
@@ -279,6 +281,17 @@ impl App {
         for i in (0..2).filter(|&i| joined[i]) {
             self.world.join(i);
         }
+    }
+
+    /// 이름이 다 올라가면 기록을 남기고 시작 화면으로 돌아간다. 이어 하면 마지막으로 오르기 전의 마당이다.
+    fn finish(&mut self) {
+        let Some(save) = self.world.close() else { return };
+        self.save();
+        self.world = World::new(level());
+        self.world.story = true;
+        self.world.restore(&save);
+        self.menu = Menu::new(Page::Main);
+        self.devices = [None; 2];
     }
 
     /// 시작 화면이 떠 있는지. 아직 아무도 들어오지 않았다.
@@ -707,6 +720,7 @@ impl App {
 
     /// 규칙을 한 틱 진행하고 동작을 맞춘다.
     fn tick(&mut self) {
+        self.finish();
         self.fly();
         for (quick, device) in self.quick.iter_mut().zip(self.devices) {
             let pad = match device {
@@ -864,7 +878,7 @@ impl App {
     fn staged(&self, t: f32) -> Option<Pose> {
         // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
         if self.rescued() {
-            return Some(if self.world.place() == Place::Summit { summit::ending() } else { heart::ENDING_VIEW });
+            return Some(if self.world.place() == Place::Summit { summit::ending(self.world.finished.map_or(0.0, |f| self.world.since(f)) + (t - 1.0) * DT, self.settings.calm) } else { heart::ENDING_VIEW });
         }
         self.world.cinema(t)
     }

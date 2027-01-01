@@ -69,9 +69,16 @@ pub fn shown(world: &World) -> Option<usize> {
     if world.place() == Place::Summit && world.finished.is_some() { Some(CRANE) } else { world.room() }
 }
 
-/// 이름이 올라가는 동안의 화면. 빈 밧줄 두 가닥과 그 뒤의 마을이다.
-pub fn ending() -> Pose {
-    Pose { lens: 50.0, ..Pose::new(spot(CRANE, 7.4, 82.0, DECK + 3.2), spot(CRANE, 4.0, 255.0, DECK + 1.7)) }
+/// 이름이 올라가는 `seconds`초째의 화면. 빈 밧줄 두 가닥 앞에 머물다 떠올라, 마감돌 위에 늘어진 밧줄과 그 너머의 마을을 함께 내려다본다.
+/// 눈과 보는 데는 저마다 축에서 잰 반지름과 각과 마루에서의 높이다.
+pub fn ending(seconds: f32, calm: bool) -> Pose {
+    const NEAR: [f32; 7] = [9.4, 352.0, 3.0, 2.0, 215.0, 1.7, 50.0];
+    // 더 물러나면 밧줄이 실처럼 가늘어져 널에 묻힌다.
+    const OVER: [f32; 7] = [9.0, 60.0, 13.0, 14.8, 180.0, -3.4, 54.0];
+    // 흔들림을 줄인 설정에서는 움직이지 않고 자른다.
+    let part = if calm { f32::from(seconds > 5.0) } else { sim::camera::smooth(((seconds - 4.0) / 11.0).clamp(0.0, 1.0)) };
+    let [near, over] = [NEAR, OVER].map(|[r, a, y, far, side, low, lens]| Pose { lens, ..Pose::new(spot(CRANE, r, a, DECK + y), spot(CRANE, far, side, DECK + low)) });
+    near.lerp(over, part)
 }
 
 fn works(world: &World) -> &hoist::Works {
