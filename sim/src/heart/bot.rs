@@ -462,17 +462,14 @@ impl Heart<'_> {
 }
 
 /// 다른 층에 놓은 구르는 방과 모형 성을 푸는 자동 입력. 옛 성의 두 방(B, D 갈래)이 장치를 켤 때 부른다.
-#[allow(dead_code)]
 pub(crate) fn drum(w: &World, i: usize) -> Input {
     with(w, i, |b| b.drum())
 }
 
-#[allow(dead_code)]
 pub(crate) fn model(w: &World, i: usize) -> Input {
     with(w, i, |b| b.model())
 }
 
-#[allow(dead_code)]
 fn with(w: &World, i: usize, play: impl Fn(&Heart) -> Input) -> Input {
     let (Some(p), Some(floor)) = (&w.players[i], &w.level.floor) else { return Input::default() };
     play(&Heart { b: Bot::new(w, i, p), floor })

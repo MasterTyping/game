@@ -1351,6 +1351,19 @@ pub enum Shape {
     WellBalconyC,
     WellCoverB,
     WellClapper,
+    WellBalconyD,
+    WellReach,
+    WellReachB,
+    WellStays,
+    WellStaysB,
+    WellCoverC,
+    WellMendLead,
+    WellMendGlass,
+    WellTeeth,
+    WellGiftLead,
+    WellGiftGlass,
+    /// 반짝의 발자국. +z가 앞이다.
+    WellTread,
     // 칸은 여기까지다.
     // 여기부터는 `PACKS`에 담아 부를 때만 올린다. 늘 맨 끝이어야 한다.
     SeogiHead,

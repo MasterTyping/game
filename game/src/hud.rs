@@ -25,25 +25,27 @@ use crate::ui::{Align, Change, Icon, Style, Ui, project};
 
 macro_rules! faces {
     (@ $name:literal $($mood:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, $mood, ".png")) as &[u8]),*] };
-    ($($hero:literal)*; $($beast:literal)*; $($other:literal)*; $($new:literal)*; $($folk:literal)*) => { [
+    ($($hero:literal)*; $($beast:literal)*; $($other:literal)*; $($new:literal)*; $($folk:literal)*; $last:literal) => { [
         $(&faces!(@ $hero "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased" "_hurt"),)*
         $(&faces!(@ $beast "" "_hurt"),)*
         $(&faces!(@ $other "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased"),)*
         $(&faces!(@ $new "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased" "_hurt"),)*
         $(&faces!(@ $folk "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased"),)*
+        &faces!(@ $last ""),
     ] };
 }
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
 /// 끝의 일곱은 새 층의 사람들로, `assets/faces.py`로 모형을 찍은 밑그림에 먹선과 색을 입혔다. 표정은 얼굴 안쪽만 다르다. 앞의 둘은 두 주인공이라 아픈 얼굴도 있다.
-const FACES: [&[&[u8]]; 32] = faces!(
+const FACES: [&[&[u8]]; 33] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
     "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru";
     "one_new" "two_new";
-    "neosae" "seogi" "jangyeo" "dangmok" "greng"
+    "neosae" "seogi" "jangyeo" "dangmok" "greng";
+    "lamps"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -75,6 +77,8 @@ const SEOGI: usize = NEOSAE + MOODS;
 const JANGYEO: usize = SEOGI + MOODS;
 const DANGMOK: usize = JANGYEO + MOODS;
 const GRENG: usize = DANGMOK + MOODS;
+/// 등이 말할 때의 두 허리등. 얼굴이 아니라 표정도 없다.
+const LAMPS: usize = GRENG + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -1298,8 +1302,8 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Seogi => ("서기", (SEOGI + mood, 0xc8a878)),
         Speaker::Gatekeeper => (if world.named() { "장여" } else { "문지기" }, (JANGYEO + mood, 0x9aa88c)),
         Speaker::Greng | Speaker::Boss(Place::Keep) => ("그렝이", (GRENG + mood, 0xb8a888)),
-        // shortcut: 그늘진 두건의 초상을 빌린다, `FACES`에 등의 칸이 생기면 그것으로 바꾼다
-        Speaker::Lamp => ("등", (SHADOW + mood, 0xffb060)),
+        // 얼굴이 없는 목소리라 그림은 쓰지 않는다. 그 자리에는 `lamps`를 그린다.
+        Speaker::Lamp => ("등", (LAMPS, 0xffb060)),
         Speaker::Boss(Place::Roof) => ("너새", (NEOSAE + mood, 0x5fa8a0)),
         Speaker::Boss(Place::Belfry) => ("당목", (DANGMOK + mood, 0xc08a4a)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
@@ -1661,7 +1665,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(Place::Garden, WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), GRENG + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), LAMPS + 1));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }

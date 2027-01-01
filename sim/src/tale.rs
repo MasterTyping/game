@@ -41,6 +41,8 @@ const FRONT: [Vec3; 2] = [Vec3::new(-2.87, 0.0, 6.06), Vec3::new(-0.55, 0.0, 6.6
 /// 당목이 지고 나서와 싸우기 전에 둘이 떨어져 서는 거리와, 당목에게서 본 둘의 사이의 반(도).
 const KNELT: f32 = 4.4;
 const MET: f32 = 6.0;
+/// 진 반짝과 떨어져 서는 거리. 큰 몸을 앞에서 다 담는 눈이 둘의 앞에 들어간다.
+const BOWED: f32 = 7.8;
 const SIDE: f32 = 10.0;
 /// 침묵 속에서 두 등이 가물거리는 때. 1초 사이를 두어 눈이 부신 깜박임이 되지 않게 한다.
 const DIPS: [f32; 2] = [46.0, 106.0];
@@ -137,6 +139,9 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
     if matches!(scene, Scene::Sight(Place::Keep, _) | Scene::Enter(Place::Keep) | Scene::Cellar(_) | Scene::Supper) {
         return crate::keep::tale::look(scene, line);
     }
+    if matches!(scene, Scene::Sight(Place::Glass, _) | Scene::Enter(Place::Glass)) {
+        return crate::glass::tale::look(scene, line);
+    }
     Some(match (scene, line) {
         (Scene::Enter(Place::Roof), 0) => (HEARTH + Vec3::Y * 0.4, Some([3.4, 0.6, 0.45])),
         (Scene::Enter(Place::Roof), WEAR) => (LAMPS[0].midpoint(LAMPS[1]) + Vec3::Y * 0.2, Some([1.25, 1.2, 0.4])),
@@ -153,14 +158,22 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
     })
 }
 
-/// 비출 것을 그 말이 끝날 때까지 놓지 않는지. 내민 종추와 당목의 얼굴이 한 화면에 든다.
+/// 비출 것을 그 말이 끝날 때까지 놓지 않는지. 내민 종추와 당목의 얼굴이 한 화면에 들고, 겹친 그림자는 말하는 내내 보인다.
 pub(crate) fn stays(scene: Scene, line: usize) -> bool {
+    gives(scene, line) || scene == Scene::Sight(Place::Glass, crate::glass::tale::SHADOWS)
+}
+
+fn gives(scene: Scene, line: usize) -> bool {
     scene == Scene::Won(Place::Belfry) && line == GIVE || scene == Scene::Won(Place::Keep) && line + 1 == crate::keep::tale::WON.len()
 }
 
 /// 대사 앞에 사람을 말없이 비추는 틱.
 pub(crate) fn pause(scene: Scene, line: usize) -> u32 {
-    if scene == Scene::Won(Place::Belfry) && line == AVERT { SHAME } else { 0 }
+    match scene {
+        Scene::Won(Place::Belfry) if line == AVERT => SHAME,
+        Scene::Won(Place::Glass) if line == crate::glass::tale::THREE => BEAT,
+        _ => 0,
+    }
 }
 
 /// `side`(오른쪽이 1) 길의 새로 갠 침상.
@@ -215,10 +228,7 @@ pub(crate) fn step(w: &mut World) {
     let dark = 1.0 - gutter::dry(&w.level, gutter::LOW);
     // 등은 잠깐만 꺼져 있다. 뛰던 사람은 화면이 등으로 간 사이에 디디던 자리에 세운다.
     if dark > 0.3 && w.reveal.is_none() && new(w, 0) && w.players.iter().flatten().all(|p| p.active() && p.grind.is_none() && seen(w, 0, p.pos) && seen(w, 0, p.safe)) {
-        for p in w.players.iter_mut().flatten().filter(|p| p.ground.is_none()) {
-            p.seat(p.safe, p.facing);
-            p.ground = Some(Vec3::Y);
-        }
+        w.set_down();
     }
     let feet: Vec<Vec3> = w.players.iter().flatten().filter(|p| p.active() && p.ground.is_some() && p.grind.is_none()).map(|p| p.pos - Vec3::Y * RADIUS).collect();
     let all = feet.len() == w.players.iter().flatten().count();
@@ -238,11 +248,21 @@ pub(crate) fn step(w: &mut World) {
 }
 
 impl World {
+    /// 뛰던 사람을 디디던 자리에 세운다. 화면이 옮겨 가는 사이라 보이지 않는다.
+    pub(crate) fn set_down(&mut self) {
+        for p in self.players.iter_mut().flatten().filter(|p| p.ground.is_none()) {
+            p.seat(p.safe, p.facing);
+            p.ground = Some(Vec3::Y);
+        }
+    }
+
     /// 진 너새의 말을 듣도록, 싸우느라 흩어진 둘을 화면이 쓰러지는 너새를 비추는 사이에 그 앞에 나란히 세운다. 방울에 싸인 사람은 꺼내고, 멈춘 세상에 걸려 있던 탄도 거둔다.
     pub(crate) fn gather(&mut self) {
         let Some(b) = self.level.floor.as_ref().and_then(|f| f.boss.as_ref()) else { return };
-        if matches!(b.kind, Place::Belfry | Place::Keep) {
-            self.face_him(KNELT);
+        if matches!(b.kind, Place::Belfry | Place::Keep | Place::Crystal) {
+            let stone = b.kind == Place::Crystal;
+            self.seat_stone();
+            self.face_him(if stone { BOWED } else { KNELT });
             self.shots.clear();
             self.notices.retain(|n| !matches!(n.event, Event::Damage(_) | Event::Weak(_)));
             return self.film_fall();
@@ -264,7 +284,7 @@ impl World {
 
     /// 너새가 깨어나 말을 걸면, 층계 위에 겹쳐 선 둘을 그 앞으로 나와 세운다.
     pub(crate) fn meet(&mut self) {
-        if matches!(self.place(), Place::Belfry | Place::Keep) {
+        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep) {
             self.face_him(MET);
             return self.film_fall();
         }
@@ -277,13 +297,28 @@ impl World {
         self.film_fall();
     }
 
-    /// 당목이나 그렝이에게서 `far`만큼 떨어진 데에 둘을 나란히 세우고 그가 둘을 보게 한다. 판의 가운데 쪽부터, 발밑이 단단하고 평평한 데를 고른다.
+    /// 진 반짝은 홀의 가운데를 길이로 보고 앉는다. 어깨와 눈이 벽에 걸리지 않게 홀의 벽에서 떨어져 앉힌다.
+    fn seat_stone(&mut self) {
+        let Some(floor) = self.level.floor.as_mut() else { return };
+        let center = floor.stage.center;
+        if let (Some(b), Some(c)) = (floor.boss.as_mut().filter(|b| b.kind == Place::Crystal), center) {
+            (b.pos.x, b.pos.z) = (b.pos.x.clamp(c.x - 30.0, c.x + 30.0), b.pos.z.clamp(c.z - 3.0, c.z + 3.0));
+            b.prev_pos = b.pos;
+        }
+    }
+
+    /// 당목이나 그렝이나 반짝에게서 `far`만큼 떨어진 데에 둘을 나란히 세우고 그가 둘을 보게 한다. 당목은 판의 가운데 쪽부터, 발밑이 단단하고 평평한 데를 고른다.
     fn face_him(&mut self, far: f32) {
         let Some(floor) = self.level.floor.as_ref() else { return };
         let Some(b) = floor.boss.as_ref() else { return };
         let (at, center) = (b.pos, floor.stage.center.unwrap_or(b.home));
         let near = self.players.iter().flatten().map(|p| p.pos).next().unwrap_or(center);
-        let way = [center - at, near - at].into_iter().map(|w| w.with_y(0.0)).find(|w| w.length() > far * 0.6).unwrap_or(b.facing).normalize_or(Vec3::NEG_X);
+        let first = match b.kind {
+            Place::Crystal if b.hp <= 0.0 => Vec3::X * far * if at.x < center.x { 1.0 } else { -1.0 },
+            Place::Crystal => near - at,
+            _ => center - at,
+        };
+        let way = [first, near - at].into_iter().map(|w| w.with_y(0.0)).find(|w| w.length() > far * 0.6).unwrap_or(b.facing).normalize_or(Vec3::NEG_X);
         let foot = |turn: f32| {
             let over = at + Quat::from_rotation_y(turn.to_radians()) * way * far + Vec3::Y * 2.0;
             self.level.ground_below(over).filter(|g| g.dist < 6.0).map(|g| over - Vec3::Y * g.dist).filter(|p| self.level.firm(*p))
@@ -310,7 +345,7 @@ impl World {
 
     /// 당목은 허리의 종추를, 그렝이는 도르래를 떼어 내민다. 말이 넘어가도 손은 내린 적이 없다.
     pub(crate) fn hand_over(&mut self) {
-        let giving = self.talk.as_ref().is_some_and(|t| stays(t.scene, t.at()));
+        let giving = self.talk.as_ref().is_some_and(|t| gives(t.scene, t.at()));
         if let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()).filter(|_| giving) {
             b.ticks = if b.act == HANDS { b.ticks + 1 } else { 0 };
             b.act = HANDS;
@@ -363,17 +398,19 @@ impl World {
         waking.then_some(LAMPS)
     }
 
-    /// 허리의 등 둘의 밝기. 너새가 그날의 말을 꺼내다 멈추면 두 번 꺼질 듯 가물거린다. 등의 불빛에 곱해서 그린다.
+    /// 허리의 등 둘의 밝기. 너새가 그날의 말을 꺼내다 멈추거나 반짝이 불 셋을 말하면 두 번 꺼질 듯 가물거린다. 등의 불빛에 곱해서 그린다.
     pub fn lamp(&self) -> f32 {
         let near = |t: u32, at: f32| { let off = t as f32 - at; (1.0 - off.abs() / if off < 0.0 { 12.0 } else { 30.0 }).max(0.0) };
+        let beat = self.talk.as_ref().filter(|t| t.wait > 0).and_then(|t| pause(t.scene, t.at()).checked_sub(t.wait).map(|age| (t.scene, age)));
         // 거짓말 뒤의 침묵에서는 한 번 가물거린다.
-        if let Some(t) = self.talk.as_ref().filter(|t| t.wait > 0 && pause(t.scene, t.at()) > 0) {
-            return 1.0 - 0.95 * near(SHAME - t.wait, DIPS[0]);
+        if let Some((Scene::Won(Place::Belfry), age)) = beat {
+            return 1.0 - 0.95 * near(age, DIPS[0]);
         }
         if let Some(t) = self.faltering() {
             return 1.0 - 0.9 * DIPS.map(|at| near(t, at - 26.0)).into_iter().sum::<f32>();
         }
-        let Some(t) = self.talk.as_ref().and_then(|t| t.hush()) else { return 1.0 };
+        // 불 셋의 말 뒤에는 너새의 때와 같이 두 번이다.
+        let Some(t) = beat.map(|b| b.1).or_else(|| self.talk.as_ref().and_then(|t| t.hush())) else { return 1.0 };
         1.0 - 0.9 * DIPS.map(|at| near(t, at)).into_iter().sum::<f32>()
     }
 }
@@ -387,7 +424,7 @@ mod tests {
     const JUMP: Input = Input { jump: true, ..Input::IDLE };
 
     fn scenes() -> impl Iterator<Item = Scene> {
-        [Scene::Enter(Place::Roof), Scene::Boss(Place::Roof), Scene::Won(Place::Roof), Scene::Sight(Place::Belfry, 0), Scene::Boss(Place::Belfry), Scene::Won(Place::Belfry)].into_iter().chain((0..2).map(|n| Scene::Chat(Boss(Place::Belfry), n))).chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n))).chain((0..2).map(|n| Scene::Chat(Boss(Place::Roof), n)))
+        [Scene::Enter(Place::Roof), Scene::Boss(Place::Roof), Scene::Won(Place::Roof), Scene::Sight(Place::Belfry, 0), Scene::Boss(Place::Belfry), Scene::Won(Place::Belfry), Scene::Enter(Place::Glass), Scene::Boss(Place::Glass), Scene::Won(Place::Glass), Scene::Chat(Boss(Place::Crystal), crate::chat::GUEST)].into_iter().chain((0..crate::glass::tale::SIGHTS.len()).map(|n| Scene::Sight(Place::Glass, n))).chain((0..2).map(|n| Scene::Chat(Boss(Place::Belfry), n))).chain((0..SIGHTS.len()).map(|n| Scene::Sight(Place::Roof, n))).chain((0..3).map(|n| Scene::Chat(Boss(Place::Roof), n)))
     }
 
     fn world(level: Level, players: &[usize], ready: impl Fn(&mut World)) -> World {

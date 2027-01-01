@@ -9,14 +9,14 @@ pub mod foot;
 pub mod model;
 pub mod ring;
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::PI;
 
 use glam::{Mat3, Quat, Vec3};
 use sim::World;
 use sim::castle::Place;
 use sim::folk::Stand;
 use sim::keep::{AXIS, ATTIC, CELLAR, COURT, DOOR, FOOT, HOLE, MODEL, RING, SHAFT, WALL, amber, lamps, spot, turn};
-use sim::level::{Block, Level, Look, Switch, SwitchKind};
+use sim::level::{Level, Switch, SwitchKind};
 
 use crate::belfry::lamp;
 use crate::glass::{along, beam, facing, pool};
@@ -269,48 +269,6 @@ pub fn arc_paved(out: &mut Vec<Instance>, room: usize, [inner, outer]: [f32; 2],
     }
 }
 
-/// 상자 하나를 헌 판으로 싼다. 아직 제 모형이 없는 덩어리의 대역이다. 넓은 낯마다 널을 깔고, 돌이면 돌벽을 세운다.
-// shortcut: 방의 갈래가 제 모형을 그리면 부르지 않는다
-pub fn clad(out: &mut Vec<Instance>, b: &Block, stone: bool) {
-    if stone && b.half.y > 0.6 {
-        // 네 옆의 돌벽 한 폭씩.
-        for k in 0..4 {
-            let rot = b.rot * Quat::from_rotation_y(k as f32 * FRAC_PI_2);
-            let (half, deep) = if k % 2 == 0 { (b.half.x, b.half.z) } else { (b.half.z, b.half.x) };
-            if half < 0.7 {
-                continue;
-            }
-            let count = (half / 2.0).ceil();
-            let rows = (b.half.y / 2.4).ceil();
-            for n in 0..(count * rows) as usize {
-                let (x, y) = (half * ((2 * (n % count as usize) + 1) as f32 / count - 1.0), 2.0 * b.half.y / rows);
-                let shape = if (n + k) % 3 == 1 { KeePanel1 } else { KeePanel0 };
-                put(out, shape, b.center + rot * Vec3::new(x, y * (n / count as usize) as f32 - b.half.y, deep - 0.05), rot, Vec3::new(half / count / 2.0, y / 4.4, 1.0));
-            }
-        }
-        return;
-    }
-    for (up, one, two) in [(Vec3::Y, Vec3::X, Vec3::Z), (Vec3::X, Vec3::Y, Vec3::Z), (Vec3::Z, Vec3::X, Vec3::Y)] {
-        let (thick, a, c) = (b.half.dot(up), b.half.dot(one), b.half.dot(two));
-        if a.min(c) < 0.6 {
-            continue;
-        }
-        // 널은 긴 쪽으로 눕고, 큰 낯에는 넓은 널을 쓴다.
-        let ((long, x), (wide, z)) = if a > c { ((a, one), (c, two)) } else { ((c, two), (a, one)) };
-        let count = (2.0 * wide / 1.0).round().max(1.0);
-        let pieces = (2.0 * long / 7.0).ceil();
-        for sign in [-1.0, 1.0] {
-            let up = up * sign;
-            let rot = b.rot * Quat::from_mat3(&Mat3::from_cols(x, up, x.cross(up)));
-            for n in 0..count as usize * pieces as usize {
-                let (row, col) = (n / pieces as usize, n % pieces as usize);
-                let at = up * thick + z * (wide * ((2 * row + 1) as f32 / count - 1.0)) + x * (long * ((2 * col + 1) as f32 / pieces - 1.0));
-                put(out, if (row + col) % 2 == 0 { GlaPlank0 } else { GlaPlank1 }, b.center + b.rot * at, rot, Vec3::new(2.0 * long / pieces, 1.0, 2.0 * wide / count / 0.46));
-            }
-        }
-    }
-}
-
 /// 벽에서 길 밑으로 내민 부러진 옛 도리와 그 버팀목. 갱 위로 나간 길을 이것이 받친다.
 pub fn brackets(out: &mut Vec<Instance>, room: usize, road: &[Vec3], half: f32, step: f32) {
     for (n, (at, _)) in along(road, step).into_iter().enumerate() {
@@ -513,12 +471,6 @@ pub fn bored(out: &mut Vec<Instance>, road: &[Vec3], half: f32, high: f32) {
 
 /// 규칙의 문 높이. `keep.py`의 문틀이 이것에 맞춰져 있다.
 const _: () = assert!(DOOR == 4.4 && SHAFT == 13.0 && HOLE == 18.0 && MODEL + 1 == CELLAR);
-
-/// 이 방의 규칙이 놓은 돌과 널(`Look::Stage`).
-pub fn blocks(level: &Level, room: usize) -> impl Iterator<Item = &Block> {
-    let [west, east] = sim::keep::SPANS[room];
-    level.blocks.iter().filter(move |b| b.look == Look::Stage && (west - 21.0..east + 21.0).contains(&b.center.x) && b.center.y > -20.0)
-}
 
 #[cfg(test)]
 mod tests;

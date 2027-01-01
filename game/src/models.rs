@@ -876,7 +876,12 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             let at = boss.pos + shake;
             puppet.draw(troupe, &mut Stage { out, bones }, &Boss { flash: if n < 3 { 24 } else { 0 }, pos: at, prev_pos: at, ..boss.clone() }, t, time);
         } else {
+            let first = out.len();
             puppet.draw(troupe, &mut Stage { out, bones }, boss, t, time);
+            // 불 셋을 말한 뒤에는 가슴의 수정도 두 허리등과 함께 가물거린다.
+            if floor.place == Place::Glass && world.lamp() < 1.0 {
+                out[first..].iter_mut().filter(|i| i.material == CRYSTAL).for_each(|i| i.color *= Vec3::splat(world.lamp()).extend(1.0));
+            }
         }
         if boss.guard && boss.hp > 0.0 && floor.place != Place::Keep {
             // 지키는 동안 도는 두 겹의 고리
@@ -1238,8 +1243,12 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
                 troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
             }
             Speaker::Boss(Place::Crystal) => {
-                let b = calm(Place::Crystal, 1.7);
+                let b = Boss { awake: floor.place == Place::Well, ..calm(Place::Crystal, 1.7) };
                 troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
+                // 몸의 빛깔은 어두운 홀에 맞춘 것이라, 마당의 노을빛에서는 주황 회반죽처럼 날아간다.
+                if floor.place == Place::Well {
+                    out[first..].iter_mut().for_each(|i| i.color *= Vec3::new(0.18, 0.25, 0.31).extend(1.0));
+                }
             }
             Speaker::Boss(Place::Roof) => {
                 let b = calm(Place::Roof, 1.8);
@@ -1254,7 +1263,7 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
             Speaker::Princess => heart::freed(&mut Stage { out, bones }, troupe, folk.pos, time, true),
             _ => continue,
         }
-        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(match folk.who { Speaker::Princess => 1.0, Speaker::Boss(Place::Roof | Place::Belfry) => 0.62, _ => 0.7 })) * Mat4::from_translation(-folk.pos);
+        let small = Mat4::from_translation(folk.pos) * Mat4::from_scale(Vec3::splat(match folk.who { Speaker::Princess => 1.0, Speaker::Boss(Place::Roof | Place::Belfry) => 0.62, Speaker::Boss(Place::Crystal) if floor.place == Place::Well => 0.5, _ => 0.7 })) * Mat4::from_translation(-folk.pos);
         out[first..].iter_mut().for_each(|i| i.model = small * i.model);
         shadow(out, world, folk.pos + Vec3::Y * 0.1, 1.6);
     }

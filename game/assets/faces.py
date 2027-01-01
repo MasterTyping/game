@@ -12,6 +12,7 @@ HERE = Path(__file__).parent
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 # `portraits`에는 다시 그린 그림이 있으므로 나올 폴더를 꼭 받는다.
 OUT = Path(ARGS[0])
+# `lamps`는 등이 말할 때의 그림이다. 이것만 다시 그리지 않고 나온 그대로 쓴다.
 # 이름: 모형, 두 눈의 가운데, 그림에 담는 폭, 그 가운데가 놓이는 높이(위에서), 비껴 보는 정도
 CAST = {
     'one_new': ('fab/one.glb', (.034, .10, .770), .30, .50, .22),
@@ -174,5 +175,87 @@ def shoot(name):
         bpy.ops.render.render(write_still=True)
 
 
-for name in ARGS[1:] or CAST:
-    shoot(name)
+def lamps():
+    """어둠 속에 나란히 켜진 두 허리등. 모형 그대로 찍어 결을 붓 자국처럼 뭉개고 불빛을 번지게 한다."""
+    import numpy as np
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(HERE / 'scans/lamps.glb'))
+    s = bpy.context.scene
+    parts = {o.name: o for o in s.objects if o.type == 'MESH'}
+    parts.pop('LampArm').hide_render = True
+
+    def flame(at):
+        """그을린 유리 너머의 불. 심지에서 멀수록 붉게 어두워진다."""
+        m = bpy.data.materials.new('Flame')
+        m.use_nodes = True
+        nodes, links = m.node_tree.nodes, m.node_tree.links
+        where, far, near, ramp, glow = (nodes.new(f'ShaderNode{n}') for n in ('NewGeometry', 'VectorMath', 'VectorMath', 'ValToRGB', 'Emission'))
+        far.operation, far.inputs[1].default_value = 'SUBTRACT', at
+        near.operation = 'LENGTH'
+        # 불꽃은 위로 길다.
+        tall = nodes.new('ShaderNodeVectorMath')
+        tall.operation, tall.inputs[1].default_value = 'MULTIPLY', (22, 0, 15)
+        links.new(where.outputs['Position'], far.inputs[0])
+        links.new(far.outputs[0], tall.inputs[0])
+        links.new(tall.outputs[0], near.inputs[0])
+        links.new(near.outputs['Value'], ramp.inputs[0])
+        stops = ramp.color_ramp.elements
+        (stops[0].position, stops[0].color), (stops[1].position, stops[1].color) = (.10, (1, .80, .42, 1)), (.95, (.10, .016, .004, 1))
+        for spot, color in ((.24, (1, .50, .13, 1)), (.5, (.52, .15, .03, 1))):
+            stops.new(spot).color = color
+        links.new(ramp.outputs[0], glow.inputs[0])
+        links.new(glow.outputs[0], nodes['Material Output'].inputs[0])
+        return m
+
+    for kind, x, z, lean in (('LampRound', -.052, -.012, .07), ('LampSquare', .050, .012, -.05)):
+        for o in (parts[kind], parts[kind + 'Pane']):
+            o.parent, o.matrix_world = None, Matrix.Translation((x, 0, z)) @ Matrix.Rotation(lean, 4, 'Y') @ Matrix.Rotation(.45, 4, 'Z') @ o.matrix_world
+        parts[kind + 'Pane'].data.materials.clear()
+        parts[kind + 'Pane'].data.materials.append(flame((x - lean * .1, 0, z - .108)))
+        for y, power in ((-.07, .22), (.05, .10)):
+            light = bpy.data.objects.new('Light', bpy.data.lights.new('Light', 'POINT'))
+            (light.data.energy, light.data.color, light.data.shadow_soft_size) = (power, (1, .55, .22), .02)
+            light.location = (x * .2, y * 1.6, z - .02)
+            s.collection.objects.link(light)
+    sun((-.6, -.5, .8), .5, (.5, .6, .9))
+    s.render.engine, s.cycles.device, s.cycles.samples = 'CYCLES', 'CPU', 48
+    s.view_settings.view_transform = 'Standard'
+    s.render.film_transparent = True
+    s.render.resolution_x = s.render.resolution_y = 768
+    eye = bpy.data.objects.new('Eye', bpy.data.cameras.new('Eye'))
+    s.collection.objects.link(eye)
+    (s.camera, eye.data.type, eye.data.ortho_scale, eye.data.clip_start) = (eye, 'ORTHO', .235, .01)
+    eye.location, eye.rotation_euler = (0, -2, -.072), (math.radians(90), 0, 0)
+    s.render.filepath = str(OUT / 'lamps.png')
+    bpy.ops.render.render(write_still=True)
+    shot = bpy.data.images.load(s.render.filepath)
+    size = 768
+    shot = np.array(shot.pixels[:], np.float32).reshape(size, size, 4)
+    color, solid = shot[..., :3], shot[..., 3:]
+    # 네 귀의 조각 가운데 가장 고른 것의 빛깔로 칠한다.
+    box = lambda q, n: sum(np.roll(q, (i, j), (0, 1)) for i in range(n) for j in range(n)) / n ** 2
+    mean, more = box(color, 7), box(color ** 2, 7)
+    spread = (more - mean ** 2).sum(-1)
+    sides = [(-6, -6), (-6, 0), (0, -6), (0, 0)]
+    best = np.argmin([np.roll(spread, k, (0, 1)) for k in sides], 0)
+    paint = np.take_along_axis(np.stack([np.roll(mean, k, (0, 1)) for k in sides]), best[None, ..., None], 0)[0]
+    # 몸의 둘레와 꺾인 데에 먹선을 넣는다.
+    tone = box(paint, 3).mean(-1)
+    edge = np.hypot(*np.gradient(tone)) * 5 + np.hypot(*np.gradient(box(solid, 3)[..., 0])) * 2
+    paint *= 1 - .6 * np.clip(edge - .12, 0, 1)[..., None]
+    y, x = np.mgrid[0:size, 0:size] / size
+    back = np.array((.030, .020, .016)) * (1 + .5 * y[..., None])
+    hot = (np.maximum(color - .55, 0) * solid).sum(-1)
+    field = np.fft.fft2(np.pad(hot, size // 2))
+    fy, fx = (np.fft.fftfreq(size * 2)[:, None], np.fft.fftfreq(size * 2)[None])
+    spill = sum(np.fft.ifft2(field * np.exp(-2 * (math.pi * wide) ** 2 * (fx ** 2 + fy ** 2))).real * k for wide, k in ((10, .35), (45, .9), (120, 2.2)))[size // 2:-size // 2, size // 2:-size // 2]
+    out = back * (1 - solid) + paint * solid + np.clip(spill, 0, 1)[..., None] * np.array((.95, .42, .12)) * (1 - .45 * solid)
+    out = np.clip(out, 0, 1).reshape(384, 2, 384, 2, 3).mean((1, 3))
+    image = bpy.data.images.new('Lamps', 384, 384)
+    image.pixels = np.dstack([out, np.ones((384, 384))]).ravel()
+    image.filepath_raw, image.file_format = str(OUT / 'lamps.png'), 'PNG'
+    image.save()
+
+
+for name in ARGS[1:] or [*CAST, 'lamps']:
+    lamps() if name == 'lamps' else shoot(name)

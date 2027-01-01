@@ -1,6 +1,6 @@
 //! 새 층들을 잇는 우물 마당의 모습. 자리와 부딪히는 것은 `sim::well`이, 모형의 크기는 `assets/scans/well.py`가 정한다.
 //!
-//! 덮개마다 그 층의 식구가 놓지 않는 밧줄이 매였다. 지면 밧줄을 놓아 덮개가 떨어지고, 첫 덮개의 밧줄은 두레박도 붙들고 있었다.
+//! 덮개마다 그 층의 식구가 놓지 않는 밧줄이 매였다. 지면 밧줄을 놓아 덮개가 떨어지고, 첫 덮개의 밧줄은 두레박도 붙들고 있었다. 셋째 덮개에는 두레박의 추를 더 내려가지 못하게 잡은 멈춤줄이 매였다.
 
 use std::f32::consts::{PI, TAU};
 use std::sync::LazyLock;
@@ -11,11 +11,12 @@ use sim::boss::Boss;
 use sim::castle::Place;
 use sim::folk::Who;
 use sim::tale::HANDS;
-use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LIFT, LOGS, PILE, POT, RIM, SINK, STALL, STOREY, SUN, TABLE, TAUT, WALL, WIDE, balcony, lamps, peg, spot, turn};
+use sim::well::{AXIS, BENCH, BUCKET, BUNK, CROWN, FALL, INNER, LANDING, LEAF, LEAVES, LIFT, LOGS, OUTER, PILE, POT, RIM, SINK, STALL, STOREY, SUN, TABLE, TAUT, TOP, WALL, WIDE, balcony, lamps, peg, spot, turn};
 
 use crate::dangmok;
 use crate::devices;
 use crate::folk::{kit, read};
+use crate::glass::glass;
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
 use crate::puppet::{Hands, Look, Pose, Stage};
@@ -71,8 +72,20 @@ const PARTS: &[(Shape, &str)] = &[
     (WellBalconyC, "WellBalconyC"),
     (WellCoverB, "WellCoverB"),
     (WellClapper, "WellClapper"),
+    (WellBalconyD, "WellBalconyD"),
+    (WellReach, "WellReach"),
+    (WellReachB, "WellReachB"),
+    (WellStays, "WellStays"),
+    (WellStaysB, "WellStaysB"),
+    (WellCoverC, "WellCoverC"),
+    (WellMendLead, "WellMendLead"),
+    (WellMendGlass, "WellMendGlass"),
+    (WellTeeth, "WellTeeth"),
+    (WellGiftLead, "WellGiftLead"),
+    (WellGiftGlass, "WellGiftGlass"),
+    (WellTread, "WellTread"),
 ];
-const _: () = assert!(WellClapper as usize - WellWall0 as usize + 1 == PARTS.len());
+const _: () = assert!(WellTread as usize - WellWall0 as usize + 1 == PARTS.len());
 
 pub const WORKS: Works = Works {
     kits: &[(include_bytes!("../assets/scans/well.glb"), PARTS)],
@@ -81,7 +94,7 @@ pub const WORKS: Works = Works {
     jutting: &[],
     scene,
     cue,
-    // `sim::well`의 SLAM과 LOOSE와 LAID: 떨어진 덮개가 제 돌쩌귀에 매달려 멎고, 두레박의 도르래가 돌기 시작하고, 매달렸던 셋째 계단이 들보에 내려앉는다.
+    // `sim::well`의 SLAM과 LOOSE와 LAID: 떨어진 덮개가 제 돌쩌귀에 매달려 멎고, 두레박의 도르래가 돌기 시작하고, 매달렸던 위의 계단이 들보에 내려앉는다.
     sounds: &[
         (0.62, &[Note::new(&HISS, 0.0, 0.5, 420.0, 1200.0, 0.5), Note::new(&TAIKO, 0.0, 0.7, 70.0, 38.0, 1.4), Note::new(&WOOD, 0.02, 0.16, 190.0, 110.0, 1.0), Note::new(&WOOD, 0.24, 0.12, 230.0, 150.0, 0.6)]),
         (0.35, &[Note::new(&WOOD, 0.3, 0.07, 280.0, 210.0, 0.6), Note::new(&WOOD, 0.55, 0.07, 300.0, 220.0, 0.6), Note::new(&WOOD, 0.8, 0.07, 290.0, 215.0, 0.6)]),
@@ -95,7 +108,7 @@ pub const HEARTH: Vec3 = Vec3::new(POT.x - TABLE.0.x, 1.2, POT.z - TABLE.0.z);
 /// 바람에 도는 빨랫줄(각과 모형), 두레박의 추가 매달린 각, 불 켜진 나무 방의 창(각과 바닥). 방과 홈통의 자리는 `well.py`의 `ORIELS`, `PIPES`와 같다.
 const WASH: [(f32, Shape); 6] = [(33.0, WellWashA), (-32.0, WellWashB), (-52.0, WellWashA), (87.0, WellWashB), (108.0, WellWashA), (-104.0, WellWashB)];
 const WEIGHT: f32 = 222.0;
-const ROOMS: [[f32; 2]; 6] = [[37.0, 15.6], [-46.0, 16.6], [128.0, 21.4], [-124.0, 20.2], [62.0, 26.6], [-50.0, 27.4]];
+const ROOMS: [[f32; 2]; 6] = [[37.0, 15.6], [-46.0, 16.6], [128.0, 21.4], [-124.0, 20.2], [106.0, 39.2], [-104.0, 39.4]];
 const SPOUTS: [f32; 5] = [60.0, -64.0, 118.0, -112.0, 163.0];
 
 /// 각 `a`에서 널길의 높이.
@@ -105,15 +118,15 @@ fn walk(a: f32) -> f32 {
 
 /// 이정표의 등. 다니는 길을 비켜 벽 가까이 세운다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
-    [spot(16.4, 172.0, 0.0), spot(16.4, 12.5, STOREY), spot(16.4, 180.0, STOREY * 2.0), spot(16.4, 0.0, STOREY * 3.0)].get(n).copied().unwrap_or(at)
+    [spot(16.4, 172.0, 0.0), spot(16.4, 12.5, STOREY), spot(16.4, 180.0, STOREY * 2.0), spot(16.4, 0.0, STOREY * 3.0), spot(16.4, 180.0, TOP)].get(n).copied().unwrap_or(at)
 }
 
 pub fn decor(out: &mut Vec<Instance>) {
     let up = |y: f32| AXIS + Vec3::Y * y;
-    for (shape, y) in [(WellWall0, 24.0), (WellWall1, 24.0), (WellWall2, 24.0), (WellWall3, 24.0), (WellWindow, 16.0), (WellFloor, 0.0), (WellFlight, 4.0), (WellFlightB, 4.0), (WellWalk, 12.0), (WellWalkB, 12.0), (WellRests, 20.0), (WellRestsB, 20.0)] {
+    for (shape, y) in [(WellWall0, 24.0), (WellWall1, 24.0), (WellWall2, 24.0), (WellWall3, 24.0), (WellWindow, 16.0), (WellFloor, 0.0), (WellFlight, 4.0), (WellFlightB, 4.0), (WellWalk, 12.0), (WellWalkB, 12.0), (WellRests, 20.0), (WellRestsB, 20.0), (WellStays, 28.0), (WellStaysB, 28.0)] {
         put(out, shape, up(y), Quat::IDENTITY, Vec3::ONE);
     }
-    for (n, shape) in [WellBalconyA, WellBalconyB, WellBalconyC, WellGallery, WellGallery].into_iter().enumerate() {
+    for (n, shape) in [WellBalconyA, WellBalconyB, WellBalconyC, WellBalconyD, WellGallery].into_iter().enumerate() {
         let [a, y, _] = balcony(n);
         // 기둥이 땅까지 내려간 둘은 원점이 가운데 높이다.
         put(out, shape, up(if n < 2 { y / 2.0 } else { y }), turn(a), Vec3::ONE);
@@ -189,7 +202,7 @@ fn lived(out: &mut Vec<Instance>) {
     }
 }
 
-/// 상에 놓인 여섯 그릇. 앞의 둘은 아무도 손대지 않았는데 늘 따뜻하다.
+/// 상에 놓인 여섯 그릇. 일곱째는 `gift`가 놓는다. 앞의 둘은 아무도 손대지 않았는데 늘 따뜻하다.
 fn bowls() -> [Vec3; 6] {
     std::array::from_fn(|n| TABLE.0 + Vec3::new(-2.5 + 2.3 * (n / 2) as f32, 0.0, if n % 2 == 0 { -0.29 } else { 0.29 }))
 }
@@ -240,10 +253,10 @@ fn drop(age: f32, down: f32, bounce: f32) -> f32 {
     if age < 1.0 { down * age * age } else { down + bounce * ((age - 1.0) * 4.2).sin().abs() * (-(age - 1.0) * 1.9).exp() }
 }
 
-/// 셋째 계단이 제자리에서 떠 있는 높이. 내려앉으면 0이다.
-fn aloft(world: &World, t: f32) -> f32 {
-    let freed = world.level.floor.as_ref().and_then(|f| f.well.freed);
-    if !world.party.cleared.contains(&Place::Belfry) || freed.is_some_and(|f| world.tick <= f) {
+/// `n`째 위의 계단이 제자리에서 떠 있는 높이. 내려앉으면 0이다.
+fn aloft(world: &World, n: usize, t: f32) -> f32 {
+    let freed = world.level.floor.as_ref().filter(|f| f.well.leaf == n + 1).and_then(|f| f.well.freed);
+    if !world.party.cleared.contains(&LEAVES[n + 1]) || freed.is_some_and(|f| world.tick <= f) {
         return LIFT;
     }
     LIFT - drop(freed.map_or(1e4, |f| (world.tick - f) as f32 + t) / SINK as f32, LIFT, -0.12)
@@ -264,10 +277,13 @@ pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
         lamps.extend(ROOMS.map(|[a, y]| Lamp { at: spot(15.4, a, y + 1.3), radius: 9.0, color: Vec3::new(1.0, 0.66, 0.32) * 7.0, seed: a }));
     }
     for (n, open) in (0..LEAVES.len()).filter(|_| world.place() == Place::Well).map(|n| (n, hang(world, n, t).min(1.0))).filter(|o| o.1 > 0.0) {
-        (mood.low, mood.high) = (mood.low * (1.0 + 0.45 * open), mood.high * (1.0 + 0.45 * open));
+        // 셋째가 열리면 셋째 발코니의 벽에 볕이 바로 든다. 벽이 하얗게 날아가지 않게 둘째의 빛을 거둔다.
+        let near = [190.0, 190.0 * (1.0 - 0.75 * hang(world, 2, t).clamp(0.0, 1.0)), 15.0][n];
+        let all = [0.45, 0.45, 0.05][n];
+        (mood.low, mood.high) = (mood.low * (1.0 + all * open), mood.high * (1.0 + all * open));
         // 다음 덮개의 빛은 한 층 더 내려온다.
         let at = AXIS + Vec3::Y * (CROWN - 14.0 - STOREY * n as f32) + turn(SUN) * Vec3::X * (WALL - LEAF * (n + 1) as f32);
-        lamps.push(Lamp { at, radius: 44.0, color: Vec3::new(1.0, 0.86, 0.70) * 190.0 * open, seed: 0.0 });
+        lamps.push(Lamp { at, radius: 44.0, color: Vec3::new(1.0, 0.86, 0.70) * near * open, seed: 0.0 });
     }
 }
 
@@ -330,20 +346,25 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     if !world.party.cleared.contains(&Place::Roof) {
         put(out, WellBar, AXIS + Vec3::Y * STOREY * 2.0, Quat::IDENTITY, Vec3::ONE);
     }
-    // 셋째 문의 것은 마주 보는 자리에 있고, 셋째 계단이 내려앉을 때 걷힌다.
+    // 셋째와 넷째 문의 것은 저마다 마주 보는 자리에 있고, 위의 계단이 내려앉을 때 걷힌다.
     if !world.party.cleared.contains(&Place::Belfry) {
         put(out, WellBar, AXIS + Vec3::Y * STOREY * 3.0, Quat::from_rotation_y(PI), Vec3::ONE);
     }
+    if !world.party.cleared.contains(&Place::Glass) {
+        put(out, WellBar, AXIS + Vec3::Y * TOP, Quat::IDENTITY, Vec3::ONE);
+    }
     stairs(out, world, t);
+    gift(out, world);
     let sunward = turn(SUN);
     let on = |x: f32, y: f32, z: f32| AXIS + Vec3::Y * (CROWN + y) + sunward * Vec3::new(x, 0.0, z);
-    let angle = hang(world, 0, t);
-    let hinge = on(WALL - LEAF, 0.0, 0.0);
-    let swing = sunward * Quat::from_rotation_z(-angle);
-    put(out, WellCover, hinge, swing, Vec3::ONE);
-    let ring = hinge + swing * Vec3::new(LEAF - 1.0, -0.5, 0.0);
-    let second = (on(WALL - LEAF * 2.0, 0.0, 0.0), sunward * Quat::from_rotation_z(-hang(world, 1, t)));
-    put(out, WellCoverB, second.0, second.1, Vec3::ONE);
+    let angles: [f32; 3] = std::array::from_fn(|n| hang(world, n, t));
+    let angle = angles[0];
+    // 덮개마다의 돌쩌귀와 열린 쪽.
+    let covers: [(Vec3, Quat); 3] = std::array::from_fn(|n| (on(WALL - LEAF * (n + 1) as f32, 0.0, 0.0), sunward * Quat::from_rotation_z(-angles[n])));
+    for (shape, (hinge, swing)) in [WellCover, WellCoverB, WellCoverC].into_iter().zip(covers) {
+        put(out, shape, hinge, swing, Vec3::ONE);
+    }
+    let ring = covers[0].0 + covers[0].1 * Vec3::new(LEAF - 1.0, -0.5, 0.0);
 
     // 두레박에서 도르래 둘을 지나 첫 덮개의 고리까지 한 줄이다.
     let wheel = |out: &mut Vec<Instance>, at: Vec3, spin: f32| put(out, GutWheel, at, sunward * Quat::from_rotation_z(spin), Vec3::splat(0.42));
@@ -357,7 +378,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
         rope(out, top, ends[0]);
         // 난간의 줄은 두레박이 매달려 있는 동안에만 팽팽하다. 바닥에 닿으면 넷 모두, 발코니에 닿으면 마주 선 둘이 처져 길을 터 준다.
-        let [a, _, half, low, high] = BUCKET;
+        let [a, _, half, low, mid] = BUCKET;
         let deck = block.center.y + block.half.y;
         let sag = |gap: f32| 0.03 + 0.78 * (1.0 - (gap / TAUT).clamp(0.0, 1.0));
         let open = world.party.cleared.contains(&Place::Roof) && floor.is_some_and(|f| f.well.fell.is_none_or(|n| world.tick > n.saturating_add(FALL)));
@@ -366,23 +387,31 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         for (x, z) in corners {
             put(out, VilPost, on_deck(x, z, 0.0), block.rot, Vec3::new(0.55, 0.31, 0.55));
         }
-        let docked = if open { high - deck } else { TAUT };
+        // 지나가는 발코니의 줄은 처지지 않는다.
+        let docked = [mid, TOP].map(|y| if open && floor.is_some_and(|f| f.well.docks()) { (y - deck).abs() } else { TAUT });
         for (n, from) in corners.into_iter().enumerate() {
-            let (to, gap) = (corners[(n + 1) % 4], if n == 3 { (deck - low).min(docked) } else { deck - low });
+            let (to, gap) = (corners[(n + 1) % 4], if n == 3 { (deck - low).min(docked[0]).min(docked[1]) } else { deck - low });
             slack(out, on_deck(from.0, from.1, 0.9), on_deck(to.0, to.1, 0.9), sag(gap));
         }
-        let gate = [a - 5.4, a + 5.4].map(|a| spot(RIM + 0.2, a, high + 0.92));
-        slack(out, gate[0], gate[1], sag(docked));
+        for (y, docked) in [mid, TOP].into_iter().zip(docked) {
+            let gate = [a - 5.4, a + 5.4].map(|a| spot(RIM + 0.2, a, y + 0.92));
+            slack(out, gate[0], gate[1], sag(docked));
+        }
         ends.iter().for_each(|at| wheel(out, *at, top.y * 1.4));
     }
-    // 빈 두레박을 도로 끌어 올리는 추. 두레박이 내려간 만큼 올라간다.
+    // 빈 두레박을 도로 끌어 올리는 추. 두레박이 내려간 만큼 올라간다. 셋째 덮개에 맨 멈춤줄이 붙들어, 그것이 떨어지기 전에는 둘째 발코니의 높이에서 더 내려가지 못한다.
     let hook = spot(BUCKET[1], WEIGHT, CROWN - 0.75);
-    let down = floor.and_then(|f| f.movers.first()).map_or(0.0, |m| BUCKET[4] - world.level.blocks[m.block].center.y - world.level.blocks[m.block].half.y);
+    let down = floor.and_then(|f| f.movers.first()).map_or(0.0, |m| TOP - world.level.blocks[m.block].center.y - world.level.blocks[m.block].half.y);
     let load = hook.with_y(4.6 + down);
     rope(out, ends[0], hook);
     rope(out, hook, load);
     wheel(out, hook, -down * 1.4);
     put(out, WellWeight, load, turn(WEIGHT), Vec3::ONE);
+    if angles[2] == 0.0 {
+        let (top, low) = (covers[2].0 + sunward * Vec3::new(1.2, -0.4, -2.5), load + Vec3::Y * 0.1);
+        let [far, long] = [top.distance(low), top.distance(low.with_y(4.6 + TOP - BUCKET[4]))];
+        slack(out, low, top, (0.375 * far * (long - far).max(0.0)).sqrt() + 0.05);
+    }
     // 빨래는 안마당에 도는 바람에 조금 흔들린다. 줄은 널길을 따라 기운다.
     for (n, (a, shape)) in WASH.into_iter().enumerate() {
         let rise = Mat4::from_cols_array_2d(&[[1.0, a.signum() * STOREY / ((LANDING - WIDE).to_radians() * 13.4), 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
@@ -399,12 +428,9 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let foot = spot(WALL - 0.35, peg(n), y + 1.0);
         let post = foot + turn(peg(n)) * Vec3::X * 0.4;
         put(out, VilPost, post - (post - foot).normalize() * 0.75, Quat::from_rotation_arc(Vec3::Y, (post - foot).normalize()), Vec3::new(0.8, 0.24, 0.8));
-        if n == 0 {
-            let edge = hinge + swing * Vec3::new(LEAF - 0.6, -0.3, -6.5);
-            if angle == 0.0 { rope(out, foot, edge) } else { rope(out, edge, edge - Vec3::Y * 9.0) }
-        } else if n == 1 {
-            let edge = second.0 + second.1 * Vec3::new(LEAF - 1.0, -0.4, 6.0);
-            if second.1 == sunward { rope(out, foot, edge) } else { rope(out, edge, edge - Vec3::Y * 9.0) }
+        if let Some((hinge, swing)) = covers.get(n) {
+            let edge = *hinge + *swing * [Vec3::new(LEAF - 0.6, -0.3, -6.5), Vec3::new(LEAF - 1.0, -0.4, 6.0), Vec3::new(LEAF - 1.0, -0.4, -7.0)][n];
+            if angles[n] == 0.0 { rope(out, foot, edge) } else { rope(out, edge, edge - Vec3::Y * 9.0) }
         } else {
             let top = on(WALL - LEAF * (n as f32 + 1.0) + LEAF * 0.5, -0.7, if n % 2 == 0 { -7.0 } else { 6.0 });
             rope(out, foot, top);
@@ -442,50 +468,67 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
 }
 
-/// 셋째 계단의 가로대에 밧줄을 맨 각과, 그 밧줄이 모이는 높이와, 도르래를 단 팔의 높이. `well.py`의 `HUNG`, `JIB`와 같다.
-const HUNG: [f32; 4] = [148.0, 118.0, 76.0, 30.0];
+/// 위의 두 계단의 가로대에 밧줄을 맨 각과 거기서 도르래를 단 팔까지의 높이, 그 밧줄이 모이는 높이. `well.py`의 `HUNG`과 같다.
+const HUNG: [[[f32; 2]; 4]; 2] = [[[148.0, 5.9], [118.0, 14.4], [76.0, 9.7], [30.0, 5.9]], [[150.0, 5.9], [94.0, 5.9], [72.0, 5.9], [38.0, 5.9]]];
 const KNOT: f32 = 5.0;
-const JIB: f32 = 5.9;
 
-/// 셋째 계단 둘과 그것을 매단 밧줄. 벽에서 뻗은 팔의 도르래를 지나 벽을 타고 내려와, 덮개의 밧줄과 함께 당목의 문 옆 말뚝에 매였다.
+/// 둘째 발코니의 계단 둘과 셋째 발코니의 계단 둘, 그것을 매단 밧줄. 벽에서 뻗은 팔의 도르래를 지나 벽을 타고 내려와, 덮개의 밧줄과 함께 그 층의 문 옆 말뚝에 매였다.
 fn stairs(out: &mut Vec<Instance>, world: &World, t: f32) {
-    let up = aloft(world, t);
-    let held = up == LIFT;
-    let post = spot(WALL - 0.35, peg(1), STOREY * 2.0 + 1.0);
-    let ends = [165.4, 194.6].map(|a| spot(WALL - 0.28, a, STOREY * 2.0 + 4.9));
-    let wheel = |out: &mut Vec<Instance>, at: Vec3, a: f32, spin: f32, size: f32| put(out, GutWheel, at, turn(a) * Quat::from_rotation_y(PI / 2.0) * Quat::from_rotation_z(spin), Vec3::splat(size));
-    let line = |out: &mut Vec<Instance>, from: Vec3, to: Vec3| slack(out, from, to, if held { 0.05 } else { 0.7 });
-    for (n, (side, shape)) in [(1.0, WellClimb), (-1.0, WellClimbB)].into_iter().enumerate() {
-        put(out, shape, AXIS + Vec3::Y * (20.0 + up), Quat::IDENTITY, Vec3::ONE);
-        let mut last = ends[n];
-        wheel(out, last, [165.4, 194.6][n], 0.0, 0.30);
-        for a in HUNG {
-            let foot = STOREY * (2.0 + (LANDING - a) / (LANDING - WIDE));
-            let (a, high) = (side * a, foot + LIFT + JIB - 0.55);
-            let (tip, wall, knot) = (spot(INNER[0], a, high), spot(WALL - 0.35, a, high), spot(INNER[0], a, foot + up + KNOT));
-            wheel(out, tip, a + 90.0, up * 1.4, 0.36);
-            wheel(out, wall, a, up * 1.4, 0.30);
-            devices::cord(out, CordRope, tip, knot, 1.0);
-            for s in [-1.0, 1.0] {
-                devices::cord(out, CordRope, knot, spot(INNER[0] + s * (INNER[1] + 0.15), a, foot + up), 0.6);
+    for n in 0..2 {
+        let up = aloft(world, n, t);
+        let held = up == LIFT;
+        let low = STOREY * (2 + n) as f32;
+        let post = spot(WALL - 0.35, peg(n + 1), low + 1.0);
+        let corner = [165.4, 14.6][n];
+        let ends = [1.0, -1.0].map(|side| spot(WALL - 0.28, side * corner, low + 4.9));
+        let wheel = |out: &mut Vec<Instance>, at: Vec3, a: f32, spin: f32, size: f32| put(out, GutWheel, at, turn(a) * Quat::from_rotation_y(PI / 2.0) * Quat::from_rotation_z(spin), Vec3::splat(size));
+        let line = |out: &mut Vec<Instance>, from: Vec3, to: Vec3| slack(out, from, to, if held { 0.05 } else { 0.7 });
+        // 벽을 타는 줄은 벽처럼 휜다. 곧게 그으면 벽 쪽의 계단을 꿰뚫는다.
+        let along = |out: &mut Vec<Instance>, [a0, y0]: [f32; 2], [a1, y1]: [f32; 2]| {
+            let parts = ((a1 - a0).abs() / 6.0).ceil() as u32;
+            let sag = if held { 0.05 } else { 0.5 };
+            let on = |k: u32| { let s = k as f32 / parts as f32; spot(WALL - 0.16, a0 + (a1 - a0) * s, y0 + (y1 - y0) * s - sag * 4.0 * s * (1.0 - s)) };
+            (0..parts).for_each(|k| devices::cord(out, CordRope, on(k), on(k + 1), 1.0));
+        };
+        // 안쪽과 벽 쪽의 쇠고리가 달린 반지름. 벽을 따라 도는 계단의 것은 널과 벽 사이에 있다.
+        let (r, hoops) = if n == 0 { (INNER[0], [INNER[0] - INNER[1] - 0.15, INNER[0] + INNER[1] + 0.15]) } else { (OUTER[0], [OUTER[0] - OUTER[1] - 0.15, WALL - 0.28]) };
+        for (k, (side, shape)) in [[(1.0, WellClimb), (-1.0, WellClimbB)], [(1.0, WellReach), (-1.0, WellReachB)]][n].into_iter().enumerate() {
+            put(out, shape, AXIS + Vec3::Y * (low + STOREY / 2.0 + up), Quat::IDENTITY, Vec3::ONE);
+            let mut last = [side * corner, low + 4.9];
+            wheel(out, ends[k], side * corner, 0.0, 0.30);
+            let mut hung = HUNG[n];
+            hung.sort_by(|p, q| (p[0] - corner).abs().total_cmp(&(q[0] - corner).abs()));
+            for [a, jib] in hung {
+                let rise = (a - WIDE) / (LANDING - WIDE);
+                let foot = low + STOREY * if n == 0 { 1.0 - rise } else { rise };
+                let (a, high) = (side * a, foot + LIFT + jib - 0.55);
+                let (tip, wall, knot) = (spot(r, a, high), spot(WALL - 0.35, a, high), spot(r, a, foot + up + KNOT));
+                wheel(out, tip, a + 90.0, up * 1.4, 0.36);
+                wheel(out, wall, a, up * 1.4, 0.30);
+                devices::cord(out, CordRope, tip, knot, 1.0);
+                for r in hoops {
+                    devices::cord(out, CordRope, knot, spot(r, a, foot + up), 0.6);
+                }
+                line(out, tip, wall);
+                along(out, last, [a, high]);
+                last = [a, high];
             }
-            line(out, tip, wall);
-            line(out, last, wall);
-            last = wall;
+            // 매달려 있는 동안 발코니의 끝을 막은 줄. 계단이 내려앉으면 풀려 바깥 기둥에 늘어진다.
+            let (at, [middle, half]) = if n == 0 { (LANDING + 0.3, INNER) } else { (WIDE - 0.3, OUTER) };
+            let gate = [-1.0, 1.0].map(|s| spot(middle + s * (half - 0.10), side * at, low));
+            gate.iter().for_each(|&foot| put(out, VilPost, foot, turn(side * at), Vec3::new(0.6, 0.34, 0.6)));
+            for high in [0.92, 0.50] {
+                let [near, far] = gate.map(|at| at + Vec3::Y * high);
+                if up < 0.5 { devices::cord(out, CordRope, far, far.with_y(gate[1].y + 0.04), 0.8) } else { slack(out, near, far, 0.05) }
+            }
         }
-        // 매달려 있는 동안 발코니의 끝을 막은 줄. 계단이 내려앉으면 풀려 바깥 기둥에 늘어진다.
-        let gate = [-1.0, 1.0].map(|s| spot(INNER[0] + s * (INNER[1] - 0.10), side * (LANDING + 0.3), STOREY * 2.0));
-        gate.iter().for_each(|&at| put(out, VilPost, at, turn(side * LANDING), Vec3::new(0.6, 0.34, 0.6)));
-        for high in [0.92, 0.50] {
-            let [near, far] = gate.map(|at| at + Vec3::Y * high);
-            if up < 0.5 { devices::cord(out, CordRope, far, far.with_y(gate[1].y + 0.04), 0.8) } else { slack(out, near, far, 0.05) }
+        line(out, ends[0], ends[1]);
+        // 문 옆의 말뚝에 가까운 쪽 끝이다.
+        if held {
+            devices::cord(out, CordRope, ends[n], post, 1.0);
+        } else {
+            devices::cord(out, CordRope, ends[n], ends[n] - Vec3::Y * 2.6, 1.0);
         }
-    }
-    line(out, ends[0], ends[1]);
-    if held {
-        devices::cord(out, CordRope, ends[0], post, 1.0);
-    } else {
-        devices::cord(out, CordRope, ends[0], ends[0] - Vec3::Y * 2.6, 1.0);
     }
     if world.party.cleared.contains(&Place::Belfry) {
         // 이기고 받은 종추. 상에서 보이는 첫 돌계단의 회벽에 걸었다.
@@ -494,7 +537,21 @@ fn stairs(out: &mut Vec<Instance>, world: &World, t: f32) {
     }
 }
 
-/// 0은 덮개가 떨어져 매달리는 것, 1은 두레박이 풀리는 것, 2는 셋째 계단이 내려앉는 것이다.
+/// 반짝이 내려와 고쳐 놓은 것. 큰 창의 오른쪽 칸은 이 빠진 유리만 남았다가, 마당의 깨진 창에서 주워 맞춘 조각으로 메워진다. 상에는 같은 조각으로 만든 그의 그릇이 놓인다.
+fn gift(out: &mut Vec<Instance>, world: &World) {
+    const LIGHT: f32 = -80.8;
+    let (sill, turned) = (spot(WALL + 0.52, LIGHT, 13.6), inward(LIGHT));
+    if !world.party.cleared.contains(&Place::Glass) {
+        return glass(out, WellTeeth, sill, turned, Vec3::ONE, 0.6, 0.8);
+    }
+    put(out, WellMendLead, sill, turned, Vec3::ONE);
+    glass(out, WellMendGlass, sill, turned, Vec3::ONE, 0.9, 0.72);
+    let (at, size) = (TABLE.0 + Vec3::new(2.85, 0.0, 0.12), Vec3::splat(1.5));
+    put(out, WellGiftLead, at, Quat::IDENTITY, size);
+    glass(out, WellGiftGlass, at, Quat::IDENTITY, size, 0.7, 0.85);
+}
+
+/// 0은 덮개가 떨어져 매달리는 것, 1은 두레박이 풀리는 것, 2는 위의 계단이 내려앉는 것이다.
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     let p = age / 48.0;
     if p >= 1.0 || n > 2 {

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, heart, keep, rooms, tale, throne};
+use crate::{chat, clock, crystal, glass, heart, keep, rooms, tale, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -134,7 +134,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry) | Scene::Won(Place::Belfry) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry | Place::Glass) | Scene::Won(Place::Belfry | Place::Glass) | Scene::Enter(Place::Glass) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _) | Scene::Chat(Speaker::Boss(Place::Crystal), chat::GUEST..))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -226,6 +226,7 @@ impl Scene {
                 Place::Throne => throne::ENTER,
                 Place::Rooms => rooms::ENTER,
                 Place::Roof => tale::ENTER,
+                Place::Glass => glass::tale::ENTER,
                 Place::Keep => keep::tale::ENTER,
                 _ => &[],
             },
@@ -236,6 +237,7 @@ impl Scene {
                 Place::Throne => throne::BOSS,
                 Place::Roof => tale::BOSS,
                 Place::Belfry => tale::COUNT,
+                Place::Glass => glass::tale::BOSS,
                 Place::Keep => keep::tale::BOSS,
                 _ => &[],
             },
@@ -246,6 +248,7 @@ impl Scene {
                 Place::Throne => throne::WON,
                 Place::Roof => tale::WON,
                 Place::Belfry => tale::TALLY,
+                Place::Glass => glass::tale::WON,
                 Place::Keep => keep::tale::WON,
                 _ => &[],
             },
@@ -256,6 +259,7 @@ impl Scene {
             Scene::Deal(place, n) => chat::deal(place, n),
             Scene::Late(place) => chat::late(place),
             Scene::Sight(Place::Belfry, _) => tale::BEDS,
+            Scene::Sight(Place::Glass, n) => glass::tale::SIGHTS[n],
             Scene::Sight(Place::Keep, n) => keep::tale::SIGHTS[n],
             Scene::Sight(_, n) => tale::SIGHTS[n],
             Scene::Cellar(n) => keep::tale::CELLARS[n as usize],
@@ -361,9 +365,10 @@ impl Talk {
         self.shown() >= self.line().text.chars().count()
     }
 
-    /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
+    /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다. 바로 앞의 말부터 보던 것이면 다시 멈추지 않는다.
     fn glance(scene: Scene, line: usize) -> u32 {
-        if let Some(ticks) = keep::tale::beat(scene, line) { ticks } else if tale::look(scene, line).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
+        let fresh = |look: &tale::Look| line == 0 || tale::look(scene, line - 1) != Some(*look);
+        if let Some(ticks) = keep::tale::beat(scene, line) { ticks } else if tale::look(scene, line).filter(fresh).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
     }
 
     /// 저마다 등을 내밀어야 넘어가는 대사면, 이번에 `presses`를 누른 사람까지 다 내밀었는지. 아니면 `None`이다. 없는 사람은 스스로 내민다.
