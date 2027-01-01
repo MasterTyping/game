@@ -3,7 +3,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::LazyLock;
 
-use glam::{Quat, Vec3};
+use glam::{EulerRot, Quat, Vec3};
 use sim::boss::{Boss, Hazard, HazardKind, Prop, PropKind, RING_WIDTH};
 use sim::castle::Floor;
 use sim::folk::Who;
@@ -110,8 +110,14 @@ pub fn pose(b: &Boss, m: &Moves, h: &mut Hands) {
         // 곱자를 한 걸음 앞에 짚고, 몸이 지나가면 들어 다시 앞에 짚는다.
         let p = (m.far / PACE).rem_euclid(1.0);
         let (lean, lift) = if p < 0.55 { (1.0 - 2.0 * p / 0.55, 0.0) } else { let q = (p - 0.55) / 0.45; (2.0 * soft(q) - 1.0, (q * PI).sin()) };
+        // 팔이 흔들려도 자루는 곧게 서고, 손이 오르내린 만큼 주먹 속에서 미끄러진다.
+        let back = Quat::IDENTITY.slerp(h.place("Grip").to_scale_rotation_translation().1.inverse(), going);
+        let (x, y, z) = back.to_euler(EulerRot::XYZ);
+        h.turn("Grip", x.to_degrees(), y.to_degrees(), z.to_degrees());
+        let high = |pose: &Pose| h.bones.place(pose)[h.bones.find("Grip")].w_axis.y;
+        let slid = high(&h.bones.rest()) - high(&h.pose);
         h.turn("Grip", 8.5 * lean * going, 0.0, 0.0);
-        h.shift("Square", 0.0, 0.20 * lift * going, 0.0);
+        h.shift("Square", 0.0, (slid + 0.20 * lift) * going, 0.0);
         // 짐을 추슬러 돌 하나를 떨군다. 몸을 쓰지 않는 사이에 겹친다.
         let toss = [(b.act, b.ticks)].into_iter().chain(b.over.iter().map(|o| (o.act, o.ticks))).filter(|a| matches!(a.0, act::THROW | act::MEDLEY)).map(|a| a.1).find(|&t| (10..24 + 34 * 6).contains(&t));
         if let Some(t) = toss {
@@ -523,6 +529,18 @@ mod tests {
         let kit = &kit(Who::Greng).bones;
         let ankle = puppet.bones(&troupe).1[kit.find("FootR")].y + b.pos.y;
         assert!((ankle - 0.19).abs() < 0.03, "{ankle}");
+        // 걷는 동안 곱자는 짚을 때 제 높이로 서고 옮길 때만 들린다.
+        let rest = kit.place(&kit.rest())[kit.find("Square")].w_axis.y + SINK;
+        let (mut low, mut high) = (f32::MAX, f32::MIN);
+        for t in 0..180 {
+            b.pos += b.facing * 0.05;
+            puppet.tick(&troupe, Some(&b), (false, false));
+            let square = puppet.bones(&troupe).1[kit.find("Square")];
+            if t > 60 {
+                (low, high) = (low.min(square.y - rest), high.max(square.y - rest));
+            }
+        }
+        assert!(low > -0.08 && low < 0.08 && (0.12..0.3).contains(&high), "{rest} {low} {high}");
         for (name, _) in STANCES {
             assert!(kit.place(stance(name)).iter().all(|m| m.w_axis.is_finite() && m.w_axis.truncate().length() < 6.0), "{name}");
         }
