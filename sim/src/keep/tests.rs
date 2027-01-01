@@ -429,7 +429,8 @@ fn the_cellar_is_told_once() {
     for players in ALL {
         let (w, seen) = told(players, 9);
         let own: Vec<_> = seen.iter().filter(|s| matches!(s, Scene::Cellar(_))).collect();
-        assert!(own.len() == 4 && own[..2] == [&Scene::Cellar(0), &Scene::Cellar(1)], "{players:?} {seen:?}");
+        // 혼자면 앞칸에서 짝의 인사를 하나 더 듣는다.
+        assert!(own.len() == 4 + usize::from(players.len() == 1) && own[..2] == [&Scene::Cellar(0), &Scene::Cellar(1)], "{players:?} {seen:?}");
         assert!((0..4).all(|n| own.contains(&&Scene::Cellar(n))), "{seen:?}");
         assert!(w.named() && w.swapped(), "{players:?}");
     }
@@ -486,12 +487,11 @@ fn the_cellar_cannot_be_missed() {
         if w.room() == Some(FOOT) {
             break;
         }
-        // 2P는 1P가 한참 둘러본 다음에야 따라온다.
+        // 2P는 한참 서 있다. 1P가 부르고, 그래도 오지 않으면 토막이 데려온다.
         let late = tick < 60 * 40;
         let go = |i: usize| if w.talk.is_some() { hurry(&w, i, tick) } else if i == 1 && late { Input::IDLE } else { w.bot(i) };
         w.step([go(0), go(1)]);
         called |= w.call().is_some_and(|c| c.0.text.starts_with("이리 와"));
-        assert!(!late || w.room() == Some(CELLAR) && !w.level.floor_mut().fort.cellar.back);
     }
     assert!(called && w.room() == Some(FOOT) && whole(&w), "{called} {:?} {:?}", w.told, places(&w));
 

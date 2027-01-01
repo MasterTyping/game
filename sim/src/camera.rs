@@ -23,6 +23,8 @@ const DROP_SPEED: f32 = 14.0;
 /// 가려진 카메라가 벽에서 띄우는 틈과, 그래도 몸에서 떨어지는 거리. 이보다 좁으면 벽을 비워 보인다.
 const NEAREST: f32 = 2.8;
 const CLEARANCE: f32 = 0.6;
+/// 길을 따르는 눈이 천장 밑으로 떨어지는 거리.
+const UNDER_LID: f32 = 0.35;
 /// 등 뒤에서 보는 화면의 거리(m). 구역에 적은 거리에 비례해 줄이되 이 안에 둔다. 내려다보는 방은 끝의 거리까지 물러난다.
 const CLOSE: [f32; 3] = [4.8, 6.2, 9.0];
 const CLOSER: f32 = 0.48;
@@ -843,6 +845,10 @@ impl Camera {
             if let View::Chase { way: Way::Stairs(_), .. } = view {
                 // 벽에 등을 대면 가장 가까이 다가간 눈도 벽 속이다. 머리 위에서 벽까지만 물러선다.
                 let over = head.with_y(pose.eye.y);
+                // 올라간 자리가 천장 위면 그 밑에 머문다.
+                let (chest, up) = (head - Vec3::Y * CLEARANCE, over.y - head.y + CLEARANCE + UNDER_LID);
+                let over = if up > UNDER_LID { chest + Vec3::Y * (level.gap(chest, Vec3::Y * up) * up - UNDER_LID).max(0.0) } else { over };
+                pose.eye.y = over.y;
                 pose.eye = over + (pose.eye - over) * level.sight(over, pose.eye);
             }
         } else {

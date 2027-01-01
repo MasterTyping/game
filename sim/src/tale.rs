@@ -370,6 +370,9 @@ impl World {
         if let Some(t) = self.talk.as_ref().filter(|t| t.wait > 0 && pause(t.scene, t.at()) > 0) {
             return 1.0 - 0.95 * near(SHAME - t.wait, DIPS[0]);
         }
+        if let Some(t) = self.faltering() {
+            return 1.0 - 0.9 * DIPS.map(|at| near(t, at - 26.0)).into_iter().sum::<f32>();
+        }
         let Some(t) = self.talk.as_ref().and_then(|t| t.hush()) else { return 1.0 };
         1.0 - 0.9 * DIPS.map(|at| near(t, at)).into_iter().sum::<f32>()
     }

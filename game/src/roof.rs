@@ -173,7 +173,7 @@ fn planks(out: &mut Vec<Instance>, ends: [Vec3; 2], half: f32, over: f32) {
     }
 }
 
-fn shape(thing: &Thing) -> Shape {
+pub(crate) fn shape(thing: &Thing) -> Shape {
     // 같은 돌담과 울타리라도 몇은 무너졌다. 자리로 골라 늘 같다.
     let broken = random((thing.at.x * 13.0 + thing.at.z * 7.0) as i32 as u32) < 0.4;
     match thing.kind {

@@ -716,6 +716,9 @@ fn shade(ui: &mut Ui, text: &str, at: Vec2, size: f32, shown: f32, align: Align)
     }
 }
 
+/// 지하실에서 되찾는 두 사람의 이름.
+const NAMES: [&str; 2] = ["버팀", "매듭"];
+
 /// 맞은 것이 상태판에 남는 틱.
 const JOLT: f32 = 30.0;
 
@@ -750,7 +753,10 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     portrait(ui, (if beast && worn.is_none() && !world.place().remade() { CAT + i * 2 + usize::from(hurt) } else { picture }, back), None, face_at, 76.0 * k, k);
 
     outlined(ui, &format!("{}P", i + 1), left + Vec2::new(2.0, 13.0) * k, 20.0 * k, rgba(DYES[i], 1.0), Align::Left);
-    outlined(ui, &format!("Lv {}", world.party.level), left + Vec2::new(36.0, 15.0) * k, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
+    // 지하실에서 이름이 밝혀지면 상태판에도 새겨진다. 새기는 동안 그만큼 레벨이 비켜난다.
+    let carved = world.engraved();
+    let name = if carved > 0.0 { outlined(ui, tr(NAMES[i]), left + Vec2::new(36.0, 14.0) * k, 18.0 * k, rgba(DYES[i], carved), Align::Left) + 8.0 * k } else { 0.0 };
+    outlined(ui, &format!("Lv {}", world.party.level), left + Vec2::new(36.0, 15.0) * k + Vec2::X * name * carved, 17.0 * k, rgba(QUILL, 1.0), Align::Left);
     if hero.points > 0 {
         let call = fill("성장 {0}", &[&hero.points]);
         prompts(ui, &[(&buttons(device, pad).sheet, &call)], left + Vec2::new(WIDE - 2.0, 15.0) * k, 17.0 * k, (WIDE - 100.0) * k, rgba(RUST, 1.0), Align::Right);
@@ -1279,8 +1285,8 @@ pub(crate) fn title(ui: &mut Ui, text: &str, at: Vec2, size: f32, wide: f32, k: 
 fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) -> (&'static str, (usize, u32)) {
     match who {
         // 지하실에서 키 눈금을 본 뒤로 두 사람은 제 이름으로 불린다.
-        Speaker::One => (if world.named() { "버팀" } else { "1P" }, face(world.place(), worn[0], 0, mood)),
-        Speaker::Two => (if world.named() { "매듭" } else { "2P" }, face(world.place(), worn[1], 1, mood)),
+        Speaker::One => (if world.named() { NAMES[0] } else { "1P" }, face(world.place(), worn[0], 0, mood)),
+        Speaker::Two => (if world.named() { NAMES[1] } else { "2P" }, face(world.place(), worn[1], 1, mood)),
         Speaker::Keeper => ("모리", (KEEPER + mood, 0xf0a878)),
         Speaker::Peddler(Place::Clock) => ("한결", (HANGYEOL + mood, 0xc8a45c)),
         Speaker::Peddler(Place::Crystal) => ("서리", (SEORI + mood, 0x8cc4e0)),
@@ -1352,8 +1358,7 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
         let right = at + Vec2::new(1022.0, 176.0) * k;
         if let Some(gave) = talk.offers() {
             // 등을 건네는 대사는 저마다 제 단추를 누른다. 먼저 누른 사람은 내민 채로 기다린다.
-            let mut left = right.x - ui.width("건너뛰기", 16.0 * k) - 90.0 * k;
-            prompts(ui, &[(&b.dash, "건너뛰기")], right, 16.0 * k, 300.0 * k, rgba(FADED, blink), Align::Right);
+            let mut left = right.x;
             for i in (0..2).rev().filter(|&i| world.players[i].is_some()) {
                 let own = buttons(devices[i], pad);
                 let row: (&str, &str) = if gave[i] { ("", "등을 내밀었다") } else { (&own.jump, "등을 내민다") };
@@ -1361,6 +1366,9 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
                 prompts(ui, &[row], spot, 16.0 * k, 300.0 * k, rgba(DYES[i], if gave[i] { 1.0 } else { blink }), Align::Right);
                 left -= 250.0 * k;
             }
+        } else if matches!(talk.scene, sim::story::Scene::Cellar(_)) {
+            // 지하실의 토막은 건너뛰지 못한다.
+            prompts(ui, &[(&b.jump, "다음")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
         } else {
             prompts(ui, &[(&b.jump, "다음"), (&b.dash, "건너뛰기")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
         }

@@ -66,6 +66,7 @@ static CAST: [Kin; 5] = [
             (Act::Offer, include_str!("../assets/folk/jangyeo-offer.txt")),
             (Act::Bow, include_str!("../assets/folk/jangyeo-bow.txt")),
             (Act::Kneel, include_str!("../assets/folk/jangyeo-kneel.txt")),
+            (Act::Pull, include_str!("../assets/folk/jangyeo-lever.txt")),
         ],
     },
     Kin { who: Who::Dangmok, high: 1.4, shade: 2.6, lids: false, gaze: 0.87, sways: DANGMOK, acts: &[(Act::Kneel, include_str!("../assets/folk/dangmok-kneel.txt"))] },
@@ -435,6 +436,16 @@ impl Folk {
             let speaking = s.pose == Act::Talk && world.talk.as_ref().is_none_or(|t| t.wait == 0 && !t.typed());
             slot.get_or_insert_with(|| Actor::new(s)).step(s, face, speaking);
         }
+    }
+
+    /// 장여가 왼손으로 가는 것을 집는 자리.
+    pub fn pinch(&self, t: f32) -> Option<Vec3> {
+        let who = Who::Jangyeo;
+        let a = self.actors[who as usize].as_ref().filter(|_| self.ready[who as usize])?;
+        let (bones, look) = (&kit(who).bones, a.look(who, t));
+        let rest = bones.place(&bones.rest());
+        let at = |name: &str| { let n = bones.find(name); (look.model * look.skin[n]).transform_point3(rest[n].w_axis.truncate()) };
+        Some(at("CurlL").midpoint(at("ThumbL")))
     }
 
     /// 식구가 든 등불이 내는 빛.

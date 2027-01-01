@@ -1537,6 +1537,7 @@ pub fn actors(
     fruits(&mut out, world, time, t);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     folk.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
+    keep::cellar::sprig(&mut out, world, folk, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 둥지
         Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::from_rotation_y(e.home.x)).lucent(Nest, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
@@ -1550,14 +1551,20 @@ pub fn actors(
         crate::heart::model::echo(&mut out, first, world, p);
     }
     // 옛 성에서 혼자 걷는 사람 곁의 짝. 등에서 비친 그림자다.
-    if let (Some(stand), Some((i, p))) = (world.shade(), players().next()) {
-        let at = stand.feet + Vec3::Y * sim::RADIUS;
-        let mut ghost = p.clone();
-        (ghost.pos, ghost.prev_pos, ghost.vel, ghost.facing) = (at, at, Vec3::ZERO, stand.facing);
-        (ghost.dash, ghost.launched, ghost.pounding, ghost.sliding, ghost.hook) = (0, 0, false, None, None);
+    if let (Some(stand), Some((i, ghost))) = (world.shade(), mate(world)) {
         let first = out.len();
-        player(&mut out, &mut bones, world, (1 - i, &ghost), t, &casts[1 - i], (&animators[1 - i], &forms[1 - i], lanterns));
-        keep::shaded(&mut out, first, &stand, world.tick);
+        player(&mut out, &mut bones, world, (i, &ghost), t, &casts[i], (&animators[i], &forms[i], lanterns));
+        // 지하실에서 깨어난 짝은 제 몸으로 선다.
+        if !world.fleshed() {
+            keep::shaded(&mut out, first, &stand, world.tick);
+        }
+    }
+    // 지하실의 침상에 누운 짝.
+    if let (Some(i), Some((_, p))) = (world.sleeper(), players().next()) {
+        let feet = sim::keep::AXIS[sim::keep::CELLAR];
+        let first = out.len();
+        player(&mut out, &mut bones, world, (i, &stood(p, feet, Vec3::NEG_Z, 0.0)), t, &casts[i], (&Animator::new(&casts[i]), &forms[i], lanterns));
+        keep::cellar::lie(&mut out, first, i);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     shots(&mut out, world, rings, t);
@@ -1847,6 +1854,24 @@ fn turned(p: &Player, look: &crate::anim::Look) -> Quat {
 }
 
 /// 두 틱 사이의 `t`에서 `i`번째 사람의 몸을 세우는 행렬. 구르고 눕고 도는 것까지 들어 있다.
+/// `p`의 몸을 `feet`에 세운 것. 하던 재주는 지운다.
+fn stood(p: &Player, feet: Vec3, facing: Vec3, speed: f32) -> Player {
+    let at = feet + Vec3::Y * sim::RADIUS;
+    let mut body = p.clone();
+    (body.pos, body.prev_pos, body.vel, body.facing, body.ground) = (at, at, facing * speed, facing, Some(Vec3::Y));
+    (body.dash, body.launched, body.pounding, body.sliding, body.hook) = (0, 0, false, None, None);
+    (body.flip, body.stomp, body.rolling, body.gliding, body.special) = (0, 0, false, false, if p.special == sim::Special::Glide { sim::Special::Strength } else { sim::Special::Glide });
+    body
+}
+
+/// 혼자일 때 방이 곁에 세운 짝의 번호와 몸.
+pub fn mate(world: &World) -> Option<(usize, Player)> {
+    let stand = world.shade()?;
+    let i = world.players.iter().position(Option::is_none)?;
+    let speed = if stand.pose == sim::folk::Pose::Walk { 6.0 } else { 0.0 };
+    Some((i, stood(world.players[1 - i].as_ref()?, stand.feet, stand.facing, speed)))
+}
+
 pub fn posture(world: &World, (i, p): (usize, &Player), t: f32, look: &crate::anim::Look) -> Mat4 {
     let time = (world.tick as f32 + t) * DT;
     let mut rot = Quat::IDENTITY;

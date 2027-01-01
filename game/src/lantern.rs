@@ -1,5 +1,5 @@
 //! 두 사람이 허리에 찬 등(`assets/scans/lamps.py`). 규칙에는 없고, 허리띠에 박은 쇠걸이 끝에서 몸이 움직이는 대로 흔들리며 둘레를 비춘다.
-//! 혼자면 짝의 등까지 함께 차고, 짝이 들어오면 돌려준다.
+//! 혼자면 짝의 등까지 함께 차고, 짝이 들어오면 돌려준다. 옛 성의 지하실에서 서로의 등을 바꿔 찬 다음부터는 끝까지 그대로다(`World::swapped`).
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -55,11 +55,30 @@ pub struct Lantern {
     before: Vec3,
     /// 지난 틱과 이번 틱의 불꽃. 맞은 몸이 깜박여도 둘레를 비추는 빛은 그대로다.
     flames: Option<[Vec3; 2]>,
+    /// 손에 들린 자리와 그 몫. 등을 건네는 동안에만 있다.
+    pub held: Option<(Vec3, f32)>,
 }
 
-/// `k`번째 등을 찬 사람. 짝이 없으면 남은 사람이 맡는다.
+/// `k`번째 등을 찬 사람. 짝이 없으면 남은 사람이 맡는다. 등을 바꾼 다음에는 저마다 상대의 것만 찬다. 혼자여도 제 것까지 도로 맡지 않고, 그것은 짝이 찬다.
 pub fn wearer(world: &World, k: usize) -> Option<usize> {
+    if world.swapped() {
+        return Some(1 - k).filter(|&i| world.players[i].is_some() || world.fleshed());
+    }
     [k, 1 - k].into_iter().find(|&i| world.players[i].is_some())
+}
+
+/// 등을 건네는 동안 `k`번째 등이 들린 자리와 그 몫, 그리고 저마다 오른손과 왼손을 뻗을 자리와 몫. 둘은 마주 서 있어 한 사람의 오른손과 상대의 왼손이 나란하다.
+pub fn passing(world: &World) -> Option<([(Vec3, f32); 2], [[(Vec3, f32); 2]; 2])> {
+    let (out, cross) = world.passing()?;
+    let body = |i: usize| world.players[i].as_ref().map(|p| (p.pos - Vec3::Y * sim::RADIUS, p.facing)).or_else(|| world.shade().map(|s| (s.feet, s.facing)));
+    let bodies = [body(0)?, body(1)?];
+    let hand = |i: usize, side: f32| {
+        let (feet, facing) = bodies[i];
+        feet + facing * 0.44 + facing.cross(Vec3::Y) * 0.17 * side + Vec3::Y * 1.02
+    };
+    let held = [0, 1].map(|k| (hand(k, 1.0).lerp(hand(1 - k, -1.0), cross), out[k]));
+    let hands = [0, 1].map(|i| [(hand(i, 1.0), out[i] * (1.0 - cross)), (hand(i, -1.0), out[i] * (cross * 4.0).min(1.0))]);
+    Some((held, hands))
 }
 
 /// `i`번째 사람의 몸에서 `k`번째 등을 거는 쇠걸이의 틀.
@@ -83,7 +102,7 @@ impl Lantern {
         let speed = (at - self.at) / DT;
         self.before = self.tip;
         if far {
-            *self = Self { wearer: Some(who.0), at, tip: clear(arm, Vec3::NEG_Y, &near) * LONG, ..Self::default() };
+            *self = Self { held: self.held, wearer: Some(who.0), at, tip: clear(arm, Vec3::NEG_Y, &near) * LONG, ..Self::default() };
             self.before = self.tip;
         } else {
             // 착지의 충격에 등이 튀어 오르지 않게 눌러 둔다.
@@ -97,6 +116,7 @@ impl Lantern {
             self.swing -= back * self.swing.dot(back).min(0.0);
         }
         let flame = at + self.tip.normalize_or(Vec3::NEG_Y) * FLAME;
+        let flame = self.held.map_or(flame, |(hand, much)| flame.lerp(hand + Vec3::NEG_Y * FLAME, much));
         let last = self.flames.filter(|_| !far).map_or(flame, |f| f[1]);
         self.flames = (look.change == 0.0).then_some([last, flame]);
     }
@@ -107,7 +127,10 @@ impl Lantern {
             return;
         }
         let arm = model * peg(kid, &look.bones, who);
-        let lamp = hung(arm, self.before.lerp(self.tip, t).normalize_or(Vec3::NEG_Y));
+        let mut lamp = hung(arm, self.before.lerp(self.tip, t).normalize_or(Vec3::NEG_Y));
+        if let Some((hand, much)) = self.held {
+            lamp.w_axis = lamp.w_axis.lerp(hand.extend(1.0), much);
+        }
         // 뼈에 매단 것은 눈앞을 가려도 비워지지 않는다.
         bones.push(Mat4::IDENTITY);
         let [body, pane] = SHAPES[who.1];
@@ -192,6 +215,29 @@ mod tests {
     use sim::castle::Place;
     use sim::level::Level;
     use sim::World;
+
+    /// 지하실에서 바꾼 등은 저마다 상대의 허리에 있다. 혼자면 제 등은 아무도 차지 않는다.
+    #[test]
+    fn swapped_lamps_stay_with_the_other() {
+        let worn = |players: &[usize], swapped: bool| {
+            let mut world = World::new(Level::of(Place::Keep));
+            world.story = true;
+            world.start_in(sim::keep::CELLAR);
+            players.iter().for_each(|&i| world.join(i));
+            for tick in 0..60 * 200 {
+                if world.room() != Some(sim::keep::CELLAR) || !swapped {
+                    break;
+                }
+                let push = sim::Input { jump: tick % 8 == 0, ..sim::Input::IDLE };
+                world.step([0, 1].map(|i| if world.talk.is_some() { push } else { world.bot(i) }));
+            }
+            assert_eq!(world.swapped(), swapped);
+            // 지하실을 나서면 혼자인 사람 곁의 짝도 없다.
+            [0, 1].map(|k| wearer(&world, k))
+        };
+        assert_eq!([worn(&[0, 1], false), worn(&[0], false), worn(&[1], false)], [[Some(0), Some(1)], [Some(0); 2], [Some(1); 2]]);
+        assert_eq!([worn(&[0, 1], true), worn(&[0], true), worn(&[1], true)], [[Some(1), Some(0)], [None, Some(0)], [Some(1), None]]);
+    }
 
     /// 자동 조종으로 다섯 방을 지나고, 구르는 동안에도 등은 옷에 묻히지 않고, 서 있을 때는 곧게 늘어진다.
     /// 혼자일 때 맡은 짝의 등도 같다.

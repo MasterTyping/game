@@ -789,10 +789,20 @@ impl App {
         let paused = self.world.paused() && !self.world.strolling();
         let glad = self.world.cheering();
         // 줄 끊기는 소리에 두 등이 가물거리면 둘 다 무릎이 꺾인다. 막 깨어났을 때에도 아직 일어서지 않았다.
-        let sag = self.world.bedside().is_some() || self.world.talk.as_ref().and_then(|t| t.hush()).is_some_and(|t| t >= SNAP);
+        let sag = self.world.bedside().is_some() || self.world.talk.as_ref().and_then(|t| t.hush()).is_some_and(|t| t >= SNAP) || self.world.faltering().is_some_and(|t| t >= 24);
+        let passing = lantern::passing(&self.world);
+        let rose = keep::cellar::rose(&self.world, &self.folk, 0.0);
+        let mate = models::mate(&self.world);
         for (i, animator) in self.animators.iter_mut().enumerate() {
             animator.human = self.world.place().remade();
             animator.sag = sag;
+            animator.give = passing.map_or([(Vec3::ZERO, 0.0); 2], |p| p.1[i]);
+            if let Some((hand, _, much)) = rose.filter(|_| i == 0) {
+                animator.give[0] = (hand, much);
+            }
+            if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
+                animator.tick(&self.casts[i], p, false, false);
+            }
             if let Some(p) = &self.world.players[i] {
                 if self.world.paused() {
                     // 멈추는 동안 막아 둔 쿨타임을 휘두른 것으로 세지 않는다. 문을 지나 걷는 동안에도 막혀 있다.
@@ -815,11 +825,12 @@ impl App {
         if self.world.menu.is_none() {
             for (k, lantern) in self.lanterns.iter_mut().enumerate() {
                 let who = lantern::wearer(&self.world, k).filter(|_| lantern::worn(&self.world));
-                let Some((i, p)) = who.and_then(|i| Some((i, self.world.players[i].as_ref()?))) else {
+                let Some((i, p)) = who.and_then(|i| Some((i, self.world.players[i].as_ref().or_else(|| mate.as_ref().map(|m| &m.1))?))) else {
                     *lantern = lantern::Lantern::default();
                     continue;
                 };
                 let look = self.animators[i].look(&self.casts[i], 1.0);
+                lantern.held = passing.map(|p| p.0[k]);
                 lantern.tick((i, k), &self.casts[i].kid, models::posture(&self.world, (i, p), 1.0, &look), &look);
             }
         }
@@ -1398,6 +1409,7 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Some(t) if t == SNAP + 14 => Some(Effect::Land(1)),
         _ => None,
     });
+    heard.extend(keep::cellar::heard(world));
     // 떠나는 너새의 날갯짓. 천천히 차고 올라 빨라진다.
     if world.talk.as_ref().and_then(|t| t.leaving()).is_some_and(|t| matches!(t, 1 | 45 | 75 | 100)) {
         heard.push(Effect::Cast(sim::spell::Spell::Gust));

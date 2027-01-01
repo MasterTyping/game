@@ -55,6 +55,10 @@ pub enum Shape {
     /// 2P와, 변신한 새.
     Two,
     Bird,
+    /// 이불 밖으로 나오는 두 사람의 머리와 깃, 벗어 둔 2P의 모자. 침상에 누웠을 때 쓴다.
+    OneHead,
+    TwoHead,
+    TwoHat,
     Telescope,
     Backpack,
     Suitcase,
@@ -1721,6 +1725,37 @@ pub enum Shape {
     // 방2 갈라진 고리 (Rin)
     // 방3 모형 성 (Mod)
     // 방4 지하실 (Cel)
+    CelMarks,
+    CelVeil0,
+    CelVeil1,
+    CelVeil2,
+    CelHeap,
+    CelBed,
+    CelBedFull,
+    CelPeg0,
+    CelPeg1,
+    CelSplints,
+    CelStool,
+    CelTier1,
+    CelTier2,
+    CelTier3,
+    CelSled,
+    CelRamp,
+    CelRail,
+    CelFrame,
+    CelHatch,
+    CelLeafL,
+    CelLeafR,
+    CelBar,
+    CelLime0,
+    CelLime1,
+    CelLime2,
+    CelChunk,
+    CelTorch,
+    CelStaple,
+    CelSprig,
+    CelRose,
+    CelTub,
     // 방5 밑둥 (Foo)
 }
 
@@ -2328,6 +2363,7 @@ pub fn build() -> Meshes {
     for (shape, name, glb) in HEROES {
         ranges.extend(load(&mut vertices, &mut textures, glb, &[(shape, name)]));
     }
+    ranges.extend(abed(&mut vertices, [Shape::One, Shape::Two].map(|s| ranges[s as usize].clone())));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/fab/camp.glb"), &CAMP));
     // 한 번에 읽어야 텍스처를 한 장만 담는다. 뒤의 것은 `Shape`의 끝에 온다.
     let mut props = load(&mut vertices, &mut textures, include_bytes!("../assets/props.glb"), &[&PROPS[..], &FITTINGS].concat());
@@ -2416,6 +2452,26 @@ fn whole(weights: [f32; 4]) -> [u8; 4] {
 // shortcut: 노드 변환을 읽지 않는다, 그런 모형을 들여올 때 추가한다
 fn load(out: &mut Vec<Vertex>, textures: &mut Vec<RgbaImage>, glb: &[u8], parts: &[(Shape, &str)]) -> Vec<Range<u32>> {
     borrow(out, textures, None, glb, parts)
+}
+
+/// 이불을 턱까지 덮고 누운 두 사람의 머리와 깃, 그리고 벗어 둔 모자. 옷자락은 이불을 뚫으므로 어깨 밑은 담지 않는다.
+/// 2P의 장식은 재질의 이름이 `Sign`으로 시작하고 몸 뒤에 이어진다. 그 가운데 머리를 따라가는 것이 모자다.
+fn abed(out: &mut Vec<Vertex>, [one, two]: [Range<u32>; 2]) -> [Range<u32>; 3] {
+    let file = gltf::Gltf::from_slice(TWO).expect("GLB를 읽을 수 없습니다");
+    let mesh = file.meshes().find(|m| m.name() == Some("Two")).expect("2P의 몸");
+    let sign = |p: &gltf::Primitive| p.material().name().is_some_and(|n| n.starts_with("Sign"));
+    assert!(mesh.primitives().skip_while(|p| !sign(p)).all(|p| sign(&p)), "장식은 몸 뒤에 이어져야 합니다");
+    let bare = two.start + mesh.primitives().filter(|p| !sign(p)).map(|p| p.indices().expect("인덱스가 없습니다").count() as u32).sum::<u32>();
+    let head = file.skins().next().and_then(|s| s.joints().position(|j| j.name() == Some("Head"))).expect("머리의 뼈") as u8;
+    let on_head = |v: &Vertex| (0..4).filter(|&k| v.joints[k] == head).map(|k| u32::from(v.weights[k])).sum::<u32>() > 127;
+    let above = |v: &Vertex| v.position.y > 0.58 && v.position.x.abs() < 0.15;
+    let mut pick = |from: Range<u32>, keep: &dyn Fn(&Vertex) -> bool| {
+        let some: Vec<Vertex> = out[from.start as usize..from.end as usize].chunks(3).filter(|t| t.iter().all(keep)).flatten().copied().collect();
+        let first = out.len() as u32;
+        out.extend(some);
+        first..out.len() as u32
+    };
+    [pick(one, &above), pick(two.start..bare, &above), pick(bare..two.end, &on_head)]
 }
 
 /// `load`와 같되 그림 없이 이름만 적힌 재질은 앞서 읽은 GLB의 같은 이름의 그림을 쓴다(`shared`).
@@ -2614,7 +2670,7 @@ mod tests {
         let Meshes { vertices, ranges, textures } = build();
         assert_eq!(ranges.len(), Shape::StreamTube as usize + 1 + crate::works::LANES.iter().flat_map(|w| w.kits).map(|k| k.1.len()).sum::<usize>());
         assert!(vertices.iter().all(|v| (v.layer as usize) < textures.len()));
-        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).chain(PEDDLERS).chain(THEATRE).chain(crate::works::LANES.iter().flat_map(|w| w.kits).flat_map(|k| k.1).copied()).enumerate() {
+        for (i, (shape, _)) in HEROES.iter().map(|(shape, name, _)| (*shape, *name)).chain([(Shape::OneHead, "OneHead"), (Shape::TwoHead, "TwoHead"), (Shape::TwoHat, "TwoHat")]).chain(CAMP).chain(PROPS).chain(ACTORS.map(|(shape, name, _)| (shape, name))).chain(CRITTERS.iter().flat_map(|c| c.1)).chain(BOSSES).chain(DRESSING.iter().flat_map(|d| d.1)).chain(GOTHIC).chain(FITTINGS).chain(DEVICES).chain(COURTYARD).chain(CLOCKWORK).chain(CONSERVATORY).chain(RUINS).chain(LATER).chain(TURF).chain(OUTSIDE).chain([(Shape::HedgeThin, "HedgeThin")]).chain(ARTS).chain(HALL).chain(PEDDLERS).chain(THEATRE).chain(crate::works::LANES.iter().flat_map(|w| w.kits).flat_map(|k| k.1).copied()).enumerate() {
             assert_eq!(shape as usize, ALL.len() + i);
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
@@ -2622,7 +2678,7 @@ mod tests {
             let reach = if matches!(shape, Shape::VilYard | Shape::RidgeRun0 | Shape::RidgeYard | Shape::RidgePorch | Shape::RidgeKeep) { 44.1 } else if shape == Shape::FlyYard { 48.1 } else if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes | Shape::GolemCrystal | Shape::GolemCrown) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다. 1P의 칼과 2P의 깃은 단색이다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가, 반짝의 돌에는 구운 결이 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
-            assert!(matches!(shape, Shape::One | Shape::Two | Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms | Shape::Golem) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
+            assert!(matches!(shape, Shape::One | Shape::Two | Shape::OneHead | Shape::TwoHead | Shape::TwoHat | Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms | Shape::Golem) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");
         }
         for (shape, range) in ALL.iter().zip(ranges) {
             assert!(!range.is_empty() && range.len() % 3 == 0);
