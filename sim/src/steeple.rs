@@ -232,6 +232,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let room = floor.room(p.pos);
     let special = match room {
         BOARD => board::bot(&b),
+        HUSH => hush::bot(&b),
         STAGE => Some(stage::bot(&b)),
         _ => None,
     };

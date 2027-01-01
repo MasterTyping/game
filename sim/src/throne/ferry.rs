@@ -48,6 +48,11 @@ pub(super) fn away(w: &mut World) -> [bool; 2] {
     std::array::from_fn(|i| w.players[i].is_none() || rest[i] > REST)
 }
 
+/// 오래 쉬고 있는 사람. `away`가 세어 둔 것을 읽기만 한다.
+pub(crate) fn resting(w: &World) -> [bool; 2] {
+    w.level.floor.as_ref().expect("층 안이다").throne.rest.map(|n| n > REST)
+}
+
 /// 한 틱. 다 건넸으면 `true`.
 pub(super) fn step(w: &mut World, lane: &mut Lane, who: [usize; 2], away: [bool; 2]) -> bool {
     let Some(mut f) = lane.ferry.take() else { return false };
