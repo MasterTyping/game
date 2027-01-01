@@ -24,7 +24,7 @@ const NAMES: [(&str, &[&str]); 4] = [
 const DARK: f32 = 0.45;
 /// 끝 줄이 가운데에 멎어 있는 초.
 const REST: f32 = 4.0;
-/// 이름이 오르는 자리. 왼쪽의 탑과 그 너머의 마을을 가리지 않는다.
+/// 이름이 오르는 자리. 왼쪽의 밧줄을 가리지 않는다.
 const ASIDE: f32 = 0.76;
 /// 두 이름이 가운데에서 떨어진 거리.
 const APART: f32 = 20.0;
@@ -72,7 +72,8 @@ pub fn draw(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
         gilded(ui, LAST, Vec2::new(middle, y), 40.0 * k, 1.0, Align::Center);
     }
     if world.credited() {
-        prompts(ui, &[("R", ""), ("Start", "넘긴다")], Vec2::new(ui.size.x - 24.0 * k, ui.size.y - 44.0 * k), 17.0 * k, ui.size.x, rgba(CREAM, 1.0), Align::Right);
+        // 이름이 올라오는 자리를 비켜 왼쪽 밑에 둔다.
+        prompts(ui, &[("R", ""), ("Start", "넘긴다")], Vec2::new(24.0 * k, ui.size.y - 44.0 * k), 17.0 * k, ui.size.x, rgba(CREAM, 1.0), Align::Left);
     }
     // 다 오르면 어두워졌다가 시작 화면으로 간다.
     veil(ui, ((seconds - all) / (FADE as f32 * DT) + 1.0).clamp(0.0, 1.0));

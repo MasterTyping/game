@@ -77,7 +77,7 @@ impl World {
 
     /// 남은 이름을 건너뛰고 어두워진다. 처음에는 끝까지 본다.
     pub fn hasten(&mut self) {
-        if self.place() == Place::Summit && self.credited() {
+        if self.place() == Place::Summit && self.credited() && self.menu.is_none() {
             let now = self.tick - self.entered;
             self.finished = self.finished.map(|t| t.min(now.saturating_sub(super::CREDITS - FADE)));
         }

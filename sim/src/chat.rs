@@ -185,7 +185,7 @@ const LADLING: &[Chat] = &[
 /// 종탑에서 내려와 상 뒤에 무릎을 꿇고 앉은 당목. 무엇이든 세어서 보고한다.
 const TALLY: &[Chat] = &[
     Chat {
-        when: |_| true,
+        when: |t| !won(t, Place::Steeple),
         lines: &[
             say(DANGMOK, "그릇, 여섯. 맞다. 사람, 다섯. 하나는 아직 위에 있다."),
             say(Two, "종추를 벽에 걸어 두었습니다."),

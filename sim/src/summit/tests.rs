@@ -639,7 +639,8 @@ fn the_end_returns_to_the_yard() {
             if let Some(save) = w.close() {
                 break save;
             }
-            w.step([Input::default(); 2]);
+            // 넘기는 Start는 메뉴 버튼이기도 하다. 한동안 누르고 있어도 이름이 멎지 않는다.
+            w.step([Input { menu: ticks < 6, ..Input::IDLE }; 2]);
             ticks += 1;
         };
         // 넘겨도 어두워질 틈은 남는다.

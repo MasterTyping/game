@@ -73,18 +73,22 @@ fn the_village_goes_dark_last() {
     assert!(all > 60 && count(LIGHTS_OUT) == all && count(hoist::FAR + hoist::DIM - 20) == 0, "{all}");
 }
 
-/// 이름이 오르는 내내 빈 밧줄의 끝이 보이고, 물러난 화면에는 탑과 마을이 이름에 가리지 않는다.
+/// 이름이 오르는 내내 빈 밧줄의 끝이 보이고, 떠오른 화면에는 밧줄이 크게 걸리고 그 너머의 마을이 마루에 가리지 않는다.
 #[test]
 fn the_end_shows_the_crane() {
     use glam::Vec2;
     let screen = (Vec2::ZERO, Vec2::new(1280.0, 720.0));
-    let seen = |pose: Pose, p: Vec3| crate::ui::project(pose, screen, p).filter(|p| (0.0..800.0).contains(&p.x) && (0.0..720.0).contains(&p.y));
+    let seen = |pose: Pose, p: Vec3| crate::ui::project(pose, screen, p).filter(|p| (0.0..1280.0).contains(&p.x) && (0.0..720.0).contains(&p.y));
     for second in 0..30 {
         for calm in [false, true] {
-            assert!(seen(ending(second as f32, calm), spot(CRANE, 0.0, 0.0, DECK + 1.5)).is_some(), "{second}");
+            let end = seen(ending(second as f32, calm), spot(CRANE, 0.0, 0.0, DECK + 1.5));
+            assert!(end.is_some_and(|p| p.x < 760.0), "{second} {end:?}");
         }
     }
-    let village = AXIS[CRANE] + Vec3::new(-170.0, -RISE, 20.0);
-    assert!(seen(ending(20.0, false), village).is_some());
-    assert!(seen(ending(20.0, false), spot(CRANE, 0.0, 0.0, DECK)).is_some());
+    let over = ending(20.0, false);
+    let [top, end] = [7.6, 0.6].map(|y| seen(over, spot(CRANE, 0.0, 0.0, DECK + y)).expect("밧줄이 다 보인다"));
+    assert!(end.y - top.y > 250.0 && over.eye.distance(spot(CRANE, 0.0, 0.0, DECK + 4.0)) < 14.0, "{top} {end}");
+    let village = AXIS[CRANE] + Vec3::new(-170.0, -RISE, -27.0);
+    let edge = over.eye.lerp(village, (over.eye.y - DECK) / (over.eye.y - village.y));
+    assert!(seen(over, village).is_some() && sim::summit::polar(CRANE, edge)[0] > 13.0, "{edge}");
 }
