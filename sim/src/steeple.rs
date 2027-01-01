@@ -197,7 +197,12 @@ pub(crate) fn heading(w: &World, i: usize) -> Option<Vec3> {
 /// 길을 따라가는 쪽. 길에서 멀리 벗어났으면 먼저 길로 돌아간다. 층계의 옆구리에 대고 밀지 않는다.
 fn onward(road: &'static [Vec3], feet: Vec3, now: Vec3) -> Vec3 {
     let (far, at) = on_level(road, feet);
-    let (off, dir) = ((at - feet).with_y(0.0), Way::Road(road).dir(feet, now));
+    let dir = Way::Road(road).dir(feet, now);
+    let off = (at - feet).with_y(0.0);
+    // 등의 방의 층계 옆 구석에 내려섰으면 층계를 밀지 않고 그 발치로 돌아간다.
+    if room_of(feet) == HUSH && off.length() > 1.2 && feet.y < hush::FOOT[1] && polar(HUSH, feet)[0] > hush::FOOT[0] {
+        return (spot(HUSH, hush::FOOT[0] - 0.8, polar(HUSH, at)[1], 0.0) - feet).with_y(0.0).normalize_or(dir);
+    }
     // 길 위에서 뛰어오른 것은 벗어난 것이 아니다.
     let astray = if off.length() > 1.2 { ((far - 1.2) / 1.8).clamp(0.0, 1.0) } else { 0.0 };
     (off * astray + dir * 4.0 * (1.0 - astray)).try_normalize().unwrap_or(dir)

@@ -3,11 +3,11 @@
 
 use glam::Vec3;
 
-use super::{AXIS, GATE, IN, Lines, SPANS, STAIR, along, around, beside, cross, curve, lane, line, shell, spot};
+use super::{AXIS, IN, Lines, SPANS, STAIR, along, around, cross, curve, lane, line, shell, spot};
 use crate::camera::{Shot, View, Way};
 use crate::level::{Level, Look};
-use crate::throne::organ::{BRIDGE, CASE, self, stair_at};
-use crate::throne::steps::{CELL, ROUND};
+use crate::throne::organ::{BRIDGE, self, stair_at};
+use crate::throne::steps::CELL;
 use crate::World;
 
 /// 기둥 속의 다리와 꼭대기와 벽 층계가 끝나는 높이.
@@ -106,7 +106,7 @@ pub(crate) fn lamps() -> Vec<Vec3> {
 pub(crate) fn level(l: &mut Level) {
     let c = AXIS[STAIR];
     l.disc(c, WALL[1], 0.0, 1.0);
-    shell(l, c, WALL, [-1.0, TALL], &[[180.0, 8.0, 0.0]]);
+    shell(l, c, WALL, [-1.0, TALL], &[]);
     organ::core(l, c);
     organ::heart(l, c);
     // 기둥 속의 길 옆은 한 걸음 꺼져 있었다. 바닥을 맞추어 발이 빠지지 않게 한다.
@@ -127,11 +127,17 @@ pub(crate) fn level(l: &mut Level) {
     // 머리 위로 짝의 계단이 지난다. 눈이 그 밑에 들게 낮춘다. 기둥 속과 꼭대기에서는 가까이 붙는다.
     let close = Shot { back: 5.4, up: 2.2, ..IN };
     l.shot(c + Vec3::new(-4.6, HEART - 1.0, -7.4), c + Vec3::new(4.6, HEART + 6.0, 7.4), View::Chase { way: Way::Stairs(&LINES), shot: close });
+    // 단에서 뛰어올라도 여섯 길 위의 짝의 계단을 따라 돌지 않게 단 높이의 길만 본다.
+    for z in [-1.0f32, 1.0] {
+        l.shot(c + Vec3::new(-4.6, HEART - 0.6, (z * 10.0) - 3.5), c + Vec3::new(4.6, HEART + 5.6, (z * 10.0) + 3.5), View::Chase { way: Way::Stairs(&LANDINGS), shot: Shot { back: 6.8, up: 2.7, ..IN } });
+    }
     l.shot(low(-2.0), Vec3::new(east + 1.0, 60.0, 24.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.8, up: 2.7, ..IN } });
     // 홈의 빛을 따라 기둥 꼭대기의 흰 등까지 올려다본다.
     l.floor_mut().reveals.push((STAIR, View::Rail { run: [Vec3::ZERO; 2], eye: [c + around(17.0, 200.0, 9.0), c + around(20.0, 183.0, 4.0)], look: [LAMP - Vec3::Y * 2.0, c + Vec3::Y * 9.0], lens: 64.0 }));
-    let _ = (CASE, ROUND, GATE, beside as fn(&[Vec3], f32) -> Vec<Vec3>);
 }
+
+/// 두 길에서 기둥 속의 다리와 그 앞뒤의 단만.
+static LANDINGS: Lines = Lines::new(|| LINES.iter().map(|[road, _]| line(road.iter().copied().filter(|p| (p.y - HEART).abs() < 1.5).collect())).collect());
 
 pub(crate) fn step(w: &mut World) {
     crate::throne::steps::step(w);

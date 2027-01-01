@@ -6,7 +6,7 @@ use glam::{Quat, Vec3};
 use super::{AXIS, HUSH, IN, Lines, SPANS, along, cross, curve, east, line, shell, spot};
 use crate::camera::{Shot, View, Way};
 use crate::level::{Block, Level, Look};
-use crate::throne::listen::{self, LOW, PIT, TIER, TREAD, UPPER};
+use crate::throne::listen::{self, LOW, PIT, TREAD, UPPER};
 use crate::World;
 
 /// 둥근 벽의 안쪽과 바깥쪽, 그 꼭대기.
@@ -18,6 +18,9 @@ pub const DOORS: [f32; 2] = [151.0, 29.0];
 pub const LAMP: Vec3 = Vec3::new(AXIS[HUSH].x, 1.2, AXIS[HUSH].z);
 /// 천장에서 하늘빛이 드는 구멍의 반지름.
 pub const EYE: f32 = 3.0;
+
+/// 아랫길에서 층계에 걸리지 않는 반지름과, 아랫길에 선 발의 높이.
+pub(super) const FOOT: [f32; 2] = [12.2, LOW + 0.2];
 
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
@@ -71,7 +74,7 @@ pub(crate) fn level(l: &mut Level) {
     let c = AXIS[HUSH];
     // 아랫길은 둥근 바닥으로 이어져 가운데의 등을 에워싼다.
     l.disc(c + Vec3::Y * LOW, WALL[1], 0.0, 1.0);
-    shell(l, c, WALL, [LOW - 1.0, TALL], &DOORS.map(|a| [a, 6.0, 0.0]));
+    shell(l, c, WALL, [LOW - 1.0, TALL], &[]);
     listen::tiers(l, c);
     listen::lanes(l, c, HUSH);
     // 층계의 밑은 속이 찼다. 옆에서 그 밑으로 들어가 갇히지 않는다.
@@ -86,7 +89,6 @@ pub(crate) fn level(l: &mut Level) {
     l.shot(Vec3::new(west - 1.0, -12.0, -15.0), Vec3::new(east + 1.0, 60.0, 33.0), View::Chase { way: Way::Stairs(&VIEWS), shot });
     // 가운데의 덮지 않은 등에서 물러나 문 안에 선다.
     l.floor_mut().reveals.push((HUSH, View::Rail { run: [Vec3::ZERO; 2], eye: [c + super::around(7.0, 140.0, 2.6), c + super::around(20.0, 150.0, 4.4)], look: [LAMP, c + super::around(6.0, 75.0, 0.0)], lens: 62.0 }));
-    let _ = TIER;
 }
 
 pub(crate) fn step(w: &mut World) {

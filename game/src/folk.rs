@@ -20,7 +20,7 @@ use crate::models::{hex, shadow};
 use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
-use crate::shapes::{BELFRY, GLASS, KEEP, LAMPS, PACKS, Shape};
+use crate::shapes::{BELFRY, GLASS, KEEP, LAMPS, PACKS, STEEPLE, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
 struct Kin {
@@ -146,7 +146,7 @@ pub const DANGMOK: &[Sway] = &[
     Sway { bone: "Tail5", tip: [-0.22, 0.01, 0.17], stiff: 90.0, damp: 9.0, most: 8.0 },
     Sway { bone: "Tail6", tip: [-0.2, 0.0, 0.15], stiff: 90.0, damp: 9.0, most: 8.0 },
 ];
-const BYEOTNWI: &[Sway] = &[
+pub const BYEOTNWI: &[Sway] = &[
     Sway { bone: "HairR1", tip: [0.0, -0.31, -0.15], stiff: 90.0, damp: 8.0, most: 14.0 },
     Sway { bone: "HairR2", tip: [0.0, -0.3, -0.05], stiff: 90.0, damp: 8.0, most: 14.0 },
     Sway { bone: "HairL1", tip: [-0.01, -0.31, -0.2], stiff: 90.0, damp: 8.0, most: 14.0 },
@@ -454,11 +454,14 @@ impl Folk {
             self.wanted[Who::Seogi as usize] = world.place().remade();
             self.wanted[LAMPS] = world.place().remade();
             self.wanted[BELFRY] = world.place() == Place::Belfry;
-            self.wanted[GLASS] = matches!(world.place(), Place::Glass | Place::Keep);
-            self.wanted[KEEP] = world.place() == Place::Keep;
+            self.wanted[GLASS] = matches!(world.place(), Place::Glass | Place::Keep | Place::Steeple);
+            // 첨탑의 싸움에서는 그렝이의 턱이 솟는다.
+            self.wanted[KEEP] = matches!(world.place(), Place::Keep | Place::Steeple);
+            self.wanted[STEEPLE] = world.place() == Place::Steeple;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
             self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
             self.wanted[Who::Greng as usize] = world.place() == Place::Keep;
+            self.wanted[Who::Byeotnwi as usize] = world.place() == Place::Steeple;
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {

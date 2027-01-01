@@ -13,7 +13,7 @@ use crate::garden::nest;
 use crate::models::{Rig, glare};
 use crate::render::{GLOW, Instance, PLAIN};
 use crate::shapes::{self, Shape};
-use crate::{ari, dangmok, folk, fx, golem, greng, jekkak, neosae, neosae_moves, palang, thief};
+use crate::{ari, byeotnwi, dangmok, folk, fx, golem, greng, jekkak, neosae, neosae_moves, palang, thief};
 
 /// 모형의 원점에서 잰 관절. 모든 관절의 축은 모형의 축과 같아서, 회전을 모형의 x, y, z로 적으면 된다.
 pub struct Bones {
@@ -308,9 +308,10 @@ pub enum Role {
     Neosae,
     Dangmok,
     Greng,
+    Byeotnwi,
 }
 
-const ROLES: [Role; 9] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae, Role::Dangmok, Role::Greng];
+const ROLES: [Role; 10] = [Role::Palang, Role::Jekkak, Role::Golem, Role::Thief, Role::Cloud, Role::Ari, Role::Neosae, Role::Dangmok, Role::Greng, Role::Byeotnwi];
 
 impl Role {
     pub fn of(b: &Boss) -> Self {
@@ -322,6 +323,7 @@ impl Role {
             Place::Roof => Role::Neosae,
             Place::Belfry => Role::Dangmok,
             Place::Keep => Role::Greng,
+            Place::Steeple => Role::Byeotnwi,
             // 두건이 벗겨지면 꼬마 구름이다.
             _ if b.act >= 20 => Role::Cloud,
             _ => Role::Thief,
@@ -339,6 +341,7 @@ impl Role {
             Role::Neosae => shapes::NEOSAE,
             Role::Dangmok => shapes::PACKS[Who::Dangmok as usize][0].0,
             Role::Greng => shapes::PACKS[Who::Greng as usize][0].0,
+            Role::Byeotnwi => shapes::PACKS[Who::Byeotnwi as usize][0].0,
         }
     }
 
@@ -353,6 +356,7 @@ impl Role {
             Role::Neosae => neosae_moves::SWAYS,
             Role::Dangmok => folk::DANGMOK,
             Role::Greng => folk::GRENG,
+            Role::Byeotnwi => folk::BYEOTNWI,
         }
     }
 
@@ -370,6 +374,7 @@ impl Role {
                 crate::well::offer(b, h);
             }
             Role::Greng => greng::pose(b, m, h),
+            Role::Byeotnwi => byeotnwi::pose(b, m, h),
         }
     }
 
@@ -388,6 +393,7 @@ impl Role {
                 crate::well::hand_over(s, b, look, first);
             }
             Role::Greng => greng::draw(s, b, look),
+            Role::Byeotnwi => byeotnwi::draw(s, b, look),
         }
     }
 }
@@ -801,6 +807,12 @@ mod tests {
     fn greng_moves_smoothly() {
         // 긴 곱자의 끝과 등의 짐이 멀리 간다.
         smooth(Place::Keep, 0..20, 0.9);
+    }
+
+    #[test]
+    fn byeotnwi_moves_smoothly() {
+        // 긴 자의 끝에 맨 등이 멀리 간다.
+        smooth(Place::Steeple, 0..sim::throne::act::SILL + 1, 0.9);
     }
 
     #[test]

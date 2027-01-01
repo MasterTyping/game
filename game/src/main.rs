@@ -4,6 +4,7 @@ mod anim;
 mod arms;
 mod ari;
 mod belfry;
+mod byeotnwi;
 mod glass;
 mod keep;
 mod clock;
@@ -47,6 +48,7 @@ mod settings;
 mod shapes;
 mod shops;
 mod sound;
+mod steeple;
 mod spells;
 mod theatre;
 mod thief;
@@ -959,6 +961,7 @@ impl App {
         belfry::porch::glow(&self.world, t, &mut mood, &mut lamps);
         glass::mood(&self.world, t, &mut mood, &mut lamps);
         keep::mood(&self.world, t, &mut mood, &mut lamps);
+        steeple::mood(&self.world, t, &mut mood, &mut lamps);
         Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.world.room(), self.settings.calm), mood, lamps }
     }
 
@@ -1360,7 +1363,7 @@ fn track(world: &World) -> Track {
         Place::Clock => Track::Clock,
         Place::Glass if world.room() != Some(sim::glass::STAGE) => Track::Garden,
         Place::Crystal | Place::Glass => Track::Crystal,
-        Place::Heart | Place::Throne | Place::Keep => Track::Heart,
+        Place::Heart | Place::Throne | Place::Keep | Place::Steeple => Track::Heart,
     }
 }
 
@@ -1394,7 +1397,8 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Gatekeeper => 7,
             // 돌을 가는 듯한 낮은 목소리. 그렝이는 싸울 때도 같다.
             Speaker::Greng => 4,
-            Speaker::Lamp => 5,
+            // 등에서 나던 목소리의 주인이다.
+            Speaker::Lamp | Speaker::Byeotnwi => 5,
             Speaker::Peddler(Place::Clock) => 7,
             Speaker::Peddler(Place::Crystal) => 8,
             Speaker::Peddler(Place::Heart) => 9,
@@ -1531,7 +1535,7 @@ fn level() -> Level {
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {

@@ -80,7 +80,7 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
 fn cued(place: Place, n: u8) -> Option<Blow> {
     match place {
         // 덮개와 두레박은 멀리서 움직인다.
-        Place::Well | Place::Belfry | Place::Keep => None,
+        Place::Well | Place::Belfry | Place::Keep | Place::Steeple => None,
         Place::Garden | Place::Rooms | Place::Roof => match n {
             // 갓털에 매달리고, 바람에 떠밀리고, 잔에 들고, 제 바람에 밀린다.
             0 => blow(0, 0.0, 0.2, 5),

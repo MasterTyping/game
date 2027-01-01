@@ -449,7 +449,7 @@ fn bucket(out: &mut Vec<Instance>, foot: Vec3, soft: f32) {
 }
 
 /// 곱자가 그은 ㄱ자 먹줄과, 거기서 올라온 돌 턱.
-fn sills(out: &mut Vec<Instance>, floor: &sim::castle::Floor) {
+pub fn sills(out: &mut Vec<Instance>, floor: &sim::castle::Floor) {
     for s in floor.fort.duel.sills.iter().flatten() {
         for (mid, half) in s.arms() {
             let way = s.turn * if half.x > half.z { Vec3::X } else { Vec3::Z };
