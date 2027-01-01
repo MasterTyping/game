@@ -68,7 +68,7 @@ pub struct Works {
     /// 놀이 중에 외친 말과, 지금 것이 나온 뒤의 틱.
     pub(crate) calls: tale::Calls,
     /// 이번 틱에 방이 세운 그림자 짝.
-    shade: Option<Stand>,
+    pub(crate) shade: Option<Stand>,
 }
 
 /// 이정표를 저장하는 번호의 차례로 잇는다: 마당 0 1, 천장 2 3, 고리 4 5, 모형 6 7 8, 지하실 9 10. 밑둥의 11은 `isles::build`가 적는다. 저장되므로 늘리거나 옮기지 않는다.

@@ -599,15 +599,21 @@ impl World {
         let i = match who {
             Speaker::One => 0,
             Speaker::Two => 1,
-            Speaker::Seogi | Speaker::Gatekeeper | Speaker::Greng if who != Speaker::Greng || self.folk.iter().any(|s| s.who == Who::Greng) => {
-                let who = match who { Speaker::Seogi => Who::Seogi, Speaker::Greng => Who::Greng, _ => Who::Jangyeo };
+            Speaker::Seogi | Speaker::Gatekeeper => {
+                let who = if who == Speaker::Seogi { Who::Seogi } else { Who::Jangyeo };
                 return self.folk.iter().find(|s| s.who == who).map(|s| Body { foot: s.feet, tall: 1.7, front: s.facing });
             }
             _ => {
+                let own = match who { Speaker::Greng => Some((Who::Greng, Place::Keep)), Speaker::Byeotnwi => Some((Who::Byeotnwi, Place::Steeple)), _ => None };
+                if let Some(s) = own.and_then(|o| self.folk.iter().find(|s| s.who == o.0)) {
+                    return Some(Body { foot: s.feet, tall: 1.7, front: s.facing });
+                }
                 // 싸움의 앞뒤에는 식구가 아니라 보스로 서 있다.
-                let who = if who == Speaker::Greng { Speaker::Boss(Place::Keep) } else { who };
+                let who = own.map_or(who, |o| Speaker::Boss(o.1));
                 let floor = self.level.floor.as_ref()?;
-                if let Some(b) = floor.boss.as_ref().filter(|b| who == Speaker::Boss(b.kind)) {
+                // 첨탑의 앞 방에서는 등의 목소리뿐이다.
+                let near = |b: &crate::boss::Boss| b.kind != Place::Steeple || self.room() == Some(floor.room(b.home));
+                if let Some(b) = floor.boss.as_ref().filter(|b| who == Speaker::Boss(b.kind) && near(b)) {
                     let beaten = b.hp <= 0.0;
                     let (tall, drop) = stature(b.kind, beaten);
                     let foot = b.pos - Vec3::Y * drop;
@@ -798,6 +804,8 @@ fn who_fights(place: Place) -> Place {
 fn stature(kind: Place, beaten: bool) -> (f32, f32) {
     match kind {
         Place::Crystal | Place::Throne if beaten => (2.4, 1.7),
+        // 볕뉘의 발은 규칙의 원점에서 뜬 높이만큼 밑이다.
+        Place::Steeple => (3.6, 1.7),
         // 너새의 원점은 발바닥에서 1.8 위다.
         Place::Roof => (3.6, 1.8),
         // 당목은 1.4 위다.

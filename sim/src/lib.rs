@@ -28,6 +28,7 @@ pub mod sign;
 #[cfg(test)]
 mod solo;
 pub mod spell;
+pub mod steeple;
 pub mod story;
 pub mod tale;
 pub mod tips;
@@ -877,9 +878,10 @@ impl World {
             Place::Belfry => belfry::ahead(self.level.floor_mut(), p.pos),
             Place::Glass => glass::ahead(self.level.floor_mut(), p.pos),
             Place::Keep => keep::ahead(self.level.floor_mut(), p.pos),
+            Place::Steeple => steeple::ahead(self.level.floor_mut(), p.pos),
             _ => self.level.view(s),
         };
-        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep) {
+        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) {
             p.facing = ahead;
         }
         self.cameras[i] = Camera::new(p.pos, ahead);
@@ -887,6 +889,9 @@ impl World {
         self.players[i] = Some(p);
         if self.place() == Place::Keep {
             keep::part(self);
+        }
+        if self.place() == Place::Steeple {
+            steeple::part(self);
         }
         if let Some(room) = self.room() {
             self.reveal(room);
@@ -1084,7 +1089,7 @@ impl World {
                         Place::Rooms => Place::Garden,
                         // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
                         Place::Heart => Place::Throne,
-                        Place::Roof | Place::Belfry | Place::Glass | Place::Keep => Place::Well,
+                        Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple => Place::Well,
                         _ => Place::Hub,
                     };
                     let end = self.level.length() - 1.0;
@@ -1180,7 +1185,7 @@ impl World {
     /// 새 방에서는 정원으로 돌아간다. 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
     pub fn can_go_home(&self) -> bool {
         // 새로 짓는 층은 옛 정원을 끝냈는지와 상관없이 우물 마당으로 돌아간다.
-        matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
+        matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
 
     /// 메뉴나 능력치 창이 열려 있으면 `true`.
@@ -1246,7 +1251,7 @@ impl World {
         if home && self.can_go_home() {
             let home = match self.place() {
                 Place::Rooms => Place::Garden,
-                Place::Roof | Place::Belfry | Place::Glass | Place::Keep => Place::Well,
+                Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple => Place::Well,
                 _ => Place::Hub,
             };
             // 문 없이 떠나므로 걸어갈 자리도 없다.

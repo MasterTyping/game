@@ -40,6 +40,7 @@ impl World {
             Place::Belfry => crate::belfry::step(self),
             Place::Glass => crate::glass::step(self),
             Place::Keep => crate::keep::step(self),
+            Place::Steeple => crate::steeple::step(self),
         }
     }
 
@@ -53,7 +54,7 @@ impl World {
             Place::Hub => hub::works::deed(self, i, deed),
             Place::Shop => self.shop_deed(i, deed),
             Place::Keep => crate::keep::deed(self, i, deed),
-            Place::Roof | Place::Well | Place::Belfry => false,
+            Place::Roof | Place::Well | Place::Belfry | Place::Steeple => false,
         }
     }
 }

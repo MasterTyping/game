@@ -1,0 +1,437 @@
+//! 방 0 "긴 밥상"(y 0). 일꾼 수백이 먹던 밥집이다. 벽가의 둥근 화덕 둘을 하나씩 돌아 놓인 두 상이 어둠 위로 나란히 휘어 간다.
+//! 첫 칸만 성하고, 그 뒤의 널은 짝이 제 상을 걸은 만큼 온다. 1P의 걸음은 짝의 널을 밑에서 끌어 올리고, 2P의 걸음은 세워 둔 널을 눕힌다.
+//! 끝의 두 골은 짝을 판에 태워 건넨다. 판은 둘 다 탈 사람의 발 앞에서 떠나, 거꾸로 걷는 일이 없다.
+//!
+//! 걸음과 판의 규칙은 `throne::steps`와 `throne::ferry`의 것이고, 여기에는 자리와 길과 봇만 있다.
+
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::sync::LazyLock;
+
+use glam::{Quat, Vec3};
+
+use super::{AXIS, BOARD, GATE, Lines, SPANS, along, beside, cross, curve, line};
+use crate::camera::{Shot, View, Way};
+use crate::level::{Block, Level, Look, SwitchKind};
+use crate::rooms::Bot;
+use crate::throne::ferry::Ferry;
+use crate::throne::steps::{Coil, Lane, PART};
+use crate::turn::Motion;
+use crate::{Input, RADIUS, World};
+
+/// 둑의 깊이, 한 칸의 길이, 굽이의 가운데 선의 반지름, 가운데 선에서 상까지, 상의 폭.
+pub const QUAY: f32 = 14.0;
+pub const CELL: f32 = crate::throne::steps::CELL;
+pub const MID: f32 = 22.0;
+pub const SIDE: f32 = 4.3;
+pub const WIDE: f32 = 5.2;
+/// 굽이마다의 칸과 온 길의 길이. 굽이 하나가 도는 각의 반은 `HALF`다.
+const BEND: f32 = CELL * 5.0;
+pub const LONG: f32 = BEND * 2.0;
+pub const HALF: f32 = BEND / MID / 2.0;
+/// 굽이의 축. 화덕도 여기에 선다.
+pub const HUBS: [Vec3; 2] = [Vec3::new(31.3568, 0.0, 13.5182), Vec3::new(66.0704, 0.0, -13.5182)];
+pub const OVEN: f32 = 8.0;
+/// 벽까지의 z와 밑의 바닥과 지붕.
+pub const WALL: f32 = 21.5;
+pub const DEEP: f32 = -6.0;
+pub const TALL: f32 = 16.0;
+/// 두 골이 시작하는 거리. 앞의 것은 2P의 상에 있어 1P가 태우고, 뒤의 것은 그 반대다. 건너는 동안 짝의 상은 성하다.
+pub const GULFS: [f32; 2] = [CELL * 7.0, CELL * 8.5];
+pub const GULF: f32 = CELL * 1.5;
+pub const RAFT: f32 = PART * 2.0;
+/// 놓이기 전의 널: 밑에 매달린 깊이와 세워 둔 각. 널의 두께.
+pub const SUNK: f32 = 4.6;
+pub const RAISED: f32 = 1.45;
+pub const THICK: f32 = 0.45;
+/// 상의 끝을 막은 줄의 높이.
+const ROPE: f32 = 1.1;
+/// 다 이어진 상에서 줄이 묻혀 있는 깊이.
+const SUNKEN: f32 = -200.0;
+/// 들어서는 문과 나가는 문.
+pub const DOOR: [Vec3; 2] = [Vec3::new(2.4, 0.0, 0.0), Vec3::new(95.0, 0.0, 0.0)];
+/// 동쪽 둑의 두 그릇과, 그 위에 매달린 볕뉘의 등.
+pub const BOWLS: [Vec3; 2] = [Vec3::new(91.6, 0.0, -4.2), Vec3::new(91.6, 0.0, 4.2)];
+pub const LAMP: Vec3 = Vec3::new(91.6, 4.6, 0.0);
+
+/// 이 방의 장치가 기억하는 것.
+#[derive(Clone, Default, Debug)]
+pub struct Works {
+    /// 상마다 널이 끊긴 데를 막은 줄의 상자와, 줄이 걸린 거리. 다 이어졌으면 `None`이다.
+    ropes: [usize; 2],
+    pub edge: [Option<f32>; 2],
+}
+
+/// 가운데 선에서 잰 거리 `s`에서, `side`(0이면 1P, 1이면 2P)의 상 위의 자리. `by`는 상의 가운데에서 가는 쪽의 왼손으로 비킨 만큼이다.
+pub fn at(side: usize, s: f32, by: f32) -> Vec3 {
+    let out = SIDE * [1.0, -1.0][side] + by;
+    let (hub, a, r) = if s <= BEND { (HUBS[0], -FRAC_PI_2 - HALF + s / MID, MID + out) } else { (HUBS[1], FRAC_PI_2 + HALF - (s - BEND) / MID, MID - out) };
+    hub + Vec3::new(r * a.cos(), 0.0, r * a.sin())
+}
+
+/// `p`가 `side`의 상을 따라 온 거리와, 상의 가운데에서 왼손으로 벗어난 거리.
+pub fn measure(side: usize, p: Vec3) -> (f32, f32) {
+    let bend = |n: usize| {
+        let (off, hand) = (p - HUBS[n], [1.0, -1.0][n]);
+        let turned = (hand * off.z.atan2(off.x) + FRAC_PI_2 + PI).rem_euclid(PI * 2.0) - PI;
+        (turned * MID + BEND * (n as f32 + 0.5), hand * (off.with_y(0.0).length() - MID) - SIDE * [1.0, -1.0][side])
+    };
+    // 두 굽이는 한가운데의 금에서 만난다.
+    let n = usize::from((p - HUBS[0]).dot(HUBS[0] - HUBS[1]) < 0.0 && bend(0).0 > BEND);
+    bend(n)
+}
+
+/// `side`의 상에 놓인 것의 자리와 각도. +x가 가는 쪽이다.
+fn place(side: usize, s: f32) -> (Vec3, Quat) {
+    let way = at(side, s + 0.01, 0.0) - at(side, s - 0.01, 0.0);
+    (at(side, s, 0.0), Quat::from_rotation_y((-way.z).atan2(way.x)))
+}
+
+/// 서쪽 둑에서 제 상의 머리까지, 그리고 그것을 반 바퀴 돌린 동쪽 둑.
+fn quay(side: usize) -> Vec<Vec3> {
+    let (head, lean) = (at(side, 0.0, 0.0), Vec3::new(HALF.cos(), 0.0, -HALF.sin()));
+    let door = DOOR[0] + Vec3::Z * [-0.9, 0.9][side];
+    if side == 0 {
+        return curve(&[door, door + Vec3::X * 4.2, head, at(0, 0.6 * CELL, 0.0)], 8).into_iter().take(17).collect();
+    }
+    // 2P는 남쪽으로 돌아 나가 짝의 상을 밟지 않는다.
+    curve(&[door, Vec3::new(6.6, 0.0, 4.6), Vec3::new(10.9, 0.0, 6.9), head - lean * 2.2, head, at(1, 0.3 * CELL, 0.0)], 8).into_iter().take(33).collect()
+}
+
+pub static LINES: Lines = Lines::new(|| {
+    (0..2).map(|side| {
+        let middle = (1..40).map(|k| at(side, LONG * k as f32 / 40.0, 0.0));
+        let east = quay(1 - side).into_iter().rev().map(|p| Vec3::new(DOOR[0].x + DOOR[1].x - p.x, 0.0, -p.z));
+        line(quay(side).into_iter().chain(middle).chain(east).collect())
+    }).collect()
+});
+
+/// 두 상의 가운데 선. 한 화면을 함께 볼 때 화면은 이것을 따른다.
+static CENTER: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
+    let middle = (1..40).map(|k| { let s = LONG * k as f32 / 40.0; at(0, s, 0.0).midpoint(at(1, s, 0.0)) });
+    let ends = [DOOR[0], Vec3::new(10.6, 0.0, 0.0)];
+    curve(&ends.into_iter().chain(middle).chain(ends.map(|p| Vec3::new(DOOR[0].x + DOOR[1].x - p.x, 0.0, 0.0)).into_iter().rev()).collect::<Vec<_>>(), 2)
+});
+
+pub(super) fn out() -> (Vec3, Vec3) {
+    (DOOR[1], Vec3::NEG_X)
+}
+
+pub(crate) fn camps() -> Vec<Vec3> {
+    vec![Vec3::new(5.6, 0.0, 0.0), at(0, REST, 0.0)]
+}
+
+/// 두 골 앞의 이정표에서 다시 서는 거리. 둘 다 제 상에 선다.
+const REST: f32 = CELL * 6.6;
+
+pub(super) fn rest(side: usize) -> (Vec3, Vec3) {
+    let (at, turn) = place(side, REST);
+    (at, turn * Vec3::X)
+}
+
+pub(crate) fn lanterns() -> Vec<Vec3> {
+    vec![Vec3::new(4.6, 0.0, -5.6), at(0, REST, WIDE / 2.0 - 0.4)]
+}
+
+/// 상의 등은 널이 오가지 않는 바깥 가장자리의 받침다리에 매단다.
+pub(crate) fn lamps() -> Vec<Vec3> {
+    let quays = [Vec3::new(6.0, 0.0, 6.8), Vec3::new(91.0, 0.0, -6.8)];
+    let tables = along(&LINES[0][0][16..], 13.0, WIDE / 2.0 + 0.5).into_iter().chain(along(&LINES[1][0][32..], 13.0, -WIDE / 2.0 - 0.5));
+    quays.into_iter().chain(tables).collect()
+}
+
+/// 윗면의 가운데가 `s`인 널 한 장. 굽이의 바깥에서도 이웃과 틈이 없게 맞춘다.
+fn slab(l: &mut Level, side: usize, s: f32) -> usize {
+    let (at, rot) = place(side, s);
+    // 굽이의 바깥쪽 가장자리까지의 반지름. 너무 길면 이웃 널에 선 사람을 덮친다.
+    let wide = if (s <= BEND) == (side == 0) { MID + SIDE } else { MID - SIDE } + WIDE / 2.0;
+    let long = wide * (PART / 2.0 / MID).tan() + 0.01;
+    l.blocks.push(Block { center: at - Vec3::Y * THICK / 2.0, half: Vec3::new(long, THICK / 2.0, WIDE / 2.0), rot, look: Look::Stage });
+    l.blocks.len() - 1
+}
+
+/// `owner`의 걸음이 짝의 상에 놓는 널. 1P의 것은 밑에서 끌려 올라오고 2P의 것은 세워 둔 데서 눕는다.
+fn part(l: &mut Level, owner: usize, s: f32) -> (usize, Vec3, Quat) {
+    let side = 1 - owner;
+    let (at, rot) = place(side, s);
+    let n = slab(l, side, s);
+    let block = &mut l.blocks[n];
+    let motion = if owner == 0 {
+        block.center.y -= SUNK;
+        Motion::Slide(Vec3::Y * SUNK)
+    } else {
+        // 짝의 상에서 먼 가장자리에 세워 둔다. +z는 가는 쪽의 오른손이고, 1P의 상은 왼쪽이다.
+        let (pivot, axis) = (at - rot * Vec3::Z * WIDE / 2.0, rot * Vec3::X);
+        let away = Quat::from_axis_angle(axis, -RAISED);
+        (block.center, block.rot) = (pivot + away * (block.center - pivot), away * rot);
+        Motion::Turn { at: pivot, axis, angle: RAISED }
+    };
+    // 받아 올릴 자리는 바로 앞의 칸이다. 이 널이 움직일 때는 이미 놓여 있다.
+    let refuge = self::at(side, (s / CELL).floor() * CELL - 1.5, 0.0);
+    let set = l.turning(&[n], motion, refuge);
+    l.floor_mut().sets[set].steady = true;
+    (set, at, rot)
+}
+
+/// `side`의 상에서 `s`부터 한 칸의 널들이 놓이는 거리.
+fn four(s: f32) -> impl Iterator<Item = f32> {
+    (0..(CELL / PART) as usize).map(move |n| s + (n as f32 + 0.5) * PART)
+}
+
+pub(crate) fn level(l: &mut Level) {
+    let v = Vec3::new;
+    let [west, east] = SPANS[BOARD];
+    // 둑은 두 상의 머리에 맞춰 비스듬하게 끝난다.
+    let lean = v(HALF.cos(), 0.0, -HALF.sin());
+    for turned in [false, true] {
+        let flip = |p: Vec3| if turned { v(DOOR[0].x + DOOR[1].x - p.x, p.y, -p.z) } else { p };
+        l.blocks.push(Block { center: flip(v(QUAY, -0.5, 0.0) - lean * 7.0), half: v(7.0, 0.5, 8.0), rot: Quat::from_rotation_y(HALF), look: Look::Stage });
+        l.blocks.push(Block { center: flip(v(4.0, -0.5, 0.0)), half: v(4.0, 0.5, 9.0), rot: Quat::IDENTITY, look: Look::Stage });
+    }
+    l.wall(v(west, DEEP - 1.0, -WALL), v(east, DEEP, WALL), Look::Stage);
+    for (from, to) in [(v(west - 1.0, DEEP, -WALL), v(west, TALL, WALL)), (v(east, DEEP, -WALL), v(east + 1.0, TALL, WALL)), (v(west, DEEP, -WALL - 1.0), v(east, TALL, -WALL)), (v(west, DEEP, WALL), v(east, TALL, WALL + 1.0))] {
+        l.wall(from, to, Look::Unseen);
+    }
+    for hub in HUBS {
+        l.disc(hub + Vec3::Y * TALL, OVEN, 0.0, TALL - DEEP);
+    }
+    // 처음부터 성한 널: 두 상의 첫 칸과, 골을 건네주는 동안 걷는 데.
+    for (side, from, to) in [(0, 0.0, CELL), (1, 0.0, CELL), (0, GULFS[0], GULFS[0] + GULF), (1, GULFS[1], LONG)] {
+        for n in 0..((to - from) / PART) as usize {
+            slab(l, side, from + (n as f32 + 0.5) * PART);
+        }
+    }
+    let first = l.floor_mut().throne.lanes.len();
+    for (k, owner) in (0..6).flat_map(|k| [(k, 0), (k, 1)]) {
+        let s = k as f32 * CELL;
+        let parts: Vec<_> = four(s + CELL).map(|s| part(l, owner, s)).collect();
+        let under = if k == 0 { vec![] } else { l.floor_mut().throne.lanes[first + (k - 1) * 2 + 1 - owner].parts.iter().map(|p| Some(p.0)).collect() };
+        let lane = lane(l, owner, s, CELL);
+        l.floor_mut().throne.lanes.push(Lane { parts, under, rank: Some(k), ..lane });
+    }
+    for (owner, from) in GULFS.into_iter().enumerate() {
+        let side = 1 - owner;
+        let mut blocks: Vec<usize> = [0.5, 1.5].map(|n| slab(l, side, from + n * PART)).into();
+        let (front, rot) = place(side, from + RAFT - 0.1);
+        l.blocks.push(Block { center: front + Vec3::Y * ROPE / 2.0, half: v(0.1, ROPE / 2.0, WIDE / 2.0), rot, look: Look::Unseen });
+        let rope = l.blocks.len() - 1;
+        blocks.push(rope);
+        let set = l.turning(&blocks, Motion::Turn { at: HUBS[1], axis: Vec3::Y, angle: (GULF - RAFT) / MID }, at(side, from - 1.0, 0.0));
+        // 판이 건너가 대고 나면 지나온 골도 널이 메운다. 늦게 온 사람이 건널 길이다.
+        let parts = (0..((GULF - RAFT) / PART) as usize).map(|n| part(l, owner, from + (n as f32 + 0.5) * PART)).collect();
+        let lane = lane(l, owner, from, GULF);
+        l.floor_mut().throne.lanes.push(Lane { parts, ferry: Some(Ferry { set, rope, far: 0.0, aboard: false }), ..lane });
+    }
+    let ropes = [0, 1].map(|_| l.wall(v(-0.1, SUNKEN, -WIDE / 2.0), v(0.1, SUNKEN + ROPE, WIDE / 2.0), Look::Unseen));
+    l.floor_mut().steeple.board = Works { ropes, edge: [None; 2] };
+    // 두 사람과 두 상이 늘 한 화면에 있어야 내 걸음이 무엇을 움직이는지 안다.
+    let shot = Shot { back: 11.5, up: 6.6, ahead: 6.5, aim: 0.4, lens: 60.0, solid: false };
+    l.both(v(west - 1.0, DEEP, -WALL), v(east + 1.0, 60.0, WALL), View::Chase { way: Way::Road(&CENTER), shot });
+    // 두 그릇에서 물러나 두 사람의 등 뒤로 온다.
+    l.floor_mut().reveals.push((BOARD, View::Rail { run: [Vec3::ZERO; 2], eye: [v(78.0, 4.4, 3.0), v(-5.0, 7.4, 0.0)], look: [LAMP - Vec3::Y * 1.6, v(20.0, 1.2, 0.0)], lens: 58.0 }));
+}
+
+/// `owner`가 제 상에서 `s`부터 `long`만큼 걷는 길.
+fn lane(l: &mut Level, owner: usize, s: f32, long: f32) -> Lane {
+    let n = usize::from(s >= BEND);
+    let hand = [1.0, -1.0][n];
+    let start = [-FRAC_PI_2 - HALF, FRAC_PI_2 + HALF][n] + hand * (s - BEND * n as f32) / MID;
+    let coil = Coil { axis: AXIS[BOARD] + HUBS[n], start, rise: 0.0, round: MID, side: hand * SIDE * [1.0, -1.0][owner], hand };
+    let mut lane = Lane::new(owner, coil.at(0.0).0, Vec3::ZERO, long, l.switches.len());
+    lane.coil = Some(coil);
+    l.switch(SwitchKind::Landing, BOARD, lane.at(long - 1.0).0);
+    lane
+}
+
+/// 두 사람이 모든 길을 걸어 문이 열렸는지.
+pub fn fed(w: &World) -> bool {
+    w.level.group_on(BOARD, w.tick)
+}
+
+pub(crate) fn step(w: &mut World) {
+    let floor = w.level.floor.as_ref().expect("첨탑이다");
+    if !floor.throne.ready && let Some(camp) = floor.camp.filter(|n| *n > 0) {
+        // 두 골 앞의 이정표에서 이어 하면 거기까지의 상은 다 놓여 있다.
+        let lit: Vec<usize> = floor.throne.lanes.iter().filter(|l| w.level.switches[l.switch].group == BOARD && (camp > 1 || l.rank.is_some())).map(|l| l.switch).collect();
+        for n in lit {
+            w.level.switches[n].on_until = u32::MAX;
+        }
+    }
+    crate::throne::steps::step(w);
+    fence(w);
+    if w.solo() && let Some(p) = w.players.iter().position(Option::is_some) {
+        let side = w.players[p].as_ref().map_or(p, |q| table(p, q.pos));
+        let floor = w.level.floor.as_ref().expect("첨탑이다");
+        // 그림자는 짝의 상에서 빛의 끝에 서 있고, 판에 탔으면 판과 함께 간다.
+        let here = floor.throne.lanes.iter().filter(|l| w.level.switches[l.switch].group == BOARD && !l.done(w)).find(|l| l.owner != side || l.ferry.is_some());
+        let (feet, dir) = match here {
+            Some(Lane { ferry: Some(f), owner, .. }) if *owner == side => {
+                let (at, rot) = floor.sets[f.set].place(1.0, place(1 - side, GULFS[side] + RAFT / 2.0));
+                (at, rot * Vec3::X)
+            }
+            Some(l) => { let (at, rot) = l.at(l.lit); (at, rot * Vec3::X) }
+            None => (BOWLS[1 - side] - Vec3::X * 1.6, Vec3::X),
+        };
+        super::shade(w, feet, dir);
+    }
+    if fed(w) {
+        cross(w, BOARD);
+    }
+}
+
+/// 널이 끊긴 데마다 줄 하나가 걸려 있다. 앞만 누르는 사람이 허공으로 걸어 나가지 않고, 눕는 널에 깔리지도 않는다. 뛰어넘을 수는 있다.
+fn fence(w: &mut World) {
+    let floor = w.level.floor.as_ref().expect("첨탑이다");
+    let mut edge = [None::<f32>; 2];
+    for lane in &floor.throne.lanes {
+        // 판의 길이 끝나기 전에는 골의 앞을 막지 않는다. 거기서는 판의 줄이 막는다.
+        if let Some(k) = lane.rank.filter(|_| w.level.switches[lane.switch].group == BOARD) && let Some(n) = lane.parts.iter().position(|p| floor.sets[p.0].value < 1.0) {
+            let s = (k + 1) as f32 * CELL + n as f32 * PART;
+            let side = 1 - lane.owner;
+            edge[side] = Some(edge[side].map_or(s, |e| e.min(s)));
+        }
+    }
+    // 판이 떠난 골과, 아직 판이 오지 않은 골.
+    for (owner, from) in GULFS.into_iter().enumerate() {
+        let lane = floor.throne.lanes.iter().find(|l| l.owner == owner && l.ferry.is_some());
+        if let Some(lane) = lane.filter(|l| l.lit > 0.0 && !l.parts.iter().all(|p| floor.sets[p.0].value == 1.0)) {
+            let gone = lane.lit < lane.long || !lane.done(w);
+            let n = lane.parts.iter().position(|p| floor.sets[p.0].value < 1.0).unwrap_or(0);
+            let side = 1 - owner;
+            let s = from + if gone { 0.0 } else { n as f32 * PART };
+            edge[side] = Some(edge[side].map_or(s, |e| e.min(s)));
+        }
+    }
+    let works = &mut w.level.floor_mut().steeple.board;
+    works.edge = edge;
+    let ropes = works.ropes;
+    for (side, block) in ropes.into_iter().enumerate() {
+        let b = &mut w.level.blocks[block];
+        (b.center, b.rot) = edge[side].map_or((b.center.with_y(SUNKEN), b.rot), |s| { let (at, rot) = place(side, s - 0.5); (at + Vec3::Y * ROPE / 2.0, rot) });
+    }
+}
+
+/// `i`가 선 상. 짝의 상에 올라섰으면 그 상이고, 둑에서는 제 상이다.
+fn table(i: usize, feet: Vec3) -> usize {
+    let on = |n: usize| { let (s, by) = measure(n, feet); (0.0..LONG).contains(&s) && by.abs() < WIDE / 2.0 };
+    if on(1 - i) && !on(i) { 1 - i } else { i }
+}
+
+/// 제 상을 걷고, 앞이 비었으면 서서 기다린다. 걷지 않고 지나친 데가 있으면 되돌아간다.
+pub(super) fn bot(b: &Bot) -> Option<Input> {
+    let (w, feet) = (b.w, b.feet());
+    let side = table(b.i, feet);
+    let (s, _) = measure(side, feet);
+    let lanes = &w.level.floor.as_ref()?.throne.lanes;
+    let start = |l: &Lane| if l.ferry.is_some() { GULFS[l.owner] } else { l.rank.unwrap_or(0) as f32 * CELL };
+    let left = lanes.iter().filter(|l| l.owner == side && !l.done(w) && w.level.switches[l.switch].group == BOARD).map(|l| start(l) + l.ferry.as_ref().map_or(l.lit, |f| f.far)).fold(f32::MAX, f32::min);
+    let goal = if s > left + 1.6 { at(side, left.max(0.4), 0.0) } else if (1.0..LONG - 1.0).contains(&s) { at(side, s + 3.0, 0.0) } else {
+        if (feet - DOOR[1]).length() < 4.0 {
+            return Some(b.walk(DOOR[1] + Vec3::new(-0.6, 0.0, b.lane * 0.9)));
+        }
+        return Some(ahead(b, feet + super::heading(w, b.i)? * 4.0));
+    };
+    Some(ahead(b, goal))
+}
+
+/// 한 걸음 앞이 비었으면 멈춰 선다.
+fn ahead(b: &Bot, goal: Vec3) -> Input {
+    let to = (goal - b.p.pos).with_y(0.0);
+    let next = b.p.pos + to.normalize_or_zero() * to.length().min(0.9 + b.p.vel.with_y(0.0).length() * 0.12);
+    let hole = b.p.ground.is_some() && b.w.level.ground_below(next).is_none_or(|g| g.dist > RADIUS + 0.5);
+    if hole { b.walk(b.p.pos) } else { b.walk(goal) }
+}
+
+/// 상의 가장자리. 그림이 받침다리와 도르래를 세운다.
+pub fn edge(side: usize, by: f32) -> Vec<Vec3> {
+    beside(&(0..=40).map(|k| at(side, LONG * k as f32 / 40.0, 0.0)).collect::<Vec<_>>(), by)
+}
+
+/// 문이 가로막은 폭의 반. 그림이 같은 폭으로 문을 세운다.
+pub const LEAF: f32 = GATE;
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{ALL, places, run, wake};
+    use super::*;
+
+    fn lanes(w: &World) -> Vec<(usize, Option<usize>, f32, bool)> {
+        w.level.floor.as_ref().unwrap().throne.lanes.iter().filter(|l| w.level.switches[l.switch].group == BOARD).map(|l| (l.owner, l.rank, l.lit, l.done(w))).collect()
+    }
+
+    fn over(w: &World) -> bool {
+        w.room() != Some(BOARD)
+    }
+
+    /// 자리와 거리를 오가도 그대로이고, 두 사람의 상은 길이가 같다.
+    #[test]
+    fn both_boards_are_one_length() {
+        for side in 0..2 {
+            for k in 0..=80 {
+                let (s, by) = measure(side, at(side, k as f32, 0.7));
+                assert!((s - k as f32).abs() < 0.01 && (by - 0.7).abs() < 0.01, "{side} {k} {s} {by}");
+            }
+        }
+        let long = |side: usize| (0..800).map(|k| at(side, k as f32 / 10.0, 0.0).distance(at(side, (k + 1) as f32 / 10.0, 0.0))).sum::<f32>();
+        assert!((long(0) - long(1)).abs() < 0.1 && (long(0) - 79.9).abs() < 0.2, "{} {}", long(0), long(1));
+    }
+
+    /// 1P만, 2P만, 둘이, 그리고 한 사람이 떠났다 돌아와도 휜 두 상을 끝까지 걷는다. 떨어지지 않고, 가만히 기다리는 시간은 짧다.
+    #[test]
+    fn the_boards_are_crossed_by_anyone() {
+        let runs = ALL.into_iter().map(|who| (who, None)).chain((0..2).flat_map(|i| (1..14).map(move |t| (&[0, 1][..], Some((i, t * 60))))));
+        for (who, gone) in runs {
+            let mut w = wake(who, 0, 0.0);
+            let (from, mut still, mut longest) = (w.tick, [0u32; 2], 0);
+            while !over(&w) {
+                let t = w.tick - from;
+                if let Some((i, at)) = gone {
+                    if t == at { w.leave(i) }
+                    if t == at + 480 { w.join(i) }
+                }
+                w.step([w.bot(0), w.bot(1)]);
+                for (i, p) in w.players.iter().enumerate() {
+                    still[i] = if p.as_ref().is_some_and(|p| p.speed() < 0.5) && !w.paused() && w.fade.is_none() { still[i] + 1 } else { 0 };
+                    longest = longest.max(still[i]);
+                }
+                assert!(t < 60 * 60, "{who:?} {gone:?} {:?} {:?}", places(&w), lanes(&w));
+            }
+            println!("{who:?} {gone:?} {}틱, 기다림 {longest}", w.tick - from);
+            assert!(w.falls == 0 && longest < 300, "{who:?} {gone:?} {} {longest}", w.falls);
+        }
+    }
+
+    /// 짝이 어디에서 손을 놓아도 잠깐 뒤에 그의 그림자가 마저 걸어 길이 끝난다.
+    #[test]
+    fn an_idle_partner_holds_nobody() {
+        for (idle, stop) in (0..2).flat_map(|i| [0, 90, 200, 320, 420, 500, 560].map(|t| (i, t))) {
+            let mut w = wake(&[0, 1], 0, 0.0);
+            let from = w.tick;
+            let opened = run(&mut w, 60 * 90, |w, i| if i == idle && w.tick - from > stop { Input::IDLE } else { w.bot(i) }, fed);
+            assert!(opened, "{idle} {stop} {:?} {:?}", places(&w), lanes(&w));
+            println!("{idle} {stop} {}틱", w.tick - from);
+        }
+    }
+
+    /// 앞만 눌러도, 짝이 있든 없든 문 앞까지 간다.
+    #[test]
+    fn forward_alone_crosses_the_boards() {
+        for who in ALL {
+            let mut w = wake(who, 0, 0.0);
+            assert!(run(&mut w, 60 * 60, |_, _| super::super::forward(), over), "{who:?} {:?} {:?}", places(&w), lanes(&w));
+            assert_eq!(w.falls, 0, "{who:?}");
+            println!("{who:?} {}틱", w.time());
+        }
+    }
+
+    /// 골을 뛰어넘어도 문은 모든 길을 걸어야 열리고, 뛰어넘은 사람이 남은 사람을 가두지 않는다.
+    #[test]
+    fn a_leaper_skips_nothing() {
+        for leaper in 0..2 {
+            let mut w = wake(&[0, 1], 1, 0.0);
+            w.players[leaper].as_mut().unwrap().seat(DOOR[1] + Vec3::new(-4.0, RADIUS, 0.0), Vec3::X);
+            w.step([Input::IDLE; 2]);
+            assert!(!fed(&w));
+            assert!(run(&mut w, 60 * 40, |w, i| if i == leaper { Input::IDLE } else { w.bot(i) }, fed), "{leaper} {:?} {:?}", places(&w), lanes(&w));
+        }
+    }
+}

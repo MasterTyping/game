@@ -259,7 +259,7 @@ impl World {
     /// 진 너새의 말을 듣도록, 싸우느라 흩어진 둘을 화면이 쓰러지는 너새를 비추는 사이에 그 앞에 나란히 세운다. 방울에 싸인 사람은 꺼내고, 멈춘 세상에 걸려 있던 탄도 거둔다.
     pub(crate) fn gather(&mut self) {
         let Some(b) = self.level.floor.as_ref().and_then(|f| f.boss.as_ref()) else { return };
-        if matches!(b.kind, Place::Belfry | Place::Keep | Place::Crystal) {
+        if matches!(b.kind, Place::Belfry | Place::Keep | Place::Crystal | Place::Steeple) {
             let stone = b.kind == Place::Crystal;
             self.seat_stone();
             self.face_him(if stone { BOWED } else { KNELT });
@@ -284,7 +284,7 @@ impl World {
 
     /// 너새가 깨어나 말을 걸면, 층계 위에 겹쳐 선 둘을 그 앞으로 나와 세운다.
     pub(crate) fn meet(&mut self) {
-        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep) {
+        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) {
             self.face_him(MET);
             return self.film_fall();
         }

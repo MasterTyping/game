@@ -453,7 +453,8 @@ const FETCH: u32 = 900;
 /// 지하실에서 장여가 기다리는 자리. 눈금 곁이고, 길을 막지 않는다.
 const WAITING: Vec3 = Vec3::new(-98.9, 0.0, -19.3);
 
-pub(crate) fn step(w: &mut World) {
+/// 외친 말의 차례를 한 틱 넘긴다. 새 층들이 함께 쓴다.
+pub(crate) fn speak(w: &mut World) {
     let room = w.room().unwrap_or(COURT);
     let calls = &mut w.level.floor_mut().fort.calls;
     calls.age += 1;
@@ -464,6 +465,11 @@ pub(crate) fn step(w: &mut World) {
         calls.queue.pop_front();
         calls.age = 0;
     }
+}
+
+pub(crate) fn step(w: &mut World) {
+    speak(w);
+    let room = w.room().unwrap_or(COURT);
     w.folk.retain(|s| s.who != Who::Jangyeo || room == CELLAR);
     if room == CELLAR && w.folk.is_empty() {
         // 이어 하면 하던 데서 기다린다.

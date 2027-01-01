@@ -12,6 +12,7 @@ use crate::rooms::Bot;
 use crate::rpg::{Element, Ware};
 use crate::{Input, World, clock, crystal, garden, heart};
 
+pub mod ferry;
 pub mod listen;
 pub mod organ;
 pub mod spire;
@@ -60,6 +61,8 @@ pub mod act {
     pub const GUARD: u32 = 11;
     /// 두 팔을 벌려 무지개를 무대 끝에서 끝으로 굴린다. 물결로 온다.
     pub const RAINBOW: u32 = 12;
+    /// 첨탑의 볕뉘가 곱자로 턱을 세운다. 턱은 `keep::duel`이 놓고, 여기서는 그동안 서 있을 뿐이다.
+    pub const SILL: u32 = 13;
 }
 
 /// 들어서는 자리와 무대의 서쪽 끝.
@@ -76,7 +79,7 @@ pub(crate) fn level() -> Level {
     steps::banquet(&mut l);
     organ::build(&mut l);
     listen::build(&mut l);
-    spire::build(&mut l);
+    spire::build(&mut l, spire::CENTER, Place::Throne, SPIRE);
     l.passage([(steps::DOOR, Vec3::NEG_X), (organ::DOOR, Vec3::X)], None, Some(steps::WALKED));
     l.passage([(organ::TOP, Vec3::NEG_X), (listen::doors()[0], listen::inward(-listen::DOOR))], None, Some(organ::SUNG));
     l.passage([(listen::doors()[1], listen::inward(listen::DOOR)), (spire::DOOR, Vec3::Z)], None, Some(listen::PASSED));
@@ -113,9 +116,9 @@ pub(crate) const PHASES: [&[Beat]; 10] = {
 
 /// 동작 하나가 사람에게 읽고 하게 만드는 일의 무게.
 #[cfg(test)]
-fn weight(act: u32) -> f32 {
+pub(crate) fn weight(act: u32) -> f32 {
     match act {
-        act::GUST => 1.5,
+        act::GUST | act::SILL => 1.5,
         act::WHIRL | act::HAMMER | act::BLOOM => 2.0,
         act::WIND | act::MIRROR | act::CLOAK => 2.5,
         act::ARIA | act::SOAR | act::RAINBOW => 3.0,
@@ -184,7 +187,8 @@ pub(crate) fn slump(b: &mut Boss, a: &mut Arena) {
     }
 }
 
-pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
+/// `phases`의 차례로 싸운다. 첨탑의 볕뉘도 이 몸놀림을 쓴다.
+pub(crate) fn attack(b: &mut Boss, a: &mut Arena, phases: &[&[Beat]; 10]) {
     garden::linger(a);
     crystal::land(a);
     let high = a.props.iter().any(|p| p.kind.guards());
@@ -221,7 +225,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
             let bob = 0.25 + (t as f32 * 0.08).sin() * 0.2;
             heart::hover(b, a, prey, middle.y + bob);
             if t > b.pause() && b.over.is_empty() {
-                b.begin(PHASES[b.phase as usize]);
+                b.begin(phases[b.phase as usize]);
             }
             false
         }
@@ -274,7 +278,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
 }
 
 /// 찍을 자리를 먼저 보이고 그 위로 솟았다가 내리찍는다. 다 찍으면 열쇠가 바닥에 박힌다.
-fn hammer(b: &mut Boss, a: &mut Arena) -> bool {
+pub(crate) fn hammer(b: &mut Boss, a: &mut Arena) -> bool {
     let (n, since) = (b.ticks / act::BLOW, b.ticks % act::BLOW);
     if b.ticks >= act::BLOW * b.level {
         b.daze(STUCK);
@@ -300,7 +304,7 @@ fn hammer(b: &mut Boss, a: &mut Arena) -> bool {
 }
 
 /// 무대에서 벌어지는 동작을 한 틱 보낸다. 몸의 동작으로도 쓰고 다른 동작에 겹치기도 한다. 끝났으면 `true`.
-fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
+pub(crate) fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
     let odd = b.beat % 2 == 1;
     match act {
         act::WHIRL => t > LIFT && garden::stage(a, garden::act::TWISTER, t - LIFT, level),
@@ -382,6 +386,7 @@ fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
             }
             t > level * every + heart::NOTICE + 40
         }
+        act::SILL => t > crate::keep::duel::LINED * level + 20,
         _ => heart::perform(b, a, heart::act::FLOOD, level, t),
     }
 }
