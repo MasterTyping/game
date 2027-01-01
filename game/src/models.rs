@@ -2019,6 +2019,7 @@ fn player(
     let busy = look.beast || look.palms || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
     // 상에 앉으면 무기를 내려놓는다.
     let held = (!animator.sit && (!busy || i == 0 && !look.beast)).then(|| model * skeleton.weapon(&look));
+    let held = if animator.slung && i == 1 { Some(model * skeleton.slung(&look.bones)) } else { held };
     // 몸이 도는 동안에는 공격이 무기를 따라 돌지 않게 몸 가운데서 나온다.
     let spinning = p.rolling || p.flip > 0 || p.grind.is_some_and(|g| g.flip != [0.0; 2]);
     let ring = held.filter(|_| !spinning && !busy).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));
@@ -2033,6 +2034,8 @@ fn player(
     for (k, lantern) in lanterns.iter().enumerate().filter(|&(k, _)| lantern::wearer(world, k) == Some(i)) {
         lantern.draw(out, bones, (i, k), &cast.kid, model, (&look, t, world.wick(k)));
     }
+    // 짝의 등에 씌울 덮개는 제 등이 있던 걸이에 걸려 있다.
+    lanterns[i].draw_sling(out, bones, (i, i), &cast.kid, model, (&look, t));
     if struck {
         out[first..].iter_mut().filter(|i| i.material == HERO).for_each(|i| i.color = Vec4::new(9.0, 0.6, 0.45, 1.0));
     }

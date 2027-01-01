@@ -12,7 +12,7 @@ use crate::puppet::{Hands, Look, Moves, Stage};
 use crate::render::{DRY, PLAIN};
 use crate::shapes::Shape::{self, *};
 
-const BODY: [Shape; 5] = [NeosaeHead, Neosae, NeosaeWings, NeosaeNeedle, NeosaeReel];
+pub const BODY: [Shape; 5] = [NeosaeHead, Neosae, NeosaeWings, NeosaeNeedle, NeosaeReel];
 
 /// `moves::fall`에서 두 발이 땅을 떠나기 전의 끝, 뒷걸음을 다 디딘 때, 엉덩이가 땅에 닿는 때, 다 주저앉은 때, 일어나기 시작하는 때.
 const ROOTED: f32 = 7.0;

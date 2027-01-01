@@ -633,6 +633,12 @@ impl Skeleton {
         bones[hips] * self.bound(hips) * Mat4::from_translation(self.rest("Hips") + at)
     }
 
+    /// `side` 손의 손목의 틀. 곧게 서서 두 팔을 벌린 몸의 축을 따른다.
+    pub fn wrist(&self, bones: &[Mat4], side: &str) -> Mat4 {
+        let hand = self.joint(&format!("Hand{side}"));
+        bones[hand] * self.bound(hand) * Mat4::from_translation(self.joints[hand].rest.w_axis.truncate())
+    }
+
     /// 곧게 섰을 때의 `Look::bones`.
     pub fn upright(&self) -> Vec<Mat4> {
         self.joints.iter().map(|j| j.rest * j.inverse_bind).collect()
@@ -642,6 +648,13 @@ impl Skeleton {
     pub fn wand(&self, bones: &[Mat4]) -> Mat4 {
         let hand = self.joint("HandR");
         bones[hand] * self.bound(hand) * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), hold(), self.rest("HandR") + PALM) * Mat4::from_translation(Vec3::Y * 0.3)
+    }
+
+    /// 등에 멘 지팡이의 자리. 머리는 오른쪽 어깨 너머, 발은 왼쪽 허리 밑이다.
+    pub fn slung(&self, bones: &[Mat4]) -> Mat4 {
+        let chest = self.joint("Chest");
+        let turn = Quat::from_rotation_y(0.1) * Quat::from_rotation_z(-0.95);
+        bones[chest] * self.bound(chest) * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, self.rest("Chest") + Vec3::new(0.0, 0.02, 0.165)) * Mat4::from_translation(Vec3::Y * 0.18)
     }
 
     /// 무기의 자리. 검은 다 뽑기 전에는 칼집에 있다.
@@ -849,7 +862,7 @@ pub struct Look {
     /// 검을 칼집에서 뽑은 길이와, 손에 쥔 검이 손에서 돌아간 각.
     pub pull: f32,
     pub roll: f32,
-    /// 두 손으로 공을 짚어 무기를 쥘 수 없다.
+    /// 두 손으로 공을 짚거나 다른 것을 쥐어 무기를 쥘 수 없다.
     pub palms: bool,
     /// 발을 축으로 기운 정도와, 몸 가운데를 축으로 돈 정도와, 제자리에서 벗어난 만큼.
     pub lean: Quat,
@@ -951,6 +964,12 @@ pub struct Animator {
     pub give: [(Vec3, f32); 2],
     /// 그 두 손바닥을 돌린 정도. 없으면 손등을 위로 하고 내민다.
     pub palms: Option<[Quat; 2]>,
+    /// 허리를 굽힌 각도(라디안). 음수면 뒤로 젖힌다.
+    pub stoop: f32,
+    /// 무릎을 굽힌 각도(라디안). 발은 그 자리에 두고 몸만 낮춘다.
+    pub squat: f32,
+    /// 두 손을 써야 하는 층이라 지팡이를 등에 메고 다닌다.
+    pub slung: bool,
     /// 변신을 유지할 남은 틱.
     wild: u32,
     /// 고양이가 뛰어오른 정도.
@@ -1022,6 +1041,9 @@ impl Animator {
             sit: false,
             give: [(Vec3::ZERO, 0.0); 2],
             palms: None,
+            stoop: 0.0,
+            squat: 0.0,
+            slung: false,
             wild: 0,
             leap: 0.0,
             airborne: 0,
@@ -1255,6 +1277,23 @@ impl Animator {
         if self.brace > 0.01 {
             let ahead = Vec3::new(0.0, self.ball.y, -self.ball.with_y(0.0).length());
             pose = pose.mix(&skeleton.pushing(&pose, ahead), self.brace);
+        }
+        if self.squat > 0.0 {
+            let [thigh, shin] = ["ShinR", "FootR"].map(|n| skeleton.joints[skeleton.joint(n)].at.length());
+            let back = (thigh * self.squat.sin() / shin).asin();
+            pose.hips.y -= thigh * (1.0 - self.squat.cos()) + shin * (1.0 - back.cos());
+            for (name, by) in [("Thigh", self.squat), ("Shin", -self.squat - back), ("Foot", back)] {
+                for i in ["R", "L"].map(|side| skeleton.joint(&format!("{name}{side}"))) {
+                    pose.turns[i] = Quat::from_rotation_x(by) * pose.turns[i];
+                }
+            }
+        }
+        if self.stoop != 0.0 {
+            // 고개는 허리보다 덜 숙여 하는 일을 본다.
+            for (name, part) in [("Spine", 0.5), ("Chest", 0.35), ("Head", 0.15)] {
+                let i = skeleton.joint(name);
+                pose.turns[i] = Quat::from_rotation_x(-self.stoop * part) * pose.turns[i];
+            }
         }
         for (n, (at, much)) in self.give.into_iter().enumerate().filter(|g| g.1.1 > 0.0) {
             // 팔꿈치를 조금 굽혀 내민다.
@@ -1623,7 +1662,7 @@ impl Animator {
             pull: if a.pull.min(b.pull) < PULL { a.pull + (b.pull - a.pull) * t } else { PULL },
             roll: a.roll + (b.roll - a.roll) * t,
             push: a.push.lerp(b.push, t),
-            palms: self.brace > 0.5 && self.raise < 0.1,
+            palms: self.brace > 0.5 && self.raise < 0.1 || self.palms.is_some(),
             lean: Quat::from_rotation_z(lean.y) * Quat::from_rotation_x(lean.x),
             spin: Quat::from_rotation_y(spin.y) * Quat::from_rotation_x(spin.x),
             hop: a.hop.lerp(b.hop, t),

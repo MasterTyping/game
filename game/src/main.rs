@@ -831,15 +831,20 @@ impl App {
             }
         }
         if self.world.menu.is_none() {
+            let bodies: [Option<&sim::Player>; 2] = std::array::from_fn(|i| self.world.players[i].as_ref().or_else(|| mate.as_ref().filter(|m| m.0 == i).map(|m| &m.1)));
             for (k, lantern) in self.lanterns.iter_mut().enumerate() {
                 let who = lantern::wearer(&self.world, k).filter(|_| lantern::worn(&self.world));
-                let Some((i, p)) = who.and_then(|i| Some((i, self.world.players[i].as_ref().or_else(|| mate.as_ref().map(|m| &m.1))?))) else {
+                let Some((i, p)) = who.and_then(|i| Some((i, bodies[i]?))) else {
                     *lantern = lantern::Lantern::default();
                     continue;
                 };
                 let look = self.animators[i].look(&self.casts[i], 1.0);
                 lantern.held = passing.map(|p| p.0[k]);
                 lantern.tick((i, k), &self.casts[i].kid, models::posture(&self.world, (i, p), 1.0, &look), &look);
+                if let Some((i, p)) = lantern::carrier(&self.world, k).filter(|_| lantern.cover.is_some()).and_then(|i| Some((i, bodies[i]?))) {
+                    let look = self.animators[i].look(&self.casts[i], 1.0);
+                    lantern.sling((i, k), &self.casts[i].kid, models::posture(&self.world, (i, p), 1.0, &look), &look);
+                }
             }
         }
     }
@@ -945,7 +950,7 @@ impl App {
         lamps.extend(belfry::scale::lights(&self.world, t));
         lamps.extend(belfry::lodge::lights(&self.world));
         if self.folk.ready[shapes::LAMPS] {
-            lamps.extend(lantern::lights(&self.lanterns, t, &self.world));
+            lamps.extend(lantern::lights(&self.lanterns, t, [0, 1].map(|k| self.world.wick(k))));
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
