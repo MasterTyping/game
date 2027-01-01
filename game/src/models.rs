@@ -1378,7 +1378,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             let at = match floor.place { Place::Well => well::shrine(i, at), Place::Belfry => sim::belfry::shrine(i, at), Place::Glass => sim::glass::shrine(i, at), Place::Keep => sim::keep::shrine(i, at), Place::Steeple => sim::steeple::shrine(i, at), Place::Summit => sim::summit::shrine(i, at), _ => sim::roof::shrine(i, at) };
             // 너새의 무대의 등롱은 딛고 선 지붕과 함께 떨어진다.
             let down = if floor.place == Place::Roof && floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
-            if let Some(down) = down {
+            // 내려오는 길의 것은 꺼져 있고 `summit::stair`가 세운다.
+            if let Some(down) = down.filter(|_| floor.place != Place::Summit || i != 3) {
                 worn::shrine(out, at + Vec3::Y * down, (floor.camp == Some(i)).then(age), time, i as u32 * 7 + 3);
             }
             continue;
@@ -1580,6 +1581,7 @@ pub fn actors(
     for (i, p) in players() {
         let first = out.len();
         rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i], lanterns)), animators[i].wait()));
+        summit::stair::bandage(&mut out, &mut bones, world, (i, p), (&casts[i], &animators[i], folk), t);
         crate::heart::model::echo(&mut out, first, world, p);
         if p.active() {
             keep::model::echo(&mut out, first, world, p.pos);
@@ -1589,6 +1591,7 @@ pub fn actors(
     if let (Some(stand), Some((i, ghost))) = (world.shade(), mate(world)) {
         let first = out.len();
         player(&mut out, &mut bones, world, (i, &ghost), t, &casts[i], (&animators[i], &forms[i], lanterns));
+        summit::stair::bandage(&mut out, &mut bones, world, (i, &ghost), (&casts[i], &animators[i], folk), t);
         // 지하실에서 깨어난 짝은 제 몸으로 선다.
         if !world.fleshed() {
             keep::shaded(&mut out, first, &stand, world.tick);

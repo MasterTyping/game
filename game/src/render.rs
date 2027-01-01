@@ -73,6 +73,8 @@ pub const NET: u32 = 18;
 pub const VALE: u32 = 26;
 /// `PLAIN`의 `Instance::form`: 그을린 놋쇠로 부은 몸. 그림의 빛깔은 버리고 주름의 명암만 쓴다.
 pub const CAST: u32 = 19;
+/// `PLAIN`의 `Instance::form`: `SCAN`과 같지만 눈앞에서도 비우지 않는 것. 둥근 방 안에서는 벽도 디딤돌도 사람을 가리지 않는다.
+pub const KEPT: u32 = 20;
 /// `STONE`의 `Instance::form`: 그림자를 드리우지 않는 바깥벽. 달빛이 창으로 드는 자리는 셰이더의 `panes`가 정한다.
 pub const UNCAST: u32 = 10;
 /// 시작 화면의 성을 그린 판. `GLOW`와 함께 쓴다.
@@ -1710,7 +1712,7 @@ mod tests {
     #[test]
     fn scans_open_like_any_prop() {
         let shader = include_str!("shader.wgsl");
-        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH), ("DRY", DRY), ("NET", NET), ("VALE", VALE), ("POUR", POUR)] {
+        for (name, form) in [("SCAN", SCAN), ("LEAF", LEAF), ("SOIL", EARTH), ("DRY", DRY), ("NET", NET), ("VALE", VALE), ("KEPT", KEPT), ("POUR", POUR)] {
             assert!(shader.contains(&format!("const {name} = {form}u;")), "{name}");
         }
         let hull = ((Vec3::splat(-0.5), Vec3::splat(0.5)), true);

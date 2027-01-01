@@ -891,6 +891,11 @@ impl Camera {
             }
             (self.near, self.lift, self.going, self.aside) = (1.0, 0.0, vel, Vec3::ZERO);
         }
+        let summit = level.floor.as_ref().is_some_and(|f| f.place == Place::Summit);
+        if summit {
+            // 둘이 함께 보는 화면은 앞을 겨누지 않는다.
+            pose = crate::summit::stair::indoors(pose, shot.is_some_and(|s| s.ahead == 0.0));
+        }
         if turned {
             let anchor = self.anchor;
             let mut spin = turn(dir, shown.flat());
@@ -922,6 +927,9 @@ impl Camera {
         self.clear = if self.cut { 1.0 } else { self.clear + ((free - self.clear) * if free < self.clear { 0.2 } else { 0.06 }).clamp(-PULL[0] / far, PULL[0] / far) };
         if self.clear < 0.999 {
             self.pose = self.pose.map(|p| head.lerp(p, self.clear));
+        }
+        if summit {
+            self.pose = crate::summit::stair::indoors(self.pose, false);
         }
         let hidden = matches!(view, View::Chase { .. } | View::Rail { .. }) && level.gap(head, self.pose.eye - head) < 1.0;
         self.veil += (f32::from(hidden) - self.veil) * ease(0.12);

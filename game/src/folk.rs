@@ -576,7 +576,7 @@ impl Folk {
     /// 식구가 든 등불이 내는 빛.
     pub fn lights(&self, t: f32) -> impl Iterator<Item = Lamp> + '_ {
         let who = Who::Byeotnwi;
-        self.actors[who as usize].iter().filter(move |_| self.ready[who as usize]).filter(|_| self.place != Some(Place::Well)).map(move |a| Lamp { at: a.flame(t), radius: 4.5, color: hex(0xffb060) * 1.2, seed: 5.1 })
+        self.actors[who as usize].iter().filter(move |_| self.ready[who as usize]).filter(|_| !matches!(self.place, Some(Place::Well | Place::Summit))).map(move |a| Lamp { at: a.flame(t), radius: 4.5, color: hex(0xffb060) * 1.2, seed: 5.1 })
     }
 
     pub fn draw(&self, s: &mut Stage, world: &World, t: f32) {
@@ -585,6 +585,12 @@ impl Folk {
                 shadow(s.out, world, a.before.feet.lerp(a.now.feet, t) + Vec3::Y * kin.high, kin.shade);
                 let first = s.out.len();
                 a.draw(kin.who, s, (t, world.place() == Place::Well));
+                if world.place() == Place::Summit {
+                    // 마감돌이 놓인 뒤라 켜진 등은 없다. 볕뉘와 그렝이는 자를 내려놓고 두 손을 비웠다.
+                    let away = |i: &crate::render::Instance| [Shape::ByeotnwiStaff, Shape::ByeotnwiLamp, Shape::ByeotnwiRing, Shape::GrengSquare, Shape::GrengLampGlow].iter().any(|s| *s as u32 == i.shape) || i.material == crate::render::SPRITE && kin.who == Who::Byeotnwi;
+                    let drawn = s.out.split_off(first);
+                    s.out.extend(drawn.into_iter().filter(|i| !away(i)));
+                }
                 if world.place() == Place::Well && world.party.cleared.contains(&Place::Keep) {
                     // 그렝이의 도르래는 두레박에 끼웠고, 장여의 빗장은 바닥의 문 곁에 세워 두었다.
                     // 국자나 덮개를 든 사람의 손에는 늘 쥐던 것이 없다.

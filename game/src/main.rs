@@ -814,8 +814,9 @@ impl App {
             animator.slung = summit;
             let body = self.world.players[i].as_ref().or_else(|| mate.as_ref().filter(|m| m.0 == i).map(|m| &m.1));
             if let Some(p) = body.filter(|_| summit && self.world.menu.is_none()) {
-                let deed = summit::crane::deed(&self.world, i, self.lanterns[i].rim());
-                self.duos[i].tick(animator, p, deed, i == 0 && summit::crane::stiff(&self.world));
+                let down = summit::shown(&self.world) == Some(sim::summit::DOWN);
+                let deed = if down { summit::stair::deed(&self.world, i) } else { summit::crane::deed(&self.world, i, self.lanterns[i].rim()) };
+                self.duos[i].tick(animator, p, deed, i == 0 && (down || summit::crane::stiff(&self.world)));
             }
             if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
                 animator.tick(&self.casts[i], p, false, false);

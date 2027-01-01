@@ -294,7 +294,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         for &i in mine.iter().filter(|_| !world.paused()) {
             if let Some((over, press)) = sim::summit::calls(world, i) {
                 if let Some(spot) = spot(over).filter(inside) {
-                    hoisting(ui, world, press, &buttons(devices[i], pad).spell, (spot, at.y), k);
+                    hoisting(ui, world, (i, press), &buttons(devices[i], pad).spell, (spot, at.y), k);
                 }
             } else if let Some(p) = world.players[i].as_ref().filter(|p| p.ring > 0)
                 && let Some(body) = spot(p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.5)
@@ -534,7 +534,7 @@ fn caught(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], pad: &Binds,
 }
 
 /// 남탑 꼭대기의 장치 앞에서 누를 버튼. 누르는 것은 버튼이 눌렸다 떼였다 하고, 쥐는 것은 쥔 주먹과 눌린 버튼이, 놓는 것은 편 손과 떠오른 버튼이 알린다.
-fn hoisting(ui: &mut Ui, world: &World, press: Press, key: &str, (at, top): (Vec2, f32), k: f32) {
+fn hoisting(ui: &mut Ui, world: &World, (i, press): (usize, Press), key: &str, (at, top): (Vec2, f32), k: f32) {
     let beat = (world.tick / 8).is_multiple_of(2);
     let (marks, down): (&[Mark], f32) = match press {
         Press::Tap => (&[], if beat { 0.0 } else { 6.0 }),
@@ -547,6 +547,8 @@ fn hoisting(ui: &mut Ui, world: &World, press: Press, key: &str, (at, top): (Vec
         (Stage::Cover, _) => "짝의 등에 덮개를 씌운다",
         (Stage::Grip, Press::Hold) => "함께 쥔다",
         (Stage::Grip, _) => "함께 놓는다",
+        // 내려오는 길의 창가에서 저마다 하나씩이다.
+        (Stage::After, _) => ["굳은 손을 내민다", "고개를 숙인다"][i],
         _ => "",
     };
     // 상태판과 지도의 밑에 깔리지 않게 그 아래로 내린다.
