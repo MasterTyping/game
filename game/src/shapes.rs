@@ -1887,6 +1887,29 @@ pub enum Shape {
     // 밥상: `ste_board.py`
     // 계단: `ste_stair.py`
     // 등의 방: `ste_hush.py`
+    SteLampBody,
+    SteLampPane,
+    SteCover0,
+    SteCover1,
+    SteCover2,
+    SteCover3,
+    SteHanger,
+    StePlate,
+    SteBed,
+    SteTreadle,
+    SteLever,
+    SteFlap,
+    SteFloor0,
+    SteFloor1,
+    SteCone0,
+    SteCone1,
+    SteQuilt0,
+    SteQuilt1,
+    SteQuilt2,
+    SteDrape,
+    SteVigil,
+    SteSpare,
+    SteJige,
     // 바깥 나선: `ste_wind.py`
     // 무대: `ste_stage.py`
 }

@@ -106,7 +106,7 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
         mood.density *= 0.3;
         mood.far = 2200.0;
     }
-    if let Some(at) = goal(room) {
+    if let Some(at) = goal(room).map(|at| at + Vec3::Y * hush::wound(world, room)) {
         // 볕뉘의 등은 방의 어디서나 읽히는 하나뿐인 흰 빛이다.
         glows.push(hall::Lamp { at, radius: 22.0, color: hex(WHITE) * 34.0, seed: 3.0 });
     }
@@ -137,7 +137,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let (foot, ahead) = frame(room, sill, inward);
         worn::fire(out, foot + ahead.cross(Vec3::Y) * 2.95 + Vec3::Y * 3.35 + ahead * 0.4 + facing(ahead) * (WICK - Vec3::Y * 0.1), 0.24, 1.0, time, 3);
     }
-    if let Some(at) = goal(room) {
+    if let Some(at) = goal(room).map(|at| at + Vec3::Y * hush::wound(world, room)) {
         white(out, at, time);
     }
     doors(out, world, room);
