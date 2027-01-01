@@ -224,7 +224,7 @@ pub(crate) fn pace(w: &World, i: usize) -> Option<f32> {
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(p) = &w.players[i] else { return Input::default() };
     let b = Bot::new(w, i, p);
-    if let Some(input) = hoist::bot(&b) {
+    if let Some(input) = hoist::bot(&b).or_else(|| (b.w.room() == Some(DOWN)).then(|| stair::bot(&b)).flatten()) {
         return input;
     }
     let (road, at) = (own(w, i, b.feet()), b.feet());

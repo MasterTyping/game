@@ -1580,6 +1580,7 @@ pub fn actors(
     for (i, p) in players() {
         let first = out.len();
         rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i], lanterns)), animators[i].wait()));
+        summit::stair::bandage(&mut out, &mut bones, world, (i, p), (&casts[i], &animators[i], folk), t);
         crate::heart::model::echo(&mut out, first, world, p);
         if p.active() {
             keep::model::echo(&mut out, first, world, p.pos);
@@ -1589,6 +1590,7 @@ pub fn actors(
     if let (Some(stand), Some((i, ghost))) = (world.shade(), mate(world)) {
         let first = out.len();
         player(&mut out, &mut bones, world, (i, &ghost), t, &casts[i], (&animators[i], &forms[i], lanterns));
+        summit::stair::bandage(&mut out, &mut bones, world, (i, &ghost), (&casts[i], &animators[i], folk), t);
         // 지하실에서 깨어난 짝은 제 몸으로 선다.
         if !world.fleshed() {
             keep::shaded(&mut out, first, &stand, world.tick);

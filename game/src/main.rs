@@ -203,6 +203,8 @@ struct App {
     lamps: Vec<hall::Lamp>,
     casts: [Cast; 2],
     animators: [Animator; 2],
+    /// 꼭대기에서 두 사람이 손으로 하는 일.
+    duos: [folk::duo::Duo; 2],
     /// 보스의 뼈대와, 지금 싸우는 보스의 동작.
     troupe: Troupe,
     puppet: Puppet,
@@ -807,6 +809,11 @@ impl App {
             animator.palms = None;
             if let Some((hands, palms)) = well::supper::hands(&self.world, i) {
                 (animator.give, animator.palms) = (hands, Some(palms));
+            }
+            animator.slung = self.world.place() == Place::Summit;
+            if let Some(p) = self.world.players[i].as_ref().or(mate.as_ref().filter(|m| m.0 == i).map(|m| &m.1)).filter(|_| animator.slung) {
+                let down = summit::shown(&self.world) == Some(sim::summit::DOWN);
+                self.duos[i].tick(animator, p, if down { summit::stair::deed(&self.world, i) } else { None }, i == 0 && down);
             }
             if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
                 animator.tick(&self.casts[i], p, false, false);
@@ -1626,6 +1633,7 @@ fn main() {
     lang::set(settings.lang);
     let mut app = App {
         animators: std::array::from_fn(|i| Animator::new(&casts[i])),
+        duos: Default::default(),
         troupe: Troupe::load(),
         puppet: Puppet::default(),
         critters: Critters::load(),

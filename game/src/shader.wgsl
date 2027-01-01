@@ -95,6 +95,8 @@ const DRY = 17u;
 const NET = 18u;
 // 그을린 놋쇠로 부은 몸.
 const CAST = 19u;
+// `SCAN`과 같지만 눈앞에서도 비우지 않는 둥근 방의 벽과 디딤돌.
+const KEPT = 20u;
 const PLATE = 4u;
 // GLOW의 form. 스스로 빛나는 인물의 몸과 살갗.
 const BODY = 10u;
@@ -3180,7 +3182,7 @@ fn opened(in: Varying) -> bool {
     let above = in.world.y > max(scene.heroes[0].y, scene.heroes[1].y) + 1.0;
     // 두 사람의 발밑에 깔린 발판과 새김돌은 아무것도 가리지 않는다. 비우면 속의 빛만 둥근 판으로 남는다.
     let feet = min(select(1e9, scene.heroes[0].y, scene.heroes[0].w != 0.0), select(1e9, scene.heroes[1].y, scene.heroes[1].w != 0.0));
-    if (in.material == PLAIN && (in.form == PRICED || in.form == LUCENT && in.world.y < feet - 0.35)) {
+    if (in.material == PLAIN && (in.form == PRICED || in.form == KEPT || in.form == LUCENT && in.world.y < feet - 0.35)) {
         return false;
     }
     if (whole || in.normal.y < 0.5 || in.world.y > scene.eye.y - 0.7 || (small && (in.form == LUCENT || above))) {
@@ -3637,7 +3639,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     if (in.material == BRICK && in.form == FAR) {
         return vec4f(sunken(far_castle(in, s, normal, view), in.world, view), 1.0);
     }
-    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == NET || in.form == SOIL || in.form == DRY)) {
+    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == NET || in.form == SOIL || in.form == DRY || in.form == KEPT)) {
         return vec4f(photo(in, s, at, picture, normal, view), 1.0);
     }
     // 도형의 가장자리에서는 정점 색이 0 아래로 벗어나기도 한다. 그대로 두면 검은 점이 깜박인다.
