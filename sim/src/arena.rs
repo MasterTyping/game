@@ -181,11 +181,11 @@ impl Piece {
         if self.shakes() { (self.ticks as f32 / (self.late + SHAKE) as f32).min(1.0) } else { 0.0 }
     }
 
-    /// 한 틱 움직인다. `snap`이면 제 단계의 자리로 바로 가고, `still`이면 돌지 않는다.
-    fn step(&mut self, phase: u32, snap: bool, still: bool) {
+    /// 한 틱 움직인다. `snap`이면 제 단계의 자리로 바로 가고, `still`이면 돌지 않는다. `held`면 제 단계가 지난 조각도 아직 꺼지지 않는다.
+    fn step(&mut self, phase: u32, snap: bool, [still, held]: [bool; 2]) {
         let turn = if still { 0.0 } else { self.turn * DT };
         let here = self.phases.contains(&phase);
-        self.ticks = if here == self.here { self.ticks.saturating_add(1) } else { 1 };
+        self.ticks = if held && !here { 0 } else if here == self.here { self.ticks.saturating_add(1) } else { 1 };
         self.here = here;
         let since = self.ticks.saturating_sub(self.late);
         let goal = match () {
@@ -243,6 +243,8 @@ pub struct Stage {
     pub fields: Vec<Field>,
     /// 조각이 돌지 않고 멎어 있는지. 당목이 세는 동안과 이긴 뒤다.
     pub still: bool,
+    /// 지난 자리의 조각이 아직 꺼지지 않고 버티는지. 그렝이가 다음 자리로 걸어 건너는 동안이다.
+    pub held: bool,
     /// 이긴 뒤의 단계.
     pub rest: u32,
     /// 자리의 바닥에서 보스가 떠 있는 높이.
@@ -472,7 +474,7 @@ impl World {
         for piece in &mut stage.pieces {
             let center = piece.hub.unwrap_or(center);
             let (was, off) = piece.place();
-            piece.step(phase, snap, stage.still);
+            piece.step(phase, snap, [stage.still, stage.held]);
             let (turn, to) = piece.place();
             let spin = turn * was.inverse();
             let riders = self.players.iter_mut().flatten().filter(|p| p.active() && p.ground.is_some());

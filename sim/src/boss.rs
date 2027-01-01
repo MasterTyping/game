@@ -671,6 +671,9 @@ impl World {
         // 옮겨 다니는 무대에서는 그 단계의 자리에서 시작한다.
         if let Some((last, at)) = floor.camps.last_mut().zip(floor.stage.field(phase.max(1) as u32 - 1).filter(|_| phase > 0)) {
             *last = at.start();
+            if let Some(boss) = floor.boss.as_mut().filter(|b| b.kind == Place::Keep) {
+                duel::seat(boss, at);
+            }
         }
         floor.camp = floor.camps.len().checked_sub(1);
     }

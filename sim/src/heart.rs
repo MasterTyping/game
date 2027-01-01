@@ -342,7 +342,7 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
                 fan(a, b.pos, prey, 3, 8.0);
             }
             if t > b.pause() && b.over.is_empty() {
-                b.begin(if b.kind == Place::Keep { &duel::PHASES } else { &PHASES }[b.phase as usize]);
+                b.begin(PHASES[b.phase as usize]);
                 if b.form() == 1 {
                     stoke(b, a);
                 }
@@ -639,8 +639,6 @@ pub(crate) fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> 
             }
             t > 80 * level + 40
         }
-        // 턱은 `duel::step`이 세운다.
-        duel::SILL => t > duel::LINED + 40,
         _ => {
             // 하나씩 걸러 구슬이 되고 나머지는 부서진다. 사람마다 돌아가며 머리 위로 던진다.
             let marble = MARBLES[stage(b) as usize].0;
@@ -704,7 +702,7 @@ pub(crate) fn dodge(w: &World, i: usize, boss: &Boss) -> Option<Vec3> {
         // 아리 공주도 이 함수를 쓰는데 동작의 번호가 다르다.
         _ if !matches!(boss.kind, Place::Heart | Place::Keep) => None,
         act::DIVE => (boss.ticks % act::LUNGE >= act::AIMED).then(|| (act::CROUCH as f32 - (boss.ticks % act::LUNGE) as f32, 0.36)),
-        act::RUSH => Some((wind_up(boss) + act::WIND_UP) as f32 - boss.ticks as f32).filter(|&left| left <= act::LOCK as f32).map(|left| (left, 0.55)),
+        act::RUSH => Some((wind_up(boss) + act::WIND_UP) as f32 - boss.ticks as f32).filter(|&left| left <= act::LOCK as f32).map(|left| (left, if boss.kind == Place::Keep { duel::CHARGE } else { 0.55 })),
         _ => None,
     };
     let run_over = |at: Vec3, soon: f32| charge.is_some_and(|(left, speed)| {
