@@ -26,6 +26,7 @@ from village import beam, block, join  # noqa: E402
 FACE, HIGH = 10.24, 16.0  # 여덟모의 낯 하나. `summit/ramp.rs`의 `FACE`와 벽의 윗변이다
 HEMP = (0.52, 0.42, 0.27)  # 비바람에 바랜 삼줄
 WALL = -2.85  # 비계의 가운데에서 벽까지
+KIT = (3.1, 0.35)  # 넷째 벽에 건 연장을 옮긴 만큼
 
 
 def at(r, a, y=0.0):
@@ -69,17 +70,19 @@ def wall(n):
     if n == 3:  # 뽑지 않고 잘라 낸 장대
         for x, y in spots[6:]:
             m += [beam((x, y, -0.2), (x + 0.02, y - 0.03, g.dice.uniform(0.45, 0.75)), 0.19, 0.19, "Oak", detail=1), v.rope([(x + 0.11 * math.cos(q), y + 0.11 * math.sin(q), 0.24 + 0.012 * q) for q in np.linspace(0, 6.28 * 3, 40)], 0.022).tint(*HEMP)]
-    if n == 4:  # 쇠못에 걸린 줄타래와 나무망치, 흙손판
-        m += [block(0.05, 0.05, 0.34, "Iron").move(x, y, 0.17) for x, y in ((-1.9, 2.3), (-0.5, 2.1), (-0.1, 2.1), (1.1, 2.3))]
-        m += [v.rope([(-1.9 + r * math.sin(q), 2.32 - 0.34 * (1 - math.cos(q)) * r / 0.24, 0.22 + 0.05 * o) for q in np.linspace(0, 6.28, 26)], 0.026, True).tint(*HEMP) for r, o in ((0.24, 0), (0.21, 1), (0.26, 1.6), (0.19, 2))]
-        m += [beam((-0.3, 1.35, 0.22), (-0.3, 2.22, 0.22), 0.05, 0.05, "Oak", (0, 0, 1), 1), beam((-0.52, 2.18, 0.22), (-0.08, 2.18, 0.22), 0.17, 0.17, "Oak", detail=1).tint(0.8)]
-        m += [beam((1.1, 1.72, 0.19), (1.1, 2.24, 0.19), 0.46, 0.035, "Oak", (0, 0, 1), 1).tint(1.1, 1.0, 0.85), beam((1.1, 1.45, 0.20), (1.1, 1.75, 0.20), 0.05, 0.05, "Oak", (0, 0, 1), 1)]
-    if n == 5:  # 돌 하나에 한 금. 다섯 줄까지 차고 여섯째 줄에서 끊겼다
-        for row, count in enumerate((25, 25, 20, 25, 15, 4)):
+    if n == 4:  # 쇠못에 걸린 줄타래와 나무망치, 흙손판. 첫 화면에서 보이는 앞쪽 끝의 눈높이다
+        kit = [block(0.05, 0.05, 0.34, "Iron").move(x, y, 0.17) for x, y in ((-1.9, 2.3), (-0.5, 2.1), (-0.1, 2.1), (1.1, 2.3))]
+        kit += [v.rope([(-1.9 + r * math.sin(q), 2.32 - 0.34 * (1 - math.cos(q)) * r / 0.24, 0.22 + 0.05 * o) for q in np.linspace(0, 6.28, 26)], 0.026, True).tint(*HEMP) for r, o in ((0.24, 0), (0.21, 1), (0.26, 1.6), (0.19, 2))]
+        kit += [beam((-0.3, 1.35, 0.22), (-0.3, 2.22, 0.22), 0.05, 0.05, "Oak", (0, 0, 1), 1), beam((-0.52, 2.18, 0.22), (-0.08, 2.18, 0.22), 0.17, 0.17, "Oak", detail=1).tint(0.8)]
+        kit += [beam((1.1, 1.72, 0.19), (1.1, 2.24, 0.19), 0.46, 0.035, "Oak", (0, 0, 1), 1).tint(1.1, 1.0, 0.85), beam((1.1, 1.45, 0.20), (1.1, 1.75, 0.20), 0.05, 0.05, "Oak", (0, 0, 1), 1)]
+        m.append(join(kit).move(*KIT, 0))
+    if n == 5:  # 돌 하나에 한 금. 벗어 둔 돌 위의 매끈한 돌판에 다섯 줄까지 차고 여섯째 줄에서 끊겼다
+        m.append(stone(2.75, 1.95, 0.30, 120, 0.03, 0.10, 10).tint(0.72, 0.68, 0.62).move(-3.05, 2.62, 0.05))
+        for row, count in enumerate((20, 20, 15, 20, 10, 4)):
             for c in range(count):
-                x, y = 2.75 + 0.075 * c + 0.10 * (c // 5), 2.35 - 0.27 * row
+                x, y = -4.25 + 0.100 * c + 0.16 * (c // 5), 3.30 - 0.27 * row
                 slash = c % 5 == 4
-                m.append(block(0.022, 0.30 if slash else 0.19, 0.02, "Hewn").tint(1.9, 1.8, 1.6).spin(62 if slash else g.dice.uniform(-6, 6), "z").move(x - (0.19 if slash else 0), y, 0.115))
+                m.append(block(g.dice.uniform(0.016, 0.026), (0.42 if slash else 0.20) * g.dice.uniform(0.85, 1.1), 0.03, "Plaster").tint(*(g.dice.uniform(0.42, 0.62) * np.array((1.0, 0.93, 0.80)))).spin(68 if slash else g.dice.uniform(-6, 6), "z").move(x - (0.25 if slash else 0), y, 0.204))
     if n == 6:
         for y in (2.6, 4.6, 6.8):
             m += [block(1.5, 0.12, 0.05, "Iron").spin(8 * (1 if y == 4.6 else -1), "z").move(1.1, y, 0.14)] + [block(0.16, 0.34, 0.07, "Iron").move(1.1 + s * 0.7, y, 0.15) for s in (-1, 1)]
@@ -89,7 +92,7 @@ def wall(n):
     m += k.ledge(path, 0.0, 0.5, 0.20)
     m = steeple.done(join(m), seed + 21)
     flow = [(x, y - 0.2, 3.0 + 1.6 * math.sin(x + y), 0.5, (0.50, 0.53, 0.42)) for x, y in spots[:: 2]]
-    flow += {2: [(0.9, 14.9, 9.0, 1.0, (0.34, 0.42, 0.28))], 6: [(1.1, y, 2.0, 0.5, RUST) for y in (2.6, 4.6, 6.8)], 4: [(x, 2.2, 1.6, 0.16, RUST) for x in (-1.9, -0.1, 1.1)]}.get(n, [])
+    flow += {2: [(0.9, 14.9, 9.0, 1.0, (0.34, 0.42, 0.28))], 6: [(1.1, y, 2.0, 0.5, RUST) for y in (2.6, 4.6, 6.8)], 4: [(KIT[0] + x, KIT[1] + 2.2, 1.6, 0.16, RUST) for x in (-1.9, -0.1, 1.1)]}.get(n, [])
     for i, (x, top, long, wide, hue) in enumerate(flow):
         stain(m, x, top, long, wide, hue, seed + i + 70)
     m.c = np.clip(m.c * tone, 0, 1)
@@ -149,6 +152,14 @@ def way(kind):
     return b.wooden(m, 11400 + kind)
 
 
+def loop(points, r):
+    """모서리를 둥글린 고리 줄."""
+    for _ in range(3):
+        p = np.array(points, float)
+        points = np.stack([p * 0.8 + np.roll(p, -1, 0) * 0.2, p * 0.2 + np.roll(p, -1, 0) * 0.8], 1).reshape(-1, 3)
+    return v.rope(points, r, True).tint(*HEMP)
+
+
 def broken(kind):
     """부러졌던 단(길이 3). 헌 널의 부러진 끝 위에 새 널을 평평하게 이었고 이은 데를 줄로 동였다."""
     m = frame(3.0, 1.25)
@@ -157,7 +168,7 @@ def broken(kind):
     for z in np.arange(-1.68, 1.75, 0.335):  # 길을 따라 누인 새 널
         m.append(beam((-1.56, -0.05, z), (1.56, -0.05, z), 0.32, 0.09, "Oak").tint(*(g.dice.uniform(0.92, 1.1) * np.array((1.35, 1.18, 0.92)))))
     for x in (-1.1, 1.1):
-        m.append(v.rope([(x, 0.03, -1.9), (x + 0.03, 0.035, 0), (x, 0.03, 1.9), (x, -0.55, 1.75), (x, -0.55, -1.75)], 0.028, True).tint(*HEMP))
+        m.append(loop([(x, 0.03, -1.98), (x + 0.03, 0.035, 0), (x, 0.03, 1.98), (x, -0.55, 1.85), (x, -0.55, -1.85)], 0.028))
     if kind:
         m.append(beam((0.1 * kind, -0.9, 1.2), (1.3, -0.3, 1.5), 0.16, 0.14, "Oak", detail=1).tint(1.2, 1.08, 0.9))
     return b.wooden(m, 11450 + kind)

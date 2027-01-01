@@ -1,10 +1,10 @@
 //! 방 0의 앞쪽: 여덟모의 바깥 낯, 짐을 부리던 턱, 바깥을 감아 오르는 비계. 자리와 규칙은 `sim::summit::ramp`, 모형은 `assets/scans/sum_ramp.py`가 정한다.
 
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use glam::{Mat3, Quat, Vec3};
 use sim::level::Level;
-use sim::summit::ramp::{BAY, BOARD, ENDS, GUST, HALF, LEDGE, REST, ROUND, TIERS, at, edge, helix, rise};
+use sim::summit::ramp::{BAY, BOARD, ENDS, GUST, HALF, LASH, LEDGE, REST, ROUND, SHRINE, TIERS, at, edge, helix, rise};
 use sim::summit::{AXIS, CRANE, beside, spot};
 
 use super::{QUIET, Sound};
@@ -73,6 +73,15 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     for (k, &y) in TIERS.iter().enumerate() {
         put(out, [SumStub0, SumStub1, SumStub2][k], spot(CRANE, FLAT, 252.0, y), facing(spot(CRANE, 1.0, 252.0, 0.0) - AXIS[CRANE]), Vec3::ONE);
     }
+    // 이정표 등을 얹은 까치발. 비계의 가로장에서 난간 밖으로 내밀었다.
+    let arm = |r: f32, off: f32, y: f32| spot(CRANE, r, SHRINE[1] + off, TIERS[1] + y);
+    for off in [-1.5, 1.5] {
+        beam(out, arm(15.4, off, -0.34), arm(18.8, off, -0.22), 0.9);
+        beam(out, arm(16.4, off, -1.9), arm(18.3, off, -0.32), 0.7);
+    }
+    for r in [17.35, 17.65, 17.95, 18.25, 18.55] {
+        beam(out, arm(r, -2.7, -0.06), arm(r, 2.7, -0.06), 0.8);
+    }
     // 벗어 놓은 돌은 바구니로 가는 길의 벽 밑에 있다.
     put(out, SumShed, spot(CRANE, FLAT + 0.62, 241.0, 0.0), facing(spot(CRANE, 1.0, 252.0, 0.0) - AXIS[CRANE]), Vec3::ONE);
     // 짐칸은 벽에서 내민 들보에 매달렸다.
@@ -95,31 +104,45 @@ pub const SOUNDS: [Sound; 4] = [
     QUIET,
 ];
 
-/// `Event::Cue(12 + n)`이 난 자리의 그림. 널은 밑으로 먼지를 털고, 바람은 골짜기의 잎을 벽에서 허공 쪽으로 쓸고 간다.
+/// `Event::Cue(12 + n)`이 난 자리의 그림. 널은 틈으로 먼지를 뱉고 바깥 가장자리로 부스러기를 흘린다. 줄은 튕겨 떨고, 바람은 골짜기의 잎을 벽에서 허공 쪽으로 쓸고 간다.
 pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     let part = age / 56.0;
     if part >= 1.0 {
         return;
     }
+    let away = (at - AXIS[CRANE]).with_y(0.0).normalize();
+    // 오르는 쪽의 반대다.
+    let along = away.cross(Vec3::Y);
+    let pick = |n: u32| random(seed.wrapping_add(n));
     match n + 12 {
-        BOARD => (0..5).for_each(|k| {
-            let off = Quat::from_rotation_y(k as f32 * 1.9) * Vec3::X * 1.1;
-            fx::puff(out, at + off - Vec3::Y * (0.3 + 1.4 * part), 0.5, Vec3::new(0.50, 0.43, 0.33), (seed + k, part));
-        }),
-        GUST => {
-            let away = (at - AXIS[CRANE]).with_y(0.0).normalize();
-            let along = away.cross(Vec3::Y);
-            for k in 0..9 {
-                let pick = |n: u32| random(seed.wrapping_add(k * 13 + n));
-                let (late, high) = (pick(0) * 0.35, pick(1));
-                let run = ((part - late) / 0.65).clamp(0.0, 1.0);
-                let spot = at + along * (5.0 * pick(2) - 4.0 + 7.0 * run) + away * (0.6 + 2.6 * run) + Vec3::Y * (0.5 + 1.8 * high + 0.5 * (run * 7.0 + high * 6.0).sin());
-                let turn = Quat::from_rotation_y(pick(3) * TAU + age * 0.22) * Quat::from_rotation_x(pick(4) * TAU + age * 0.31);
-                let size = (run * (1.0 - run) * 8.0).min(1.0);
-                let color = [0xa8702c, 0xb89038, 0x7c4a26][k as usize % 3];
-                out.push(instance(Box, spot, turn, Vec3::new(0.11, 0.008, 0.07) * size, hex(color).extend(1.0), PLAIN));
+        BOARD => {
+            for k in 0..8 {
+                let off = along * (2.4 * pick(k) - 1.2) + away * (3.2 * pick(k + 20) - 1.6);
+                fx::puff(out, at + off + Vec3::Y * (0.10 + (0.5 + 0.5 * pick(k + 40)) * part), 0.55, Vec3::new(0.60, 0.52, 0.41), (seed + k, part));
+            }
+            for k in 0..10 {
+                let fall = (part * 1.3 - 0.3 * pick(k + 60)).clamp(0.0, 1.0);
+                let spot = at + along * (2.6 * pick(k + 80) - 1.3) + away * (HALF + 0.15 + 0.5 * fall) - Vec3::Y * (0.05 + 5.0 * fall * fall);
+                let turn = Quat::from_rotation_y(pick(k) * TAU) * Quat::from_rotation_z(fall * 9.0);
+                out.push(instance(Box, spot, turn, Vec3::new(0.05 + 0.10 * pick(k + 90), 0.015, 0.03) * (1.001 - fall), hex(0x6b5238).extend(1.0), PLAIN));
             }
         }
+        LASH => {
+            // 이은 단의 끝을 가로지른 줄이 떨다가 도로 붙는다.
+            let high = 0.20 * (-age / 13.0).exp() * (age * 1.1).cos().abs();
+            let knot = |k: usize| at + along * 0.4 + away * (HALF * (k as f32 / 3.0 - 1.0)) + Vec3::Y * (0.05 + high * (k as f32 * PI / 6.0).sin());
+            (0..6).for_each(|k| cord(out, CordRope, knot(k), knot(k + 1), 0.55));
+            (0..5).for_each(|k| fx::puff(out, knot(k as usize + 1) + Vec3::Y * 0.5 * part, 0.35, Vec3::new(0.62, 0.54, 0.42), (seed + k, part)));
+        }
+        GUST => for k in 0..12 {
+            let pick = |n: u32| pick(k * 13 + n);
+            let (late, high) = (pick(0) * 0.35, pick(1));
+            let run = ((part - late) / 0.65).clamp(0.0, 1.0);
+            let spot = at + along * (5.0 * pick(2) - 4.0 + 7.0 * run) + away * (0.6 + 2.6 * run) + Vec3::Y * (0.9 + 1.7 * high + 0.5 * (run * 7.0 + high * 6.0).sin());
+            let turn = Quat::from_rotation_y(pick(3) * TAU + age * 0.16) * Quat::from_rotation_x(pick(4) * TAU + age * 0.21);
+            let size = (run * (1.0 - run) * 8.0).min(1.0) * (0.15 + 0.08 * pick(5));
+            out.push(instance(WindLeaf, spot, turn, Vec3::splat(size.max(0.001)), hex([0x8a6a34, 0x7a6a38, 0x8a4f2c][k as usize % 3]).extend(1.0), PLAIN));
+        },
         _ => {}
     }
 }

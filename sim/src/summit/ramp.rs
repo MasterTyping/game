@@ -20,6 +20,9 @@ pub const REST: f32 = 3.0;
 pub const LEDGE: [f32; 3] = [196.0, 279.0, 17.0];
 pub const BAY: [f32; 3] = [240.0, 264.0, 17.8];
 
+/// 둘째 부러진 단의 이정표 등이 선 반지름과 각(도). 난간 밖에 내민 까치발이라, 따라오는 눈이 지나도 길을 덮지 않는다.
+pub const SHRINE: [f32; 2] = [18.0, 53.0];
+
 /// `Event::Cue`의 번호. 비계의 것은 12부터다: 새로 이은 널이 휜다, 그 널을 동인 줄이 조인다, 모서리를 도는 바람.
 pub const BOARD: u8 = 12;
 pub const LASH: u8 = 13;
@@ -38,7 +41,7 @@ fn marks() -> impl Iterator<Item = (f32, u8)> {
     tiers.chain(CORNERS.map(|a| (a, GUST)))
 }
 
-/// 비계를 오르는 사람이 지나는 데마다 널과 줄과 바람이 운다.
+/// 비계를 오르는 사람이 지나는 데마다 널과 줄과 바람이 운다. 한 자리의 것이 아직 울고 있으면 겹쳐 울지 않는다.
 pub(crate) fn step(w: &mut World) {
     let turn = |p: Vec3| ENDS[0] + (polar(CRANE, p)[1] - ENDS[0]).rem_euclid(360.0);
     let passed: Vec<_> = w.players.iter().flatten().filter(|p| p.active() && p.ground.is_some()).flat_map(|p| {
@@ -46,7 +49,11 @@ pub(crate) fn step(w: &mut World) {
         let on = polar(CRANE, p.pos)[0] > WALL[1] && feet(p).distance(at(now.min(ENDS[1]))) < HALF + 0.3;
         marks().filter(move |&(a, _)| on && was < a && a <= now).map(|(a, n)| (n, at(a)))
     }).collect();
-    passed.into_iter().for_each(|(n, at)| w.notify(Event::Cue(n), at));
+    for (n, at) in passed {
+        if !w.notices.iter().any(|b| b.event == Event::Cue(n) && b.pos == at) {
+            w.notify(Event::Cue(n), at);
+        }
+    }
 }
 
 /// 비계의 처음에서 `far`만큼 간 데의 높이.
@@ -102,6 +109,8 @@ pub(crate) fn level(l: &mut Level) {
     shell(l, c, WALL, [-6.0, TOP], &[]);
     deck(l, c, [WALL[0], LEDGE[2]], [LEDGE[0], LEDGE[1]], 0.0);
     deck(l, c, [LEDGE[2] - 0.2, BAY[2]], [BAY[0], BAY[1]], 0.0);
+    // 이정표 등의 까치발에 깐 널.
+    deck(l, c, [17.2, 18.7], [SHRINE[1] - 2.7, SHRINE[1] + 2.7], TIERS[1]);
     rail(l, &edge(), RAIL);
     let road = helix();
     lane(l, &road, HALF);
