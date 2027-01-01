@@ -14,8 +14,12 @@ use crate::shapes::Shape;
 pub enum Deed {
     /// 눕혀 놓은 손잡이를 두 손으로 쥐고 돌린다. 손잡이의 가운데다. 굴대는 사람의 좌우로 눕는다.
     Crank(Vec3),
+    /// 도르래를 두 손으로 양옆에서 들어 올린다. 그 가운데다.
+    Lift(Vec3),
     /// 늘어진 줄을 두 손으로 쥔다. 줄이 지나는 한 점이고, 높이는 쓰지 않는다.
     Rope(Vec3),
+    /// 줄을 놓은 손을 편 채 그대로 둔다. 펴지지 않는 손은 쥔 모양으로 남는다.
+    Open,
     /// 짝의 등에 덮개를 씌운다. 덮개의 테의 가운데(`Lantern::rim`)다.
     Cover(Vec3),
     /// 말없이 고개를 숙인다.
@@ -24,15 +28,8 @@ pub enum Deed {
     Lend(Vec3),
 }
 
-/// 덮개를 씌우러 서는 발자리: 짝의 몸에서 잰 (오른쪽, 뒤)의 거리. 거기서 짝의 등을 보고 선다.
-/// 첫째는 2P의 둥근 등을 씌우는 1P, 둘째는 1P의 모난 등을 씌우는 2P다. 등이 저마다 바깥쪽 허리에 있어 바깥에서 옆으로 선다. 뒤에서 보는 화면이 두 손과 등을 다 본다.
-pub const BESIDE: [[f32; 2]; 2] = [[0.54, 0.17], [-0.43, 0.28]];
-
-/// 물레의 굴대에서 잰 사람의 발자리. 굴대는 바닥에서 0.9, 손잡이의 팔은 0.16 안이어야 두 손이 한 바퀴를 내내 쥔다.
-pub const WINCH: f32 = 0.34;
-
-/// 쥘 줄에서 잰 사람의 발자리.
-pub const ROPE: f32 = 0.30;
+/// 발자리는 규칙이 정한다. 물레의 굴대는 바닥에서 0.9, 손잡이의 팔은 0.16 안이어야 두 손이 한 바퀴를 내내 쥔다.
+pub use sim::summit::hoist::{BESIDE, ROPE, WINCH};
 
 /// 손이 닿거나 떨어지는 틱.
 const REACH: f32 = 10.0;
@@ -128,6 +125,13 @@ impl Duo {
                 };
                 (-0.04, 0.0, [hand(1.0, 1.08), hand(-1.0, 0.94)], false)
             }
+            Deed::Lift(at) => {
+                let hand = |s: f32| {
+                    let turn = fist(s, Vec3::new(-0.35 * s, 0.45, -1.0), Vec3::new(0.0, 1.0, 0.45).normalize());
+                    (grip(at + right * 0.085 * s, s, turn), turn)
+                };
+                (0.12, 0.0, [hand(1.0), hand(-1.0)], false)
+            }
             Deed::Cover(rim) => {
                 // 제 허리 뒤의 걸이에서는 걸이 쪽 손 하나로 집고, 앞으로 가져오며 두 손으로 벌려 쥔다. 등 밑으로 내려갈 때는 무릎을 굽힌다.
                 let front = ease(((rim - feet).dot(way) / 0.22).clamp(0.0, 1.0));
@@ -141,6 +145,10 @@ impl Duo {
                     if s == near { (at, turn) } else { (place(0.10 * s, 0.84, 0.26).lerp(at, front), held) }
                 };
                 ((0.12 + 0.34 * front + 0.22 * low) * back, (1.35 - 0.3 * back) * low, [hand(1.0), hand(-1.0)], false)
+            }
+            Deed::Open => {
+                let hand = |s: f32| (place(0.20 * s, 0.98, 0.30), fist(s, Vec3::new(0.25 * s, 0.25, -1.0), Vec3::X * s));
+                (0.06, 0.0, [hand(1.0), if stiff > 0.0 { claw } else { hand(-1.0) }], false)
             }
             Deed::Lend(at) => (0.12, 0.0, [idle, (at, fist(-1.0, Vec3::new(0.15, 0.05, -1.0), Vec3::X))], true),
             Deed::Bow => {
@@ -177,7 +185,7 @@ mod tests {
         let p = &*p;
         // 사람은 원점에서 -z를 본다.
         let crank = (0..8).map(|n| (n as f32 * 0.785).sin_cos()).map(|(y, z)| Deed::Crank(Vec3::new(0.0, 0.9 + y * 0.16, -WINCH + z * 0.16)));
-        let deeds: Vec<Deed> = crank.chain([Deed::Rope(Vec3::new(0.0, 0.0, -ROPE)), Deed::Cover(Vec3::new(0.0, 0.80, -0.38)), Deed::Lend(Vec3::new(-0.12, 1.13, -0.39)), Deed::Bow]).collect();
+        let deeds: Vec<Deed> = crank.chain([Deed::Rope(Vec3::new(0.0, 0.0, -ROPE)), Deed::Lift(Vec3::new(0.0, 1.29, -0.38)), Deed::Open, Deed::Cover(Vec3::new(0.0, 0.80, -0.38)), Deed::Lend(Vec3::new(-0.12, 1.13, -0.39)), Deed::Bow]).collect();
         let mut wrong = vec![];
         for (i, cast) in casts.iter().enumerate() {
             for &deed in &deeds {
