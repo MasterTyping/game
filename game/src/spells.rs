@@ -1,6 +1,7 @@
 //! 원소 스킬이 만든 것과 그 장치의 모습. 규칙은 `sim/src/spell.rs`에 있고, 모형은 `assets/devices.py`가 굽는다.
 
 use glam::{EulerRot, Quat, Vec3, Vec4};
+use sim::castle::Place;
 use sim::level::SwitchKind;
 use sim::rpg::Element;
 use sim::spell::{BASIN, OIL_FLIGHT, OIL_RADIUS, PILLAR_HALF, Spell, TREMBLE, Trail, WHIRL_HEIGHT, WHIRL_RADIUS};
@@ -35,12 +36,34 @@ pub fn vine(rig: &mut Rig, half: Vec3, world: &World) {
     let Some(v) = world.level.floor.as_ref().and_then(|f| f.spells.vine.as_ref()) else { return };
     let dying = v.until.saturating_sub(world.tick) < TREMBLE;
     let time = world.tick as f32 * DT;
+    if world.place() == Place::Keep {
+        return ladder(rig, half, if dying { time } else { 0.0 });
+    }
     let count = (half.x).round().max(1.0);
     for n in 0..count as u32 {
         let x = ((n as f32 * 2.0 + 1.0) / count - 1.0) * half.x;
         let bob = if dying { (time * 22.0 + x).sin() * 0.04 } else { 0.0 };
         let color = if dying { hex(0x6a5638) } else { hex(0x8c8468) };
         rig.lucent(VineDeck, Vec3::new(x, bob, 0.0), Quat::from_rotation_y((n % 2) as f32 * PI), Vec3::new(half.x / count, half.y / 0.175, half.z / 1.2), color);
+    }
+}
+
+/// 옛 성의 줄다리: 삼밧줄 두 가닥에 널을 끼웠다. 두 끝에서 가닥이 한 매듭으로 모인다. `shake`가 0이 아니면 풀리기 전이라 떨린다.
+fn ladder(rig: &mut Rig, half: Vec3, shake: f32) {
+    let (at, rot) = (rig.at, rig.rot);
+    let [far, wide, y] = [(half.x - 0.45).max(0.1), half.z - 0.14, half.y - 0.05];
+    let bob = |x: f32| (shake * 22.0 + x).sin() * if shake > 0.0 { 0.04 } else { 0.0 };
+    for z in [-wide, wide] {
+        for (from, to) in [([-half.x, 0.0], [-far, z]), ([-far, z], [far, z]), ([far, z], [half.x, 0.0])] {
+            let [from, to] = [from, to].map(|[x, z]| at + rot * Vec3::new(x, y + bob(x), z));
+            devices::cord(rig.out, CordRope, from, to, 1.5);
+        }
+    }
+    let count = (far / 0.27).round().max(1.0) as u32;
+    for n in 0..count {
+        let (x, luck) = (((n * 2 + 1) as f32 / count as f32 - 1.0) * far, |k: u32| random(n * 13 + k));
+        let turn = Quat::from_rotation_y(FRAC_PI_2 + (luck(0) - 0.5) * 0.09) * Quat::from_rotation_z((luck(1) - 0.5) * 0.05);
+        rig.turned(if luck(2) < 0.5 { GlaPlank0 } else { GlaPlank1 }, Vec3::new(x, half.y + bob(x) - 0.02 * luck(3), (luck(4) - 0.5) * 0.08), turn, Vec3::new(2.0 * half.z - 0.1 * luck(5), 0.7, 0.86), Vec3::splat(1.15));
     }
 }
 

@@ -8,6 +8,7 @@ use crate::camera::{Pose, smooth};
 use crate::castle::{Floor, Place};
 use crate::garden::{HALVES, MAZE, MILL};
 use crate::heart::isles;
+use crate::keep::{AXIS, COURT, court};
 use crate::level::{Block, Gate, Level, Look, SwitchKind};
 use crate::rpg::Event;
 use crate::story::{FALL, Scene, Speaker, Talk};
@@ -358,6 +359,11 @@ impl World {
         match cue {
             Cue::Gate(group, part) => {
                 let spots = self.parts(group).into_iter().nth(part).filter(|s| !self.shoves(s))?;
+                if floor.place == Place::Keep && self.room() == Some(COURT) && group == court::HUNG {
+                    // 회랑의 창살은 그것을 끌어 올리며 떨어지는 추까지 한 화면에 담는다. 어디서 풀었든 같은 자리에서 본다.
+                    let pivot = AXIS[COURT] + court::GRATES[1] + Vec3::new(0.0, 5.4, 1.0);
+                    return Some(Take { pivot, front: Vec3::X, eye: [Vec3::new(-0.46, 0.10, 12.6), Vec3::new(-0.36, 0.05, 11.6)], look: [pivot; 2], lens: [60.0; 2], low: f32::NEG_INFINITY, wait: 0, all });
+                }
                 let out = spots.first()?.1;
                 let (low, high) = spots.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), s| (a.min(s.0), b.max(s.0)));
                 let middle = low.midpoint(high);

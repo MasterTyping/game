@@ -86,6 +86,14 @@ pub fn decor(out: &mut Vec<Instance>) {
         put(out, shape, c, Quat::IDENTITY, Vec3::ONE);
     }
     work_lamp(out, c + GATE_LAMP, Vec3::X);
+    work_lamp(out, c + HALL_LAMP, Vec3::X);
+    // 찍을 자리를 비추는 등대. 마루의 동쪽 끝에 서서 도는 방 앞까지 팔을 내밀었다.
+    let top = Vec3::new(LANDING[0][1] - 0.25, STRIKE_LAMP.y - 0.05, LANDING[1][1] - 0.3);
+    let arm = (STRIKE_LAMP - top).with_y(0.0).normalize();
+    beam(out, c + top.with_y(BANK - 0.4), c + top + Vec3::Y * 0.4, 0.9);
+    beam(out, c + top - arm * 0.6, c + STRIKE_LAMP - Vec3::Y * 0.05, 0.7);
+    beam(out, c + top - Vec3::Y * 1.8, c + top.lerp(STRIKE_LAMP, 0.6) - Vec3::Y * 0.1, 0.5);
+    work_lamp(out, c + STRIKE_LAMP, arm);
     put(out, CouChalk, c + THROW + Vec3::Y * 0.05, Quat::from_rotation_y(1.25), Vec3::ONE);
     // 널다리의 굴대를 받친 두 들보. 아성의 벽에서 나왔다.
     let (hub, flat, _) = pivot();
@@ -170,15 +178,22 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 
 /// 첫 창살 곁의 작업등이 벽에 박힌 자리. 첫 장치가 여는 문과 그 추를 비춘다.
 const GATE_LAMP: Vec3 = Vec3::new(-11.4, 67.6, 22.2);
+/// 회랑의 추틀에 박힌 작업등. 창살과, 그것을 끌어 올리며 내려오는 추를 비춘다.
+const HALL_LAMP: Vec3 = Vec3::new(-17.38, 70.9, -17.93);
 /// 굴대 끝에 걸린 등이 매달린 자리.
 const LANTERN: Vec3 = Vec3::new(0.0, AXLE.y - 1.5, AXLE.z - 3.35);
+
+/// 찍을 자리를 비추는 작업등이 팔에 박힌 자리. 방이 쓸고 가는 데보다 남쪽이다.
+const STRIKE_LAMP: Vec3 = Vec3::new(6.4, BANK + 4.4, -20.2);
 
 /// 스위치 `s`에 딸린 이 방의 그림. `age`는 켜진 뒤의 틱이고 꺼져 있으면 없다.
 pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: f32) {}
 
 /// 이 방의 장치가 바꾸는 빛. 매 프레임 불리고, 방의 날씨에서 처음 값이 온다.
 pub fn mood(_: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
-    glows.push(Lamp { at: AXIS[COURT] + LANTERN + Vec3::new(0.0, -0.6, 1.6), radius: 17.0, color: hex(0xffb060) * 26.0, seed: 5.0 });
+    glows.push(Lamp { at: AXIS[COURT] + LANTERN + Vec3::new(0.0, -0.6, 1.6), radius: 17.0, color: hex(0xffb060) * 32.0, seed: 5.0 });
+    glows.push(Lamp { at: AXIS[COURT] + STRIKE_LAMP + Vec3::new(1.0, -0.6, -0.8), radius: 13.0, color: hex(0xffb060) * 30.0, seed: 7.0 });
+    glows.push(Lamp { at: AXIS[COURT] + HALL_LAMP + Vec3::new(1.8, 0.2, 0.3), radius: 11.0, color: hex(0xffb060) * 20.0, seed: 8.0 });
     glows.push(Lamp { at: AXIS[COURT] + GATE_LAMP + Vec3::new(1.6, 0.3, 0.6), radius: 14.0, color: hex(0xffb060) * 22.0, seed: 6.0 });
 }
 
@@ -213,7 +228,7 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         // 찍은 사람이 가려지지 않게 먼지는 몸에서 비켜난 둘레로 낮게 퍼진다.
         SLAM => (0..8).for_each(|k| {
             let way = Quat::from_rotation_y(k as f32 * TAU / 8.0) * Vec3::X;
-            fx::puff(out, at + way * (1.2 + 1.8 * part.sqrt()) + Vec3::Y * 0.25, 1.1, dust, (seed + k, part));
+            fx::puff(out, at + way * (1.7 + 1.6 * part.sqrt()) + Vec3::Y * 0.1, 0.7, dust, (seed + k, part));
             fx::rubble(out, at + way * 0.9, age, (1, 0.14), 0x6a5040, seed + k);
         }),
         CATCH => {

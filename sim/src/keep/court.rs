@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use glam::{Quat, Vec3};
 
-use super::{AXIS, COURT, WALL, along, begin, camp, cross, curve, end, fence, lane, line, polar, rail, shell, spot, stairs};
+use super::{AXIS, COURT, WALL, along, begin, camp, cross, curve, end, fence, lane, line, polar, rail, shell, spot, stairs, tale};
 use crate::camera::{Act, Shot, View, Way, Zone};
 use crate::folk::Pose;
 use crate::glass::grate;
@@ -16,6 +16,8 @@ use crate::level::{Block, Level, Look, Switch, SwitchKind};
 use crate::rooms::{Bot, bell};
 use crate::rpg::{Event, Skill};
 use crate::spell::Spell;
+use crate::story::Speaker::{One, Two};
+use crate::story::{Line, say};
 use crate::turn::Motion;
 use crate::works::Deed;
 use crate::{Input, Player, RADIUS, World};
@@ -56,6 +58,8 @@ pub const WEIGHT: [f32; 2] = [0.7, 2.1];
 pub const PLATES: [(usize, usize, f32); 7] = [(0, 9, 0.0), (9, 17, 2.6), (17, 24, -2.4), (37, 45, 0.0), (45, 55, 3.4), (55, 65, -3.0), (65, 88, 0.0)];
 /// 창살을 낀 가로벽: 두께의 두 낯(x), 안쪽 끝과 바깥 끝(z), 밑과 꼭대기, 문의 반폭과 높이.
 pub const CROSS: [[f32; 2]; 3] = [[-13.0, -11.4], [13.6, 33.4], [51.0, 74.4]];
+/// 가로벽의 안쪽 끝을 갱 쪽으로 이은 목재 가림벽: 그 끝(z)과, 밑과 꼭대기. 널다리에서 갱 위로 뛰어 벽을 돌아가지 못한다.
+pub const HOARD: [f32; 3] = [6.0, 57.5, 73.0];
 pub const GATE: [f32; 2] = [2.5, 4.6];
 /// 창살의 발치 둘: 가로벽의 것과, 윗길 회랑의 어귀.
 pub const GRATES: [Vec3; 2] = [Vec3::new(-12.2, 61.98, 25.45), Vec3::new(-17.6, LEDGE, -20.05)];
@@ -123,15 +127,14 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 pub(crate) fn lamps() -> Vec<Vec3> {
     let [way, walk, high] = [part(0), part(1), part(3)];
     let beside = super::beside(way, 2.25);
-    // 널다리의 두 끝에 하나씩 서서 그 가운데까지 비춘다.
-    let ends = SPAN.map(|n| beside[if n == SPAN[0] { n - 1 } else { n + 1 }]);
-    [along(&way[..SPAN[0] - 6], 8.6, 2.25), ends.into(), along(&way[SPAN[1] + 6..], 8.6, 2.25), along(walk, 8.6, -1.4), along(high, 8.6, -1.3)].concat()
+    // 널다리의 들린 끝에 하나 선다. 건너편 끝은 가로벽에 박힌 작업등이 비춘다.
+    [along(&way[..SPAN[0] - 6], 8.6, 2.25), vec![beside[SPAN[0] - 1]], along(&way[SPAN[1] + 6..], 8.6, 2.25), along(walk, 8.6, -1.4), along(high, 8.6, -1.3)].concat()
 }
 
 const SHOT: Shot = Shot { back: 9.0, up: 4.4, ahead: 5.0, aim: 1.0, lens: 62.0, solid: true };
 
 /// 매달린 방을 갱 쪽에서 통째로 보는 화면.
-const WHOLE: Shot = Shot { back: 22.0, up: 4.0, ahead: 0.0, aim: 5.5, lens: 56.0, solid: false };
+const WHOLE: Shot = Shot { back: 18.0, up: 3.4, ahead: 0.0, aim: 5.0, lens: 56.0, solid: false };
 
 /// 매달린 방의 화면. 구르는 동안에는 통째로 보고, 물리면 속에 있는 사람을 비탈의 위쪽으로 돌려세운다.
 fn whole(ramped: bool) -> Zone {
@@ -173,6 +176,7 @@ fn gates(l: &mut Level) {
     for (y, z) in [([low, top], [inner, cross.z - half]), ([low, top], [cross.z + half, outer]), ([cross.y + high, top], [cross.z - half, cross.z + half]), ([low, cross.y - 0.7], [cross.z - half, cross.z + half])] {
         l.wall(v(west, y[0], z[0]), v(east, y[1], z[1]), Look::Stage);
     }
+    l.wall(v(west, HOARD[1], HOARD[0]), v(east, HOARD[2], inner), Look::Stage);
     let road = &part(3)[EAVES..];
     [HALL, -HALL].into_iter().for_each(|side| fence(l, road, side, ROOF[0]));
     for pair in road.windows(2) {
@@ -276,11 +280,17 @@ pub(crate) fn step(w: &mut World) {
             super::shade(w, AXIS[COURT] + SHADOW, Vec3::new(-0.75, 0.0, -0.66), if pull { Pose::Pull } else { Pose::Look });
         }
     }
+    if !w.solo() && w.players[0].as_ref().is_some_and(|p| at_room(w, p) && p.pos.z < AXIS[COURT].z + AXLE.z + slam::DEEP[1]) {
+        tale::call(w, CALLS[0]);
+    }
     // 창살이 오르기 전에는 문의 옆이나 밑으로 뛰어올라도 다음 방으로 가지 않는다.
     if w.level.group_on(HUNG, tick) {
         cross(w, COURT);
     }
 }
+
+/// 매달린 방에서 한 번씩 외친다. 찍은 다음에 던져야 한다는 차례를 알린다.
+const CALLS: [&[Line]; 2] = [&[say(One, "찍는다.")], &[say(Two, "아직이다. ...지금.")]];
 
 /// 짝이 이만큼 아무것도 누르지 않으면 쉬는 것으로 친다.
 const IDLE: u32 = 180;
@@ -300,6 +310,9 @@ pub(crate) fn deed(w: &mut World, i: usize, deed: Deed) -> bool {
     let on = |set: usize| floor.sets[set].blocks.iter().any(|b| w.level.blocks[b.0].holds(pos));
     if on(floor.heart.cradles[0].set) {
         w.level.floor_mut().fort.court.tried[i] = Some(w.tick);
+        if i == 0 && !w.solo() && force >= slam::THUD && !ramped(w) {
+            tale::call(w, CALLS[1]);
+        }
         slam::deed(w, i, deed);
         return false;
     }
@@ -524,7 +537,7 @@ mod tests {
                         w.step([input, Input::IDLE]);
                         let p = at(&w, 0);
                         if w.players[0].as_ref().unwrap().ground.is_some() {
-                            let past = if gate == 0 { p.x < CROSS[0][0] && p.z > 15.0 && p.y > 58.0 } else { p.x < GRATES[1].x - 0.4 && p.z < -15.0 && (LEDGE..LEDGE + ROOF[1]).contains(&p.y) };
+                            let past = if gate == 0 { beyond(&w, 0) } else { p.x < GRATES[1].x - 0.4 && p.z < -15.0 && (LEDGE..LEDGE + ROOF[1]).contains(&p.y) };
                             assert!(!past, "창살 {gate} {} {aim} {turn} {dash} {pillar}: {p}", from - AXIS[COURT]);
                         }
                         best[gate] = best[gate].min(p.distance(behind - AXIS[COURT]));
@@ -533,6 +546,44 @@ mod tests {
             }
         }
         println!("너머까지 가장 가까이 {best:?}");
+    }
+
+    /// 첫 창살 너머의 길에 섰는지. 갱을 건너뛴 사람도 치도록 각으로 잰다.
+    fn beyond(w: &World, i: usize) -> bool {
+        let p = w.players[i].as_ref().unwrap();
+        let [r, a] = polar(COURT, p.pos);
+        p.ground.is_some() && r > super::super::SHAFT && (100.0..BARS - 3.0).contains(&a) && p.pos.y > BANK - 1.0
+    }
+
+    /// 널다리에서 갱 위로 뛰어 가로벽의 안쪽 끝을 돌아가지 못한다. 벽의 끝을 스쳐 그 너머의 길을 겨눈다.
+    #[test]
+    fn nobody_leaps_round_the_wall() {
+        let mut bad = vec![];
+        for (i, n, side, lift) in (0..2).flat_map(|i| [24, 27, 30, 33].into_iter().flat_map(move |n| [(-2.3, 0.0), (0.0, 0.0), (0.0, 3.0)].map(|(s, l)| (i, n, s, l)))) {
+            let from = super::super::beside(&part(0)[n..=n + 1], side)[0];
+            for (goal, round) in [58, 64, 72].into_iter().flat_map(|g| [None, Some(1.0)].map(|r| (g, r))) {
+                for (again, dash) in [(40, 20), (34, 60)] {
+                    let mut w = wake(&[i], 0, 0.0);
+                    if lift > 0.0 {
+                        l_pillar(&mut w, from);
+                    }
+                    let edge = AXIS[COURT] + Vec3::new(CROSS[0][0], 60.0, HOARD[0]);
+                    w.players[i].as_mut().unwrap().seat(from + Vec3::Y * (RADIUS + 0.1 + lift), (edge - from).with_y(0.0).normalize());
+                    w.cut_cameras();
+                    for t in 0..170u32 {
+                        let b = Bot::new(&w, i, w.players[i].as_ref().unwrap());
+                        let to = round.filter(|_| b.p.pos.x > edge.x).map_or(part(0)[goal], |r| edge - Vec3::Z * r);
+                        let input = Input { jump: (4..20).contains(&t) || (again..again + 16).contains(&t) || t > 70 && t % 24 < 12, dash: t == dash, ..b.walk(to) };
+                        w.step([input; 2]);
+                        if beyond(&w, i) {
+                            bad.push((i, n, side, lift, goal, round, again, dash, at(&w, i)));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} {:?}", bad.len(), &bad[..bad.len().min(12)]);
     }
 
     /// 돌기둥만 한 디딤돌.

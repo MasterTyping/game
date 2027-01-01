@@ -20,7 +20,7 @@ from keep import LIME, INK, beam, block, ease, g, hung, join, loft, stone, v, we
 v_ = np.array
 WEST, EAST, INNER, OUTER, LOW, TOP = -13.0, -11.4, 13.6, 33.4, 51.0, 74.4  # `court::CROSS`
 FOOT, HALF, HIGH = 61.98, 2.5, 4.6  # `court::GRATES[0]`와 `court::GATE`
-MID = 25.45
+MID, END = 25.45, 6.0  # `court::HOARD`: 가로벽을 갱 쪽으로 이은 가림벽의 끝
 ROOM, DEEP, RIM = 10.0, (-4.0, 2.0), 15.05  # `court::ROOM`, `slam::DEEP`, 테의 가운데
 AXLE = v_((0.0, 68.4, -24.0))
 LEDGE, HALL, EAVE, RIDGE, MOUTH = 64.0, 1.8, 4.5, 6.9, -17.95  # `court::HALL`과 `court::ROOF`
@@ -120,7 +120,37 @@ def cross():
     z = MID - HALF - 1.35
     m += [beam((cx, 73.0, z), (EAST + 1.2, 73.0, z), 0.30, 0.34, "Oak", detail=1), beam((EAST - 0.1, 71.9, z), (EAST + 0.95, 72.85, z), 0.22, 0.24, "Oak", detail=1), sheave(0.30).spin(90).move(EAST + 0.72, 72.62, z)]
     m += [beam((EAST + 0.2, 66.4, z + s * 0.78), (EAST + 0.2, 72.9, z + s * 0.78), 0.16, 0.16, "Dark", detail=0) for s in (-1, 1)]
+    m += hoarding()
     return k.b.sooty(k.weathered(m, 7901, LOW + 6), 7903, 0.0, 0.2)
+
+
+def hoarding():
+    """갱 쪽으로 무너진 가로벽의 끝을 석공들이 목재로 막은 가림벽. 돌벽 속에 박은 도리 넷을 빗장나무로 엮어 내밀었고, 두 낯에 헌 널과 외를 댔다. 끝은 부러졌다."""
+    m, rows, root = [], (58.0, 62.4, 66.8, 71.2), INNER + 2.6
+    studs = np.linspace(INNER + 0.3, END + 0.35, 5)
+    for x, way in ((EAST - 0.28, 1), (WEST + 0.28, -1)):
+        for n, y in enumerate(rows):
+            m.append(beam((x, y, root), (x, y - 0.05, END - g.dice.uniform(-0.1, 0.9)), 0.34, 0.42, "Oak", detail=2))
+        for n, z in enumerate(studs):
+            m.append(beam((x, rows[0] - g.dice.uniform(0.2, 0.7), z), (x, rows[-1] + g.dice.uniform(0.3, 1.5), z), 0.28, 0.30, "Oak", (0, 0, 1), 2))
+        for a, c in zip(studs, studs[1:]):  # 돌벽에서 끝을 치받치는 빗장나무
+            for low, high in zip(rows, rows[1:]):
+                m.append(beam((x, low + 0.1, a), (x, high - 0.1, c), 0.20, 0.22, "Dark", detail=1))
+        face = x + way * 0.20
+        z, bare = INNER + 0.2, 0
+        while z > END + 0.1:
+            wide = g.dice.uniform(0.30, 0.46)
+            for low, high in zip(rows, rows[1:]):  # 칸마다 널을 세워 박았다. 갱 쪽일수록 많이 빠졌다
+                if g.dice.random() < 0.05 + 0.16 * (INNER - z) / (INNER - END):
+                    continue
+                m.append(beam((face, low - g.dice.uniform(0.0, 0.35), z - wide / 2), (face, high + g.dice.uniform(-0.5, 0.25), z - wide / 2 + g.dice.normal(0, 0.03)), wide - 0.02, 0.07, "Dark" if g.dice.random() < 0.4 else "Oak", (1, 0, 0), 1).tint(g.dice.uniform(0.6, 1.0)))
+            z -= wide
+        for y in (rows[1] + 0.05, rows[2] + 0.05):
+            m.append(beam((face + way * 0.08, y, INNER + 0.2), (face + way * 0.08, y - 0.04, END + g.dice.uniform(0.0, 0.6)), 0.24, 0.08, "Dark", (1, 0, 0), 1))
+    for y in rows:  # 돌벽에 물린 쇠띠와, 두 낯을 꿴 가로대
+        m += [block(0.06, 0.16, 1.7, "Iron").move(x, y, INNER + 0.5) for x in (EAST + 0.02, WEST - 0.02)]
+        m += [beam((WEST - 0.15, y + 0.3, z), (EAST + 0.15, y + 0.3, z), 0.20, 0.20, "Dark", detail=0) for z in studs[1::2]]
+    return m
 
 
 def sheave(r):
@@ -382,12 +412,21 @@ def hall():
     # 박공
     for x in np.arange(-HALL + 0.2, HALL, 0.36):
         m.append(beam(at(0, x, EAVE + 0.2), at(0, x, EAVE + 0.2 + (RIDGE - EAVE - 0.4) * (1 - abs(x) / (HALL + 0.4))), 0.34, 0.07, "Dark" if g.dice.random() < 0.4 else "Oak", (way[0][0], 0, way[0][1]), 0).tint(g.dice.uniform(0.6, 0.9)))
-    # 문틀 곁을 메운 회벽
+    # 문틀과 회랑 사이를 메운 돌기둥. 아성의 벽에 물려 쌓았고, 밑은 벽으로 물러나는 받침돌이다.
+    turn = math.degrees(math.atan2(-way[last][0], -way[last][1]))
     for s in (-1, 1):
-        q = join(laths(-1.05, 1.05, -4.0, 6.6, -0.05) + [lime(-1.05, 1.05, -4.0, 6.6, 0.0, 251 + s, 0.34), beam((s * 1.0, -4.2, 0.02), (s * 1.0, 6.6, 0.02), 0.24, 0.22, "Oak", (0, 0, 1), 1), k.dark(2.1, 10.7, 0.2, 0, 1.3, -0.2, 0.25)])
-        turn = math.degrees(math.atan2(-way[last][0], -way[last][1]))
+        pier, y, n = [], -4.2, 0
+        while y < 6.7:
+            tall = g.dice.uniform(0.42, 0.74)
+            deep = 1.9 - (0.36 * (3 - n) if n < 3 else 0.0) - (0.30 * (y - 5.4) if y > 5.4 else 0.0)
+            cut = g.dice.uniform(-0.45, 0.45) if n % 3 else 1.1
+            for a, e in ((-1.14, cut), (cut, 1.14)):
+                if e - a > 0.1:
+                    pier.append(stone(e - a - 0.02, tall - 0.02, deep + g.dice.uniform(-0.06, 0.06), 60, 0.04, 0.13, 7).move((a + e) / 2, y + tall / 2, -deep / 2))
+            y, n = y + tall, n + 1
+        pier += [lime(-1.0, 1.0, 1.9, 5.3, 0.05, 251 + s, 0.42)]
         c = at(last, s * (HALL + 1.0), 0) - v_((way[last][0], 0, way[last][1])) * 0.62
-        m.append(q.spin(turn).move(*c))
+        m.append(join(pier).spin(turn).move(*c))
     return k.finish(m, 7951, 0.8, 8, soot=0.3)
 
 
