@@ -121,7 +121,7 @@ impl World {
         self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, &self.told);
         // 층을 마치자마자 저장한 기록은 마당의 상태가 없다. 이기고 돌아온 자리에서 창과 덮개부터 본다.
         if *place == Place::Well && saved.is_none() {
-            let from = self.party.cleared.iter().rev().find(|p| [Place::Roof, Place::Belfry, Place::Glass, Place::Keep].contains(p));
+            let from = self.party.cleared.iter().rev().find(|p| crate::well::LEAVES.contains(p));
             crate::well::arrive(&mut self.level, from.copied().unwrap_or(Place::Roof), true);
         }
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
