@@ -371,7 +371,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     } else if world.menu.is_some() {
         menu(ui, world, devices, app.settings, k);
     } else if let Some(time) = world.finished.filter(|_| world.place().last()) {
-        credits(ui, world, world.since(time), k);
+        if world.place() == Place::Summit { crate::credits::draw(ui, world, world.since(time), k) } else { credits(ui, world, world.since(time), k) }
     } else if app.bars == 0.0 {
         banner(ui, world, &players, devices, k);
         shout(ui, world, app.worn, k);
@@ -1614,9 +1614,8 @@ pub(crate) fn setting(settings: &Settings, choice: Choice) -> (Icon, &'static st
 
 /// 마지막 층을 깬 뒤 올라가는 이름들.
 fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
-    // 화면은 어두운 색끼리 섞이지 않아, 비치는 정도가 숫자보다 크다. 꼭대기의 빈 밧줄은 비쳐 보인다.
-    let summit = world.place() == Place::Summit;
-    ui.rect(Vec2::ZERO, ui.size, rgba(0x050308, (seconds * 0.36).min(if summit { 0.45 } else { 0.9 })), 0.0);
+    // 화면은 어두운 색끼리 섞이지 않아, 비치는 정도가 숫자보다 크다.
+    ui.rect(Vec2::ZERO, ui.size, rgba(0x050308, (seconds * 0.36).min(0.9)), 0.0);
     let middle = ui.size.x / 2.0;
     let time = fill("걸린 시간 {0}   레벨 {1}   기절 {2}번", &[&clock(world.tick - (seconds / DT).round() as u32), &world.party.level, &world.faints]);
     let lines: [(&str, f32, u32); 14] = [
@@ -1636,9 +1635,8 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
         ("이제 그대는 쉬어라. 남은 밤은 우리가 지키마.", 40.0, GOLD),
     ];
     let mut y = ui.size.y - seconds * 58.0 * k;
-    // shortcut: 옛 이야기의 두 줄만 뺀다, 끝 층의 이름들은 갈래 E가 따로 쓴다.
-    for (n, (text, size, color)) in lines.into_iter().enumerate() {
-        if !(summit && matches!(n, 1 | 13)) && (-size * k..ui.size.y).contains(&y) && !text.is_empty() {
+    for (text, size, color) in lines {
+        if (-size * k..ui.size.y).contains(&y) && !text.is_empty() {
             // 작은 금박은 밝은 배경에서 흐려진다.
             if color == GOLD && size >= 40.0 {
                 gilded(ui, text, Vec2::new(middle, y), size * k, 1.0, Align::Center);

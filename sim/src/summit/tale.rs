@@ -13,7 +13,7 @@ const SPARK: crate::story::Speaker = Boss(Place::Crystal);
 
 pub(crate) const ENTER: &[Line] = &[
     ease(SPARK, "왔구려. 껴입은 것은 여기 벗어 두었소."),
-    say(Two, "무서워서 입은 돌이라 하셨습니다."),
+    say(Two, "가벼운 것은 떨어진다고 하셨습니다."),
     say(SPARK, "지금도 무섭소. 그러니 천천히 감아 주시오."),
 ];
 
@@ -48,7 +48,7 @@ const fn pleas(mate: crate::story::Speaker, me: crate::story::Speaker) -> [Line;
 }
 
 /// 놀이를 멈추지 않는 외침.
-const TIER: &[Line] = &[say(Two, "여기서도 한 번 받아 주셨다."), say(One, "세 번 다 네가 먼저 줄을 잡았다.")];
+const TIER: &[Line] = &[say(Two, "여기서도 한 번 받아 줬다."), say(One, "세 번 다 네가 먼저 줄을 잡았다.")];
 pub(crate) const SWAYS: &[Line] = &[say(Two, "흔들린다. 함께 쥐면 멎는다.")];
 /// 먼저 손을 뗀 사람의 짝이 한다.
 pub(crate) const AGAIN: [&[Line]; 2] = [&[ease(One, "괜찮다. 다시 잡자.")], &[ease(Two, "괜찮다. 다시 잡자.")]];
@@ -63,6 +63,37 @@ const WINDOWS: [&[Line]; 3] = [
 /// 다시 오르면 처음부터 묻고 답하는 말인지. 이름이 올라가기 시작하면 잊는다.
 pub(crate) fn fades(scene: Scene) -> bool {
     matches!(scene, Scene::Enter(Place::Summit) | Scene::Sight(Place::Summit, _) | Scene::Ask(_))
+}
+
+/// 이름을 끝까지 본 표. 다시 오른 사람은 이름을 넘길 수 있다. 저장에 남는다.
+const SEEN: Scene = Scene::Won(Place::Summit);
+/// 이름이 다 오른 뒤 어두워지는 틱.
+pub const FADE: u32 = 60;
+
+impl World {
+    pub fn credited(&self) -> bool {
+        self.told.contains(&SEEN)
+    }
+
+    /// 남은 이름을 건너뛰고 어두워진다. 처음에는 끝까지 본다.
+    pub fn hasten(&mut self) {
+        if self.place() == Place::Summit && self.credited() {
+            let now = self.tick - self.entered;
+            self.finished = self.finished.map(|t| t.min(now.saturating_sub(super::CREDITS - FADE)));
+        }
+    }
+
+    /// 이름이 다 올라갔으면, 시작 화면에서 이어 할 기록. 마지막으로 오르기 전의 마당이다.
+    pub fn close(&mut self) -> Option<crate::save::Save> {
+        let time = self.finished.filter(|_| self.place() == Place::Summit)?;
+        if self.tick - self.entered < time + super::CREDITS {
+            return None;
+        }
+        if !self.credited() {
+            self.told.push(SEEN);
+        }
+        Some(self.save())
+    }
 }
 
 /// 말하는 얼굴 대신 비추는 것. 반짝은 몸이 없어 바구니의 돌을 보고, 부탁은 마주 선 둘을 돌 너머에서 본다.
