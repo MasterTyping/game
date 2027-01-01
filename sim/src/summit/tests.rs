@@ -497,6 +497,11 @@ fn each_covers_the_other() {
     (0..120).for_each(|_| w.step([Input { stick: Vec2::ZERO, ..Input::IDLE }; 2]));
     assert_eq!(cover(&w)[0], 0);
     assert!(w.wick(1).min(w.wick(0)) < 0.3 && w.wick(0).max(w.wick(1)) == 1.0);
+    // 둘이 한꺼번에 눌러도 차례로 씌우고 제 줄로 돌아온다.
+    let mut w = on_deck(&[0, 1], &[HUNG, SEATED]);
+    assert!(run(&mut w, 900, |w, i| if hoist_of(w).stage >= Stage::Cover { Input::IDLE } else { w.bot(i) }, |w| hoist_of(w).stage == Stage::Cover));
+    (0..400).for_each(|n| w.step([grip(n % 20 == 1); 2]));
+    assert!(hoist_of(&w).stage >= Stage::Grip && (0..2).all(|i| feet(w.players[i].as_ref().unwrap()).distance(hoist::post(i).0) < 0.1), "{}", places(&w));
     let mut w = on_deck(&[1], &[HUNG, SEATED]);
     assert!(run(&mut w, 900, |w, i| if hoist_of(w).stage >= Stage::Cover { Input::IDLE } else { w.bot(i) }, |w| hoist_of(w).stage == Stage::Cover));
     (0..600).for_each(|_| w.step([Input::IDLE; 2]));
