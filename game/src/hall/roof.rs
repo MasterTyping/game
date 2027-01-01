@@ -27,5 +27,9 @@ const MOONLIT: Hall = Hall { dim: 1.9, out: [2.0, 2.0, 30.0, 30.0], ..OPEN };
 
 /// 그렝이의 옛 성. 벽은 `keep`이 모형으로 세운다. 마당만 하늘이 트였고, 지하실에는 두 사람의 등 말고는 빛이 거의 없다.
 pub const KEEP: [Hall; 6] = [WALLED, WALLED, WALLED, WALLED, DEEP, WALLED];
+/// 볕뉘의 첨탑. 벽은 `steeple`이 모형으로 세운다. 앞의 세 방은 탑 속이고 나머지는 새벽 하늘 밑이다.
+pub const STEEPLE: [Hall; 5] = [TOWER, TOWER, TOWER, Hall { pit: -116.0, ..OPEN }, Hall { pit: -130.0, ..OPEN }];
+// 성의 높은 데라 구름바다는 골짜기의 마을 밑에 있다(`sim::steeple::RISE`).
+const TOWER: Hall = Hall { pit: -116.0, dim: 1.9, ..OPEN };
 const WALLED: Hall = Hall { dim: 1.6, ..OPEN };
 const DEEP: Hall = Hall { dim: 1.1, ..OPEN };

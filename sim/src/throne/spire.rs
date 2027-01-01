@@ -62,11 +62,15 @@ pub fn ramp(from: Vec3, to: Vec3) -> Block {
     Block { center: from.midpoint(to) - rot * Vec3::Y * 0.5, half: Vec3::new(RAMP / 2.0, 0.5, line.length() / 2.0), rot, look: Look::Stage }
 }
 
-pub(super) const EXIT: f32 = CENTER.x + 20.0;
-pub(super) const DOOR: Vec3 = Vec3::new(CENTER.x + PORCH[0].x, 0.0, CENTER.z + PORCH[0].z - 2.6);
+/// 나가는 문의 x와 들어서는 문. 첨탑의 밑에서 잰다.
+pub(crate) const OUT: f32 = 20.0;
+pub(crate) const GATE: Vec3 = Vec3::new(PORCH[0].x, 0.0, PORCH[0].z - 2.6);
+pub(super) const EXIT: f32 = CENTER.x + OUT;
+pub(super) const DOOR: Vec3 = Vec3::new(CENTER.x + GATE.x, 0.0, CENTER.z + GATE.z);
 
-pub(super) fn build(l: &mut Level) {
-    let (c, v) = (CENTER, Vec3::new);
+/// 첨탑의 밑이 `c`인 무대. 왕관의 뾰족한 끝은 옥좌에만 있다.
+pub(crate) fn build(l: &mut Level, c: Vec3, place: Place, room: usize) {
+    let v = Vec3::new;
     let ground = |l: &mut Level, mid: Vec3, half: Vec3| l.wall(c + mid - half - Vec3::Y, c + mid + half, Look::Stage);
     ground(l, PORCH[0], PORCH[1]);
     ground(l, v(-20.8, 0.0, PORCH[0].z), v(1.4, 0.0, 2.5));
@@ -77,7 +81,7 @@ pub(super) fn build(l: &mut Level) {
         ground(l, mid, v(half.x, 0.0, half.y));
     }
     l.disc(c + Vec3::Y * ROOF, CROWN, 0.0, 3.0);
-    for at in points() {
+    for at in points().filter(|_| place == Place::Throne) {
         l.disc(c + at + Vec3::Y * 4.0, POINT[1], 0.0, 4.0);
         l.stage_mut().posts.push((c + at, POINT[1]));
     }
@@ -117,20 +121,20 @@ pub(super) fn build(l: &mut Level) {
     l.field(field(8..u32::MAX, Vec3::Y * ROOF, 0.0, round(BOW), None, vec![]));
     l.plot(c + PORCH[0], Shape::Box(Vec2::new(PORCH[1].x, PORCH[1].z)), 0..3);
 
-    let across = [ARENA, ARENA + WIDE];
+    let across = [c.x - 32.0, c.x - 32.0 + WIDE];
     // 단마다 바로 밑에서 받는다. 떨어져도 오르던 높이를 잃지 않는다.
     for top in [0.0, LANDINGS[0].0.y, LANDINGS[1].0.y, LANDINGS[2].0.y, ROOF] {
-        l.net(across, [CENTER.z - 48.0, CENTER.z + 80.0], top - 3.9);
+        l.net(across, [c.z - 48.0, c.z + 80.0], top - 3.9);
     }
     for at in [COURT + v(8.0, 0.8, 14.0), west.0 + v(-5.0, 0.8, 9.0), north.0 + v(9.0, 0.8, -5.0), east.0 + v(5.0, 0.8, -9.0), v(-12.0, ROOF + 0.8, 0.0)] {
         l.add_fruit(c + at, true);
     }
     let floor = l.floor_mut();
-    floor.boss = Some(Boss::new(Place::Throne, c + COURT + Vec3::Y * 1.7, 1.3, 4300.0));
+    floor.boss = Some(Boss::new(place, c + COURT + Vec3::Y * 1.7, 1.3, 4300.0));
     (floor.stage.hover, floor.stage.rest, floor.stage.center) = (1.7, 9, Some(c + COURT));
     floor.stage.gate = Some(c + v(22.0, ROOF, 0.0));
     // 들어서면 방의 안쪽에서 뜰과 첨탑과 둥근 벽을 올려다본다.
-    floor.reveals.push((super::SPIRE, View::fixed(c + v(-30.0, 6.0, 74.0), c + v(0.0, 20.0, 0.0))));
+    floor.reveals.push((room, View::fixed(c + v(-30.0, 6.0, 74.0), c + v(0.0, 20.0, 0.0))));
 }
 
 /// 마지막 문은 모두가 그 앞에 이만큼(틱) 가만히 서야 열린다. 발소리를 듣던 성이 마지막으로 고요를 듣는다.

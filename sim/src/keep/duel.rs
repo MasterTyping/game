@@ -5,7 +5,7 @@ use glam::{Quat, Vec3};
 
 use crate::boss::{Arena, Beat, Boss, Hazard, HazardKind, Prop, PropKind, Touch};
 use crate::camera::{Shot, View};
-use crate::castle::Floor;
+use crate::castle::{Floor, Place};
 use super::{FOOT, tale};
 use crate::tale::HANDS;
 use crate::heart;
@@ -206,11 +206,16 @@ pub fn stake(p: &Prop) -> bool {
     p.flung.is_none() && p.pos.y < STAKE
 }
 
-pub(crate) fn level(l: &mut Level) {
+/// 턱이 될 상자들을 땅에 묻어 둔다. 무대를 지을 때 한 번 부른다.
+pub(crate) fn quarry(l: &mut Level) {
     let size = Vec3::splat(0.5);
     let blocks = (0..MOST * 2).map(|_| l.wall(Vec3::Y * SUNK - size, Vec3::Y * SUNK + size, Look::Stage)).collect();
     let floor = l.floor_mut();
     floor.fort.duel.blocks = blocks;
+}
+
+pub(crate) fn level(l: &mut Level) {
+    quarry(l);
     // 옛 섬에 열리던 과일은 이 물 위에 어울리지 않는다.
     l.fruits.clear();
     let floor = l.floor_mut();
@@ -279,44 +284,10 @@ pub(crate) fn step(w: &mut World) {
             cues.push((7, b.pos + Vec3::Y));
         }
     }
-    let was = floor.fort.duel.sills;
-    let mut sills = was;
-    for s in &mut sills {
-        let blocked = s.is_some_and(|s| s.ticks == LINED && feet.iter().any(|&p| s.gap(p) < RADIUS + 0.3));
-        *s = s.map(|s| Sill { ticks: s.ticks + u32::from(!blocked), ..s }).filter(|s| s.ticks < LINED + STAND + RISE && alive && (!moving || s.ticks > LINED));
-        if let Some(s) = s.as_mut().filter(|s| s.ticks > LINED) {
-            // 그가 지나가려 하거나 자리를 옮기면 제 손으로 세운 턱은 내려앉는다.
-            if moving || !rams(b) && s.gap(b.pos) < 1.2 {
-                s.ticks = s.ticks.max(LINED + STAND);
-            }
-        }
-    }
-    // 겹친 동작으로도 세운다. 세기만큼 40틱 사이를 두고 하나씩이고, 돌아서서 다시 밀 때는 다시 세운다.
-    let acts = [(b.act, b.level, b.ticks)].into_iter().chain(b.over.iter().map(|o| (o.act, o.level, if b.act == RUSH { b.ticks } else { o.ticks })));
-    let due = acts.filter(|a| a.0 == SILL).filter_map(|a| Some((a.1, a.2.checked_sub(lays(b, a.1))?))).find(|a| a.1 % LINED == 1 && a.1 / LINED < a.0).map(|a| a.1 / LINED);
-    if let Some(n) = due.filter(|_| b.dazed == 0 && fighting) && !feet.is_empty() {
-        // 밀고 올 때는 겨눈 사람의 앞이고, 아니면 사람마다 돌아가며 세운다.
-        let near = feet.iter().copied().min_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos))).filter(|_| b.act == RUSH);
-        let sill = lay(&floor.stage, near.unwrap_or(feet[n as usize % feet.len()]), &feet, b.pos);
-        if let Some(free) = sills.iter_mut().find(|s| s.is_none()) {
-            *free = sill;
-        }
-    }
-    cues.extend(sills.iter().flatten().filter(|s| s.ticks == LINED + 1).map(|s| (3, s.at)));
-    // 뒤에 숨은 사람에게 오는 것을 턱이 막아 준다.
-    for h in floor.hazards.iter_mut().filter(|h| h.kind == HazardKind::Orb) {
-        if sills.iter().flatten().any(|s| s.risen() == 1.0 && s.gap(h.pos) < 0.2) {
-            h.life = 0;
-        }
-    }
-    // 밀고 오다 제 턱에 박히면 비틀거리고 그 턱은 내려앉는다.
-    if rams(b) && let Some(s) = sills.iter_mut().flatten().find(|s| s.risen() == 1.0 && s.gap(b.pos) < b.radius) {
-        s.ticks = LINED + STAND;
-        b.daze(CRASH);
-        cues.push((4, b.pos + b.facing));
-    }
+    cues.extend(raise(w, SILL, moving));
+    let floor = w.level.floor_mut();
+    let Some(b) = &floor.boss else { return };
     let (dazed, guard) = (b.dazed, b.guard);
-    floor.fort.duel.sills = sills;
     // 도르래와 먹줄은 멈춘 사람이 곁에 있는 동안 멎어 있다.
     let mut held = floor.fort.duel.held;
     let guards = || floor.props.iter().filter(|p| p.kind.guards());
@@ -338,6 +309,61 @@ pub(crate) fn step(w: &mut World) {
     if guard && dazed == 0 && floor.props.iter().filter(|p| p.kind.guards()).all(|p| p.down > 0) {
         cues.push((6, floor.boss.as_ref().map_or(Vec3::ZERO, |b| b.pos)));
     }
+    for (n, at) in cues {
+        w.notify(Event::Cue(8 * (FOOT as u8 + 1) + n), at);
+    }
+    if fighting && let Some((_, lines)) = tale::TURNS.iter().find(|t| t.0 == phase) {
+        tale::call(w, lines);
+    }
+}
+
+/// 곱자로 세운 턱을 한 틱 보내고, 솟은 데와 들이받은 데를 돌려준다. 첨탑의 볕뉘도 같은 턱을 세운다. `sill`은 그 싸움에서 세우는 동작의 번호이고, `moving`은 자리를 옮기는 중인지다.
+pub(crate) fn raise(w: &mut World, sill: u32, moving: bool) -> Vec<(u8, Vec3)> {
+    let feet: Vec<Vec3> = w.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos).collect();
+    let mut cues = vec![];
+    let floor = w.level.floor_mut();
+    let Some(b) = &mut floor.boss else { return cues };
+    let alive = b.hp > 0.0;
+    let fighting = b.awake && alive;
+    // 밀고 오는 것은 그렝이뿐이다. 다른 싸움에서는 같은 번호가 다른 동작이다.
+    let rush = b.kind == Place::Keep && b.act == RUSH;
+    let was = floor.fort.duel.sills;
+    let mut sills = was;
+    for s in &mut sills {
+        let blocked = s.is_some_and(|s| s.ticks == LINED && feet.iter().any(|&p| s.gap(p) < RADIUS + 0.3));
+        *s = s.map(|s| Sill { ticks: s.ticks + u32::from(!blocked), ..s }).filter(|s| s.ticks < LINED + STAND + RISE && alive && (!moving || s.ticks > LINED));
+        if let Some(s) = s.as_mut().filter(|s| s.ticks > LINED) {
+            // 그가 지나가려 하거나 자리를 옮기면 제 손으로 세운 턱은 내려앉는다.
+            if moving || !(rush && rams(b)) && s.gap(b.pos) < 1.2 {
+                s.ticks = s.ticks.max(LINED + STAND);
+            }
+        }
+    }
+    // 겹친 동작으로도 세운다. 세기만큼 40틱 사이를 두고 하나씩이고, 돌아서서 다시 밀 때는 다시 세운다.
+    let acts = [(b.act, b.level, b.ticks)].into_iter().chain(b.over.iter().map(|o| (o.act, o.level, if rush { b.ticks } else { o.ticks })));
+    let due = acts.filter(|a| a.0 == sill).filter_map(|a| Some((a.1, a.2.checked_sub(if rush { lays(b, a.1) } else { 0 })?))).find(|a| a.1 % LINED == 1 && a.1 / LINED < a.0).map(|a| a.1 / LINED);
+    if let Some(n) = due.filter(|_| b.dazed == 0 && fighting) && !feet.is_empty() {
+        // 밀고 올 때는 겨눈 사람의 앞이고, 아니면 사람마다 돌아가며 세운다.
+        let near = feet.iter().copied().min_by(|p, q| p.distance(b.pos).total_cmp(&q.distance(b.pos))).filter(|_| rush);
+        let laid = lay(&floor.stage, near.unwrap_or(feet[n as usize % feet.len()]), &feet, b.pos);
+        if let Some(free) = sills.iter_mut().find(|s| s.is_none()) {
+            *free = laid;
+        }
+    }
+    cues.extend(sills.iter().flatten().filter(|s| s.ticks == LINED + 1).map(|s| (3, s.at)));
+    // 뒤에 숨은 사람에게 오는 것을 턱이 막아 준다.
+    for h in floor.hazards.iter_mut().filter(|h| h.kind == HazardKind::Orb) {
+        if sills.iter().flatten().any(|s| s.risen() == 1.0 && s.gap(h.pos) < 0.2) {
+            h.life = 0;
+        }
+    }
+    // 밀고 오다 제 턱에 박히면 비틀거리고 그 턱은 내려앉는다.
+    if rush && rams(b) && let Some(s) = sills.iter_mut().flatten().find(|s| s.risen() == 1.0 && s.gap(b.pos) < b.radius) {
+        s.ticks = LINED + STAND;
+        b.daze(CRASH);
+        cues.push((4, b.pos + b.facing));
+    }
+    floor.fort.duel.sills = sills;
     let blocks = floor.fort.duel.blocks.clone();
     for (n, pair) in blocks.chunks(2).enumerate() {
         for (k, &block) in pair.iter().enumerate() {
@@ -351,12 +377,7 @@ pub(crate) fn step(w: &mut World) {
             }
         }
     }
-    for (n, at) in cues {
-        w.notify(Event::Cue(8 * (FOOT as u8 + 1) + n), at);
-    }
-    if fighting && let Some((_, lines)) = tale::TURNS.iter().find(|t| t.0 == phase) {
-        tale::call(w, lines);
-    }
+    cues
 }
 
 /// 자리를 옮기는 그가 다음으로 디딜 데. 앞 자리에서는 가운데의 구멍을 돌아 다리의 머리로 가고, 거기서부터는 사람과 같은 길을 건넌다.
@@ -374,9 +395,9 @@ fn road(stage: &Stage, at: Vec3, bridged: bool) -> Vec3 {
     stage.guide(at).unwrap_or_else(|| berth(next)).with_y(at.y)
 }
 
-/// 겹친 턱에 먹줄을 긋기 시작하는 틱. 밀고 올 때는 마지막 턱이 길을 굳히는 틱에 그어져, 비켜난 사람 대신 제가 들이받는다.
+/// 밀고 올 때 턱에 먹줄을 긋기 시작하는 틱. 마지막 턱이 길을 굳히는 틱에 그어져, 비켜난 사람 대신 제가 들이받는다.
 fn lays(b: &Boss, level: u32) -> u32 {
-    if b.act == RUSH { (heart::wind_up(b) + WIND_UP - LOCK).saturating_sub(LINED * (level - 1)) } else { 0 }
+    (heart::wind_up(b) + WIND_UP - LOCK).saturating_sub(LINED * (level - 1))
 }
 
 /// `prey`의 앞에 세울 턱. 두 팔이 사람을 비켜 `from` 쪽으로 벌어져 사람은 늘 트인 쪽에 있다. 팔이 땅 밖이나 기둥으로 나가지 않는 데를 찾고, 없으면 세우지 않는다.

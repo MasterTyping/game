@@ -56,6 +56,11 @@ pub const TOP: Vec3 = Vec3::new(CENTER.x + 4.6, CROWN, 0.0);
 
 /// 계단의 처음에서 `s`만큼 간 자리와 각도. 한 바퀴, 평평한 단, 한 바퀴, 평평한 끝의 차례다.
 pub fn stair(side: usize, s: f32) -> (Vec3, Quat) {
+    stair_at(CENTER, side, s)
+}
+
+/// `c`에 선 기둥을 감는 계단의 자리.
+pub fn stair_at(c: Vec3, side: usize, s: f32) -> (Vec3, Quat) {
     let turn = CELL * CELLS as f32;
     let (from, high, rise) = match s {
         s if s < turn => (0.0, 0.0, HEART / turn),
@@ -63,11 +68,11 @@ pub fn stair(side: usize, s: f32) -> (Vec3, Quat) {
         s if s < turn * 2.0 + CELL => (turn + CELL, HEART, HEART / turn),
         _ => (turn * 2.0 + CELL, CROWN, 0.0),
     };
-    Coil { axis: CENTER + Vec3::Y * high, start: START[side] + from / ROUND, rise, round: ROUND }.at(s - from)
+    Coil { axis: c + Vec3::Y * high, start: START[side] + from / ROUND, rise, round: ROUND, side: 0.0, hand: 1.0 }.at(s - from)
 }
 
 /// `owner`의 `rank`째 길이 시작하는 계단과 거리. 심장을 건너는 길은 `None`이다. 심장을 건너면 짝이 오르던 쪽의 계단이다.
-fn place(owner: usize, rank: usize) -> Option<(usize, f32)> {
+pub(crate) fn place(owner: usize, rank: usize) -> Option<(usize, f32)> {
     match rank {
         7 => None,
         n if n < 7 => Some((owner, n as f32 * CELL)),
@@ -102,11 +107,11 @@ fn part(l: &mut Level, owner: usize, (at, turn): (Vec3, Quat), long: f32, half: 
 }
 
 /// 축을 두른 벽. `open`이 참인 쪽은 비운다. 쪽의 가운데는 22.5도의 홀수 반 배다.
-fn wall(l: &mut Level, [inner, outer]: [f32; 2], [low, high]: [f32; 2], look: Look, open: impl Fn(f32) -> bool) {
+fn wall(l: &mut Level, c: Vec3, [inner, outer]: [f32; 2], [low, high]: [f32; 2], look: Look, open: impl Fn(f32) -> bool) {
     for angle in (0..16).map(|n| (n as f32 + 0.5) * FRAC_PI_8).filter(|a| !open(*a)) {
         let half = Vec3::new((outer - inner) / 2.0, (high - low) / 2.0, outer * (FRAC_PI_8 / 2.0).tan());
         let rot = Quat::from_rotation_y(-angle);
-        l.blocks.push(Block { center: CENTER + rot * Vec3::X * (inner + outer) / 2.0 + Vec3::Y * low.midpoint(high), half, rot, look });
+        l.blocks.push(Block { center: c + rot * Vec3::X * (inner + outer) / 2.0 + Vec3::Y * low.midpoint(high), half, rot, look });
     }
 }
 
@@ -118,88 +123,17 @@ pub(super) fn build(l: &mut Level) {
     l.ground([west, c.x - RING + 0.6], [-4.0, 4.0]);
     l.disc(c, RING, CASE - 0.6, 1.2);
     // 둥근 벽. 문간만 트였다.
-    wall(l, [SHAFT, SHAFT + 1.0], [-12.0, 60.0], Look::Unseen, |a| (a - std::f32::consts::PI).abs() < 0.3);
+    wall(l, c, [SHAFT, SHAFT + 1.0], [-12.0, 60.0], Look::Unseen, |a| (a - std::f32::consts::PI).abs() < 0.3);
     for (from, to) in [(v(west - 1.0, -12.0, -9.0), v(west, 60.0, 9.0)), (v(west, -12.0, -9.0), v(west + 4.0, 60.0, -4.6)), (v(west, -12.0, 4.6), v(west + 4.0, 60.0, 9.0))] {
         l.wall(from, to, Look::Unseen);
     }
-    // 오르간의 배와, 두 문이 난 가슴과 지붕.
-    let front = |a: f32| (a.rem_euclid(TAU / 2.0) - FRAC_PI_2).abs() < FRAC_PI_8;
-    wall(l, [CASE - 0.9, CASE], [-1.0, HEART], Look::Stage, |_| false);
-    // 심장에서 빠진 사람이 들어가 있는 돌판 위에 서지 않게 배의 속을 채운다.
-    wall(l, [5.0, CASE - 0.8], [-1.0, HEART - 1.0], Look::Unseen, |_| false);
-    wall(l, [CASE - 0.9, CASE], [HEART, CROWN - 1.0], Look::Stage, front);
-    wall(l, [CASE - 0.9, CASE], [HEART + 5.6, CROWN - 1.0], Look::Stage, |a| !front(a));
-    l.disc(c + Vec3::Y * CROWN, STAIR[0] + 0.1, 0.0, 1.0);
-    wall(l, [CASE - 1.4, CASE], [CROWN, CROWN + 10.0], Look::Stage, |a| !(CREST[0]..CREST[1]).contains(&if a > TAU / 2.0 { a - TAU } else { a }));
+    core(l, c);
+    wall(l, c, [CASE - 1.4, CASE], [CROWN, CROWN + 10.0], Look::Stage, |a| !(CREST[0]..CREST[1]).contains(&if a > TAU / 2.0 { a - TAU } else { a }));
     l.wall(CONSOLE + v(-1.15, 0.0, -1.8), CONSOLE + v(0.1, 2.6, 1.8), Look::Stage);
     l.blocks.push(Block { center: FALLEN + Vec3::Y * 0.42, half: v(2.3, 0.42, 0.42), rot: Quat::from_rotation_y(-FALLEN_TURN), look: Look::Stage });
-    // 심장의 양 끝 바닥과, 다리가 나오는 양옆의 바람 궤짝.
-    for side in [-1.0f32, 1.0] {
-        let (near, far) = (side * SILL, side * (STAIR[0] + 0.1));
-        l.wall(c + v(-3.3, HEART - 1.0, near.min(far)), c + v(3.3, HEART, near.max(far)), Look::Stage);
-        l.wall(c + v((side * 3.3).min(side * 7.2), HEART - 4.0, -SILL - 0.6), c + v((side * 3.3).max(side * 7.2), HEART + 2.2, SILL + 0.6), Look::Stage);
-    }
-
+    heart(l, c);
+    flights(l, c, SUNG, true);
     let turn = CELL * CELLS as f32;
-    let whole = |s: f32| s < CELL || (turn..turn + CELL * 2.0).contains(&s) || s >= turn * 2.0 + CELL;
-    let steps = ((turn * 2.0 + CELL * 2.0) / PART) as usize;
-    for (side, s) in (0..2).flat_map(|side| (0..steps).map(move |n| (side, (n as f32 + 0.5) * PART))).filter(|(_, s)| whole(*s)) {
-        let (at, tilt) = stair(side, s);
-        // 비탈과 단이 만나는 데서는 네모의 모서리가 턱이 되어 발에 걸린다. 잘게 나누어 턱을 없앤다.
-        for n in [-1.0, 0.0, 1.0] {
-            let inward = n * DEEP / 3.0;
-            slab(l, (at + tilt * Vec3::Z * inward, tilt), (ROUND - inward + DEEP / 6.0) * (PART / 2.0 / ROUND).tan() + 0.01, DEEP / 6.0 + 0.01);
-        }
-    }
-
-    let first = l.floor_mut().throne.lanes.len();
-    let at = |owner: usize, rank: usize| first + rank * 2 + owner;
-    for (rank, owner) in (0..RANKS).flat_map(|r| [(r, 0), (r, 1)]) {
-        let base = l.switches.len();
-        let mut lane = match place(owner, rank) {
-            Some((side, s)) => {
-                let (from, _) = stair(side, s);
-                let climbs = Coil { axis: c.with_y(from.y), start: START[side] + s / ROUND, rise: HEART / turn, round: ROUND };
-                let mut lane = Lane::new(owner, from, Vec3::ZERO, CELL, base);
-                lane.coil = Some(climbs);
-                lane
-            }
-            None => {
-                let way = [Vec3::Z, Vec3::NEG_Z][owner];
-                Lane::new(owner, c + v([-BRIDGE, BRIDGE][owner], HEART, 0.0) - way * CELL, way, CELL, base)
-            }
-        };
-        lane.rank = Some(rank);
-        l.switch(SwitchKind::Landing, SUNG, lane.at(CELL - 1.0).0);
-        // 짝이 다음에 디딜 칸. 심장에서는 다리의 가운데 네 조각이다.
-        lane.parts = match place(1 - owner, rank) {
-            Some((side, s)) => {
-                let refuge = stair(side, if s < turn { CELL / 2.0 } else { turn + CELL / 2.0 }).0;
-                let high = s > turn;
-                let gap = |n: &usize| !(high && *n == 2);
-                (0..(CELL / PART) as usize).filter(gap).map(|n| part(l, owner, stair(side, s + CELL + (n as f32 + 0.5) * PART), LONG, DEEP / 2.0, refuge)).collect()
-            }
-            None => {
-                let way = [Vec3::NEG_Z, Vec3::Z][owner];
-                let mid = c + v([BRIDGE, -BRIDGE][owner], HEART, 0.0);
-                let turned = Lane::new(1 - owner, mid, way, CELL, 0).at(0.0).1;
-                (0..4).map(|n| part(l, owner, (mid + way * (n as f32 - 1.5) * PART, turned), PART / 2.0, HALF, mid - way * (SILL + 1.6))).collect()
-            }
-        };
-        l.floor_mut().throne.lanes.push(lane);
-    }
-    // 저마다의 발자국이 어느 조각에 박히는지.
-    for (rank, owner) in (0..RANKS).flat_map(|r| [(r, 0), (r, 1)]) {
-        let lanes = &l.floor_mut().throne.lanes;
-        let sets = |maker: &Lane| maker.parts.iter().map(|p| Some(p.0)).collect::<Vec<_>>();
-        let under = match rank {
-            0 | 8 => vec![],
-            7 => { let four = sets(&lanes[at(1 - owner, 7)]); vec![None, None, four[0], four[1]] }
-            n if n < 7 => sets(&lanes[at(1 - owner, n - 1)]),
-            n => { let three = sets(&lanes[at(1 - owner, n - 1)]); vec![three[0], three[1], None, three[2]] }
-        };
-        l.floor_mut().throne.lanes[at(owner, rank)].under = under;
-    }
 
     // 계단의 가운데와, 뛰어 넘는 빈자리 위와, 심장의 다리 위의 동전.
     let coins = (0..2).flat_map(|side| [12.0, 28.0, 44.0, 60.0, 85.0, 101.0, 117.0, 133.0].map(|s| (side, s)));
@@ -226,6 +160,92 @@ pub(super) fn build(l: &mut Level) {
     let opening = View::Rail { run: [Vec3::ZERO; 2], eye: [c + v(-13.0, 2.6, 3.4), c + v(-19.5, 7.5, 6.5)], look: [c + v(-8.0, 2.2, 0.0), c + v(0.0, 14.5, 0.0)], lens: 64.0 };
     l.floor_mut().reveals.push((1, opening));
     l.beat(SUNG, 90, View::glide([c + v(-20.5, CROWN + 11.0, 0.0), c + v(-18.0, CROWN + 9.0, 0.0)], [c + v(-1.0, CROWN, 0.0), c + v(1.0, CROWN + 1.0, 0.0)]));
+}
+
+/// 가운데에 선 기둥: 속이 찬 배와, 두 문이 난 가슴과, 지붕.
+pub(crate) fn core(l: &mut Level, c: Vec3) {
+    let front = |a: f32| (a.rem_euclid(TAU / 2.0) - FRAC_PI_2).abs() < FRAC_PI_8;
+    wall(l, c, [CASE - 0.9, CASE], [-1.0, HEART], Look::Stage, |_| false);
+    // 심장에서 빠진 사람이 들어가 있는 돌판 위에 서지 않게 배의 속을 채운다.
+    wall(l, c, [5.0, CASE - 0.8], [-1.0, HEART - 1.0], Look::Unseen, |_| false);
+    wall(l, c, [CASE - 0.9, CASE], [HEART, CROWN - 1.0], Look::Stage, front);
+    wall(l, c, [CASE - 0.9, CASE], [HEART + 5.6, CROWN - 1.0], Look::Stage, |a| !front(a));
+    l.disc(c + Vec3::Y * CROWN, STAIR[0] + 0.1, 0.0, 1.0);
+}
+
+/// 심장의 양 끝 바닥과, 다리가 나오는 양옆의 바람 궤짝.
+pub(crate) fn heart(l: &mut Level, c: Vec3) {
+    let v = Vec3::new;
+    for side in [-1.0f32, 1.0] {
+        let (near, far) = (side * SILL, side * (STAIR[0] + 0.1));
+        l.wall(c + v(-3.3, HEART - 1.0, near.min(far)), c + v(3.3, HEART, near.max(far)), Look::Stage);
+        l.wall(c + v((side * 3.3).min(side * 7.2), HEART - 4.0, -SILL - 0.6), c + v((side * 3.3).max(side * 7.2), HEART + 2.2, SILL + 0.6), Look::Stage);
+    }
+}
+
+/// 기둥을 감는 두 계단과 두 사람의 길. 길을 다 걸으면 `group`이 켜진다. `gaps`면 윗바퀴의 칸마다 한 조각이 빈다.
+pub(crate) fn flights(l: &mut Level, c: Vec3, group: usize, gaps: bool) {
+    let v = Vec3::new;
+    let turn = CELL * CELLS as f32;
+    let whole = |s: f32| s < CELL || (turn..turn + CELL * 2.0).contains(&s) || s >= turn * 2.0 + CELL;
+    let steps = ((turn * 2.0 + CELL * 2.0) / PART) as usize;
+    for (side, s) in (0..2).flat_map(|side| (0..steps).map(move |n| (side, (n as f32 + 0.5) * PART))).filter(|(_, s)| whole(*s)) {
+        let (at, tilt) = stair_at(c, side, s);
+        // 비탈과 단이 만나는 데서는 네모의 모서리가 턱이 되어 발에 걸린다. 잘게 나누어 턱을 없앤다.
+        for n in [-1.0, 0.0, 1.0] {
+            let inward = n * DEEP / 3.0;
+            slab(l, (at + tilt * Vec3::Z * inward, tilt), (ROUND - inward + DEEP / 6.0) * (PART / 2.0 / ROUND).tan() + 0.01, DEEP / 6.0 + 0.01);
+        }
+    }
+
+    let first = l.floor_mut().throne.lanes.len();
+    let at = |owner: usize, rank: usize| first + rank * 2 + owner;
+    for (rank, owner) in (0..RANKS).flat_map(|r| [(r, 0), (r, 1)]) {
+        let base = l.switches.len();
+        let mut lane = match place(owner, rank) {
+            Some((side, s)) => {
+                let (from, _) = stair_at(c, side, s);
+                let climbs = Coil { axis: c.with_y(from.y), start: START[side] + s / ROUND, rise: HEART / turn, round: ROUND, side: 0.0, hand: 1.0 };
+                let mut lane = Lane::new(owner, from, Vec3::ZERO, CELL, base);
+                lane.coil = Some(climbs);
+                lane
+            }
+            None => {
+                let way = [Vec3::Z, Vec3::NEG_Z][owner];
+                Lane::new(owner, c + v([-BRIDGE, BRIDGE][owner], HEART, 0.0) - way * CELL, way, CELL, base)
+            }
+        };
+        lane.rank = Some(rank);
+        l.switch(SwitchKind::Landing, group, lane.at(CELL - 1.0).0);
+        // 짝이 다음에 디딜 칸. 심장에서는 다리의 가운데 네 조각이다.
+        lane.parts = match place(1 - owner, rank) {
+            Some((side, s)) => {
+                let refuge = stair_at(c, side, if s < turn { CELL / 2.0 } else { turn + CELL / 2.0 }).0;
+                let high = s > turn;
+                let gap = |n: &usize| !(gaps && high && *n == 2);
+                (0..(CELL / PART) as usize).filter(gap).map(|n| part(l, owner, stair_at(c, side, s + CELL + (n as f32 + 0.5) * PART), LONG, DEEP / 2.0, refuge)).collect()
+            }
+            None => {
+                let way = [Vec3::NEG_Z, Vec3::Z][owner];
+                let mid = c + v([BRIDGE, -BRIDGE][owner], HEART, 0.0);
+                let turned = Lane::new(1 - owner, mid, way, CELL, 0).at(0.0).1;
+                (0..4).map(|n| part(l, owner, (mid + way * (n as f32 - 1.5) * PART, turned), PART / 2.0, HALF, mid - way * (SILL + 1.6))).collect()
+            }
+        };
+        l.floor_mut().throne.lanes.push(lane);
+    }
+    // 저마다의 발자국이 어느 조각에 박히는지.
+    for (rank, owner) in (0..RANKS).flat_map(|r| [(r, 0), (r, 1)]) {
+        let lanes = &l.floor_mut().throne.lanes;
+        let sets = |maker: &Lane| maker.parts.iter().map(|p| Some(p.0)).collect::<Vec<_>>();
+        let under = match rank {
+            0 | 8 => vec![],
+            7 => { let four = sets(&lanes[at(1 - owner, 7)]); vec![None, None, four[0], four[1]] }
+            n if n < 7 || !gaps => sets(&lanes[at(1 - owner, n - 1)]),
+            n => { let three = sets(&lanes[at(1 - owner, n - 1)]); vec![three[0], three[1], None, three[2]] }
+        };
+        l.floor_mut().throne.lanes[at(owner, rank)].under = under;
+    }
 }
 
 /// 윗바퀴에서 헛디딘 사람은 이만큼(m) 떨어지면 받아 올린다. 아래를 도는 짝의 계단에 떨어지면 먼 길을 되돌아와야 하기 때문이다.

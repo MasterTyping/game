@@ -235,7 +235,7 @@ fn duel(place: Place) -> Shot {
         // 걸어 다니는 몸이라 높이 뜬 도둑보다 가까이서 본다.
         Place::Keep => Shot { back: 13.5, up: 7.4, ahead: 6.0, lens: 65.0, ..shot },
         // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
-        Place::Heart | Place::Throne => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
+        Place::Heart | Place::Throne | Place::Steeple => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
         // 너새의 손과 거기서 늘어진 줄이 위쪽 상태판 밑으로 내려오게 몸보다 위를 비추고, 돌단에 가리지 않게 내려다본다. 둘을 함께 담을 때 적은 높이를 지키는 것은 `ahead`가 0보다 작은 화면뿐이다.
         // 당목도 크고 무거운 몸이 옆모습으로 서야 하므로 같은 화면이다. 짝이 밟을 사슬 발판이 매듭의 자리에 든다.
         Place::Roof | Place::Belfry => Shot { back: 13.2, up: 9.0, ahead: -0.1, aim: 2.5, lens: 66.0, ..shot },
@@ -664,6 +664,8 @@ pub struct Camera {
     going: Vec3,
     /// 옆벽에서 비켜선 만큼.
     aside: Vec3,
+    /// 첨탑에서 머리 위와 눈 사이가 트인 비율. 얇은 디딤판이 스칠 때 눈이 튀지 않게 천천히 따라간다.
+    gap: f32,
     /// 모형 성에서 올려다볼 거인과, 그를 담으려고 몸을 가운데 두고 옆으로 돌고 위로 든 각(라디안).
     giant: Option<Vec3>,
     gaze: Vec2,
@@ -697,7 +699,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, giant: None, gaze: Vec2::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, gap: 1.0, giant: None, gaze: Vec2::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -863,7 +865,9 @@ impl Camera {
             let right = dir.cross(Vec3::Y);
             let [left, right_gap] = [-right, right].map(|side| level.gap(pose.eye, side * ASIDE).min(level.gap(head, side * ASIDE)));
             let aside = right * ASIDE * if left < 1.0 && right_gap < 1.0 { (right_gap - left) / 2.0 } else { right_gap - left };
-            self.aside += (aside - self.aside) * ease(0.1);
+            // 첨탑의 좁은 속에서는 옆벽이 금세 바뀐다. 비켜서는 것이 눈에 튀지 않게 한다.
+            let soft = !snap && level.floor.as_ref().is_some_and(|f| f.place == Place::Steeple);
+            self.aside += ((aside - self.aside) * ease(0.1)).clamp_length_max(if soft { 0.12 } else { f32::MAX });
             pose.eye += self.aside;
             if let View::Chase { way: Way::Stairs(_), .. } = view {
                 // 벽에 등을 대면 가장 가까이 다가간 눈도 벽 속이다. 머리 위에서 벽까지만 물러선다.
@@ -872,7 +876,11 @@ impl Camera {
                 let (chest, up) = (head - Vec3::Y * CLEARANCE, over.y - head.y + CLEARANCE + UNDER_LID);
                 let over = if up > UNDER_LID { chest + Vec3::Y * (level.gap(chest, Vec3::Y * up) * up - UNDER_LID).max(0.0) } else { over };
                 pose.eye.y = over.y;
-                pose.eye = over + (pose.eye - over) * level.sight(over, pose.eye);
+                let (open, off) = (level.sight(over, pose.eye), pose.eye - over);
+                let next = self.gap + (open - self.gap).clamp(-0.10, 0.05);
+                let walled = || level.blocks.iter().any(|b| b.solid() && b.push_out(over + off * next, 0.15).is_some());
+                self.gap = if soft && !(open < next && walled()) { next } else { open };
+                pose.eye = over + off * self.gap;
             }
         } else {
             if let (View::Chase { way: Way::Hall(_), .. }, Some(f)) = (view, &level.floor) {
@@ -1238,7 +1246,7 @@ impl World {
             camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || zones[i] != camera.zone) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
             // 바뀐 뒤에도 잡고 있으면 예전 방향을 지키되, 도는 화면에서는 함께 돈다.
             // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다. 종탑에서는 미끄러지는 화면도 길이 가는 쪽을 본다.
-            camera.held &= camera.free.is_none() && !matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep) && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
+            camera.held &= camera.free.is_none() && !matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
             // 종탑의 멎은 화면에서는 저마다 화면이 바라보는 곳의 벽 쪽이 앞이다. 앞만 눌러도 길의 끝에 닿는다.
             if let (Place::Belfry, Some(View::Fixed(pose))) = (self.place(), own) {
@@ -1246,6 +1254,10 @@ impl World {
             }
             // 옛 성의 고리에서는 화면이 갱 건너를 비스듬히 보아도 스틱은 길을 따른다.
             if let (Place::Keep, Some(View::Chase { .. }), None) = (self.place(), own, camera.free) && let Some(ahead) = crate::keep::ring::ahead(spot(p), p.held.stick.y) {
+                camera.heading = ahead;
+            }
+            // 첨탑의 길은 굽이가 많다. 화면이 둘의 가운데를 보아도 스틱은 저마다의 길을 따른다.
+            if let (Place::Steeple, Some(View::Chase { .. }), None) = (self.place(), own, camera.free) && let Some(ahead) = crate::steeple::heading(self, i) {
                 camera.heading = ahead;
             }
             // 조금 돌린 동안에는 여전히 좌우로 걷는다.
@@ -1419,7 +1431,7 @@ mod tests {
     /// 설 수 있는 자리에서 두 번 뛰어도 화면이 돌지 않는다. 경계는 뛰어 닿는 높이보다 위에 있다.
     #[test]
     fn no_jump_turns_the_view() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             let solid: Vec<&Block> = level.blocks.iter().filter(|b| b.solid()).collect();
@@ -1428,12 +1440,12 @@ mod tests {
                 for (x, z) in steps(b.half.x).flat_map(|x| steps(b.half.z).map(move |z| (x, z))) {
                     let off = Vec3::new(x, b.half.y + 0.51, z);
                     // 우물 마당과, 문이 비스듬한 셋째 방과 둥근 넷째 방은 큰 상자까지 돌아가 있어, 돌리지 않으면 허공을 잰다.
-                    let p = b.center + if matches!(place, Place::Well | Place::Belfry | Place::Glass | Place::Keep) || place == Place::Roof && floor.room(b.center) >= 2 { b.rot * off } else { off };
+                    let p = b.center + if matches!(place, Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) || place == Place::Roof && floor.room(b.center) >= 2 { b.rot * off } else { off };
                     let Some(here) = floor.zone(p, None).filter(|_| solid.iter().all(|c| c.push_out(p, 0.45).is_none())) else { continue };
                     if place == Place::Roof && nearest(crate::roof::track(p), p).1.distance(p) > 6.0 {
                         continue;
                     }
-                    if place == Place::Belfry && crate::belfry::off(&floor, p) > 2.0 || place == Place::Glass && crate::glass::off(&floor, p) > 2.0 || place == Place::Keep && crate::keep::off(&floor, p) > 2.0 {
+                    if place == Place::Belfry && crate::belfry::off(&floor, p) > 2.0 || place == Place::Glass && crate::glass::off(&floor, p) > 2.0 || place == Place::Keep && crate::keep::off(&floor, p) > 2.0 || place == Place::Steeple && crate::steeple::off(p) > 2.0 {
                         continue;
                     }
                     // 마당에서 계단으로 뛰어오르면 계단을 따라 돈다. 우물 마당은 길 위에서 뛸 때만 본다.
@@ -1450,7 +1462,7 @@ mod tests {
                     // 우물 마당은 보던 쪽으로 길의 차례를 고르므로 뛰기 전에 보던 쪽에서 잰다.
                     let before = floor.zones[here].view.dir(p);
                     let after = floor.zones[there].view;
-                    let turned = before.angle_between(if matches!(place, Place::Well | Place::Belfry | Place::Glass | Place::Keep) { after.turn(top, before) } else { after.dir(top) }).to_degrees();
+                    let turned = before.angle_between(if matches!(place, Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) { after.turn(top, before) } else { after.dir(top) }).to_degrees();
                     assert!(turned < 40.0, "{place:?} {} {p} {here}->{there} {turned:.0}도", floor.room(p));
                 }
             }
@@ -1474,7 +1486,7 @@ mod tests {
     /// 화면의 수는 방과, 둘이 함께 보겠다고 적은 구역이 정한다. 그 밖에는 붙어 있든 끝에서 끝까지 벌어지든 바뀌지 않는다.
     #[test]
     fn distance_never_changes_the_number_of_screens() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
             for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
@@ -1521,7 +1533,7 @@ mod tests {
     /// 한 화면인 방은 설 수 있는 곳이 모두 그 화면에 들어온다.
     #[test]
     fn shared_rooms_fit_on_one_screen() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             for &(room, view) in &floor.shared {
@@ -1558,7 +1570,7 @@ mod tests {
     /// 봇이 온 방을 지나는 동안 화면이 튀거나 홱 돌거나 뒤통수에 붙지 않는다.
     #[test]
     fn no_room_jolts_the_camera() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
             for (people, calm) in [(2, false), (1, false), (1, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -1773,7 +1785,7 @@ mod tests {
     /// 보스와 싸우는 동안 사람과 보스가 모두 담기고, 보스가 순간 이동을 해도 화면은 천천히 돈다.
     #[test]
     fn duels_keep_the_boss_in_the_picture() {
-        for place in PLACES.into_iter().filter(|p| *p != Place::Hub).chain([Place::Keep]) {
+        for place in PLACES.into_iter().filter(|p| *p != Place::Hub).chain([Place::Keep, Place::Steeple]) {
             for (people, calm) in [(1, false), (1, true), (2, false), (2, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -2124,7 +2136,7 @@ mod tests {
             assert_eq!(w.view(0).unwrap().dir(Vec3::X * 9.0), view.dir(Vec3::X * 9.0));
         }
         // 층마다 제 화면을 지키겠다고 적지 않은 구역은 모두 가까이에서, 적은 구역은 적은 그대로 본다.
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
             let w = World::new(Level::of(place));
             for (n, zone) in w.level.floor.as_ref().unwrap().zones.iter().enumerate() {
                 let (view, shown) = (zone.view, w.view(n).unwrap());

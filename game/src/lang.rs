@@ -34,6 +34,7 @@ pub const LANGS: &[Lang] = &[
         include_str!("../assets/lang/en/belfry.json"), include_str!("../assets/lang/en/roof.json"),
         include_str!("../assets/lang/en/glass.json"),
         include_str!("../assets/lang/en/keep.json"),
+        include_str!("../assets/lang/en/steeple.json"),
     ] },
 ];
 
@@ -113,7 +114,7 @@ mod tests {
                     continue;
                 }
                 // 통째로 시험인 파일의 글은 화면에 나오지 않는다.
-                if ["solo.rs", "alone.rs", "spoils.rs", "belfry/tests.rs", "glass/tests.rs", "keep/tests.rs"].iter().any(|t| path.ends_with(t)) {
+                if ["solo.rs", "alone.rs", "spoils.rs", "belfry/tests.rs", "glass/tests.rs", "keep/tests.rs", "steeple/tests.rs"].iter().any(|t| path.ends_with(t)) {
                     continue;
                 }
                 let code = std::fs::read_to_string(&path).unwrap_or_default();

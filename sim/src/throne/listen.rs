@@ -133,8 +133,13 @@ pub enum Ear {
 
 /// 각도 `s`, 반지름 `r`의 자리.
 pub fn spot(s: f32, r: f32, y: f32) -> Vec3 {
+    spot_at(CENTER, s, r, y)
+}
+
+/// 축이 `c`에 있는 방의 자리.
+pub fn spot_at(c: Vec3, s: f32, r: f32, y: f32) -> Vec3 {
     let (sin, cos) = s.to_radians().sin_cos();
-    CENTER + Vec3::new(sin * r, y, -cos * r)
+    c + Vec3::new(sin * r, y, -cos * r)
 }
 
 /// 각도 `s`에 놓인 것이 보는 쪽. +x가 동쪽으로 도는 쪽이고 +z가 축 쪽이다.
@@ -177,19 +182,19 @@ pub fn reach(g: usize) -> [f32; 2] {
 }
 
 /// 고리의 한 토막. 8도마다 상자 하나로 나눈다.
-fn arc(l: &mut Level, [inner, outer]: [f32; 2], [low, high]: [f32; 2], [from, to]: [f32; 2], look: Look) {
+pub(crate) fn arc(l: &mut Level, c: Vec3, [inner, outer]: [f32; 2], [low, high]: [f32; 2], [from, to]: [f32; 2], look: Look) {
     let count = ((to - from) / 8.0).ceil();
     let slice = (to - from) / count;
     for n in 0..count as u32 {
         let s = from + (n as f32 + 0.5) * slice;
         let half = Vec3::new(outer * (slice / 2.0).to_radians().tan(), (high - low) / 2.0, (outer - inner) / 2.0);
-        l.blocks.push(Block { center: spot(s, (inner + outer) / 2.0, low.midpoint(high)), half, rot: facing(s), look });
+        l.blocks.push(Block { center: spot_at(c, s, (inner + outer) / 2.0, low.midpoint(high)), half, rot: facing(s), look });
     }
 }
 
 /// 짝의 걸음이 메우는 조각 하나. 1P의 돌판은 밑에서 솟고 2P의 의자는 위에서 내려온다.
-fn part(l: &mut Level, owner: usize, s: f32) -> (usize, Vec3, Quat) {
-    let (at, turn, up) = (spot(s, UPPER, 0.0), facing(s), AWAY[owner]);
+fn part(l: &mut Level, c: Vec3, owner: usize, s: f32) -> (usize, Vec3, Quat) {
+    let (at, turn, up) = (spot_at(c, s, UPPER, 0.0), facing(s), AWAY[owner]);
     let wide = (TIER[1] - TIER[0]) / 2.0;
     let mut slab = |mid: Vec3, half: Vec3| {
         l.blocks.push(Block { center: at + turn * mid + Vec3::Y * up, half, rot: turn, look: Look::Stage });
@@ -197,7 +202,7 @@ fn part(l: &mut Level, owner: usize, s: f32) -> (usize, Vec3, Quat) {
     };
     let mut blocks = vec![slab(Vec3::NEG_Y * 0.25, Vec3::new(TIER[1] * (PART / 2.0 / UPPER).tan() + 0.01, 0.25, wide))];
     if owner == 1 { blocks.push(slab(Vec3::new(0.0, 0.8, 0.15 - wide), Vec3::new(1.0, 0.8, 0.15))) }
-    let set = l.turning(&blocks, Motion::Slide(Vec3::NEG_Y * up), spot(0.0, UPPER, 0.0));
+    let set = l.turning(&blocks, Motion::Slide(Vec3::NEG_Y * up), spot_at(c, 0.0, UPPER, 0.0));
     l.floor_mut().sets[set].steady = true;
     (set, at, turn)
 }
@@ -206,21 +211,12 @@ pub(super) fn build(l: &mut Level) {
     let v = Vec3::new;
     let c = CENTER;
     let [west, east] = SPANS[2];
-    for (from, to) in [(-EDGE, GAPS[0][0]), (GAPS[0][1], GAPS[1][0]), (GAPS[1][1], EDGE)] {
-        arc(l, TIER, [-5.0, 0.0], [from, to], Look::Stage);
-    }
-    arc(l, PIT, [-6.0, LOW], [-EDGE, EDGE], Look::Stage);
-    // 밑은 완만하게 시작한다. 한 번에 꺾이면 천천히 걷는 발이 턱에 걸린다.
-    for (s, [(from, low), (to, high)]) in STAIRS.into_iter().flat_map(|s| [0, 1, 2].map(|n| (s, [RISE[n], RISE[n + 1]]))) {
-        let line = Vec3::new(0.0, low - high, to - from);
-        let rot = facing(s) * Quat::from_rotation_x((high - low).atan2(to - from));
-        l.blocks.push(Block { center: spot(s, from.midpoint(to), low.midpoint(high)) - rot * Vec3::Y * 0.5, half: v(HALF, 0.5, line.length() / 2.0), rot, look: Look::Stage });
-    }
+    tiers(l, c);
     // 의자들. 벽감의 의자는 길 밖에 있어 벽으로 막는다.
     for s in CHAIRS.into_iter().flat_map(|s| [s, -s]) {
         l.blocks.push(Block { center: spot(s, ROW, LOW + 1.3), half: v(0.8, 1.3, 0.75), rot: facing(s), look: Look::Stage });
     }
-    arc(l, [TIER[1] + 0.1, TIER[1] + 1.1], [-12.0, 60.0], [-EDGE, EDGE], Look::Unseen);
+    arc(l, c, [TIER[1] + 0.1, TIER[1] + 1.1], [-12.0, 60.0], [-EDGE, EDGE], Look::Unseen);
     for s in [-EDGE, EDGE] {
         l.blocks.push(Block { center: spot(s, 16.0, 24.0) + facing(s) * Vec3::X * 0.5 * s.signum(), half: v(0.5, 36.0, 7.5), rot: facing(s), look: Look::Unseen });
     }
@@ -228,16 +224,7 @@ pub(super) fn build(l: &mut Level) {
         l.wall(from, to, Look::Unseen);
     }
 
-    for (g, (from, owner)) in LANES.into_iter().enumerate() {
-        let coil = Coil { axis: c.with_y(LOW), start: from.to_radians() - FRAC_PI_2, rise: 0.0, round: TREAD };
-        let mut lane = Lane::new(owner, coil.at(0.0).0, Vec3::ZERO, CELL, l.switches.len());
-        lane.coil = Some(coil);
-        l.switch(SwitchKind::Landing, PASSED, lane.at(CELL - 1.0).0);
-        let [a, b] = GAPS[g];
-        lane.parts = (0..4).map(|n| part(l, owner, a + (b - a) * (n as f32 + 0.5) / 4.0)).collect();
-        l.floor_mut().throne.lanes.push(lane);
-    }
-
+    lanes(l, c, PASSED);
     // 두 길을 함께 막는 휘장. 매단 자리의 위로도 넘지 못한다.
     let veil = l.blocks.len();
     l.blocks.push(Block { center: spot(VEIL, 16.0, 24.0), half: v(0.2, 36.0, 7.5), rot: facing(VEIL), look: Look::Unseen });
@@ -259,6 +246,34 @@ pub(super) fn build(l: &mut Level) {
     l.floor_mut().reveals.push((2, View::glide([chair + inward(TEACHER) * 7.0 + Vec3::Y * 1.6, WINDOWS[1].eye], [chair, WINDOWS[1].target])));
     // 의자들이 모두 나가는 문을 돌아본다. 창에서 몸을 내밀어 함께 본다.
     l.beat(PASSED, 90, View::glide([WINDOWS[2].eye, WINDOWS[2].eye + v(1.0, -1.0, -1.5)], [WINDOWS[2].target, WINDOWS[2].target + v(2.5, 0.0, 0.5)]));
+}
+
+/// 윗길과 아랫길과 그 사이의 계단. 윗길에는 `GAPS`가 비었다.
+pub(crate) fn tiers(l: &mut Level, c: Vec3) {
+    let v = Vec3::new;
+    for (from, to) in [(-EDGE, GAPS[0][0]), (GAPS[0][1], GAPS[1][0]), (GAPS[1][1], EDGE)] {
+        arc(l, c, TIER, [-5.0, 0.0], [from, to], Look::Stage);
+    }
+    arc(l, c, PIT, [-6.0, LOW], [-EDGE, EDGE], Look::Stage);
+    // 밑은 완만하게 시작한다. 한 번에 꺾이면 천천히 걷는 발이 턱에 걸린다.
+    for (s, [(from, low), (to, high)]) in STAIRS.into_iter().flat_map(|s| [0, 1, 2].map(|n| (s, [RISE[n], RISE[n + 1]]))) {
+        let line = Vec3::new(0.0, low - high, to - from);
+        let rot = facing(s) * Quat::from_rotation_x((high - low).atan2(to - from));
+        l.blocks.push(Block { center: spot_at(c, s, from.midpoint(to), low.midpoint(high)) - rot * Vec3::Y * 0.5, half: v(HALF, 0.5, line.length() / 2.0), rot, look: Look::Stage });
+    }
+}
+
+/// 아랫길의 두 줄과, 그 걸음이 윗길의 빈자리에 놓는 조각. 다 걸으면 `group`이 켜진다.
+pub(crate) fn lanes(l: &mut Level, c: Vec3, group: usize) {
+    for (g, (from, owner)) in LANES.into_iter().enumerate() {
+        let coil = Coil { axis: c.with_y(LOW), start: from.to_radians() - FRAC_PI_2, rise: 0.0, round: TREAD, side: 0.0, hand: 1.0 };
+        let mut lane = Lane::new(owner, coil.at(0.0).0, Vec3::ZERO, CELL, l.switches.len());
+        lane.coil = Some(coil);
+        l.switch(SwitchKind::Landing, group, lane.at(CELL - 1.0).0);
+        let [a, b] = GAPS[g];
+        lane.parts = (0..4).map(|n| part(l, c, owner, a + (b - a) * (n as f32 + 0.5) / 4.0)).collect();
+        l.floor_mut().throne.lanes.push(lane);
+    }
 }
 
 pub(super) fn step(w: &mut World) {

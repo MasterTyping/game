@@ -12,16 +12,18 @@ use crate::works::Deed;
 pub struct Works {
     pub lanes: Vec<Lane>,
     /// 켜진 스위치를 한 번이라도 본 뒤인지와, 지난 틱에 혼자였는지.
-    pub(super) ready: bool,
+    pub(crate) ready: bool,
     pub(super) alone: bool,
     /// 이 사람이 없는 동안 메아리가 그의 길을 걷는다. 돌아온 사람이 제 길 하나를 다 걸을 때까지 이어진다.
     pub(super) echo: [bool; 2],
+    /// 아무것도 누르지 않고 서 있은 틱. 새 층에서만 센다.
+    pub(super) rest: [u32; 2],
     /// 듣는 방의 노래와 의자들.
     pub hall: Hall,
     /// 싸움이 끝난 뒤 모두가 마지막 문 앞에 가만히 선 틱.
     pub still: u32,
     /// 싸움에서 이겨 화면이 나가는 문 쪽으로 돌아섰는지.
-    pub(super) leaving: bool,
+    pub(crate) leaving: bool,
 }
 
 pub(crate) fn step(w: &mut World) {

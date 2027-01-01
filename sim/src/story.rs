@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, glass, heart, keep, rooms, tale, throne};
+use crate::{chat, clock, crystal, glass, heart, keep, rooms, steeple, tale, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -25,6 +25,8 @@ pub enum Speaker {
     Gatekeeper,
     /// 옛 성의 석공. 싸우는 동안에도 이 이름으로 말한다.
     Greng,
+    /// 등지기. 등에서 나오는 목소리도, 첨탑에서 싸우는 동안에도 이 이름이다.
+    Byeotnwi,
     /// 허리의 등에서 나오는 목소리. 몸이 없다.
     Lamp,
 }
@@ -134,7 +136,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry | Place::Glass) | Scene::Won(Place::Belfry | Place::Glass) | Scene::Enter(Place::Glass) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _) | Scene::Chat(Speaker::Boss(Place::Crystal), chat::GUEST..))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Enter(Place::Steeple) | Scene::Boss(Place::Steeple) | Scene::Won(Place::Steeple) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry | Place::Glass) | Scene::Won(Place::Belfry | Place::Glass) | Scene::Enter(Place::Glass) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _) | Scene::Chat(Speaker::Boss(Place::Crystal), chat::GUEST..))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -228,6 +230,7 @@ impl Scene {
                 Place::Roof => tale::ENTER,
                 Place::Glass => glass::tale::ENTER,
                 Place::Keep => keep::tale::ENTER,
+                Place::Steeple => steeple::tale::ENTER,
                 _ => &[],
             },
             Scene::Boss(place) => match place {
@@ -239,6 +242,7 @@ impl Scene {
                 Place::Belfry => tale::COUNT,
                 Place::Glass => glass::tale::BOSS,
                 Place::Keep => keep::tale::BOSS,
+                Place::Steeple => steeple::tale::BOSS,
                 _ => &[],
             },
             Scene::Won(place) => match place {
@@ -250,6 +254,7 @@ impl Scene {
                 Place::Belfry => tale::TALLY,
                 Place::Glass => glass::tale::WON,
                 Place::Keep => keep::tale::WON,
+                Place::Steeple => steeple::tale::WON,
                 _ => &[],
             },
             Scene::Ending => throne::ENDING,
@@ -261,6 +266,7 @@ impl Scene {
             Scene::Sight(Place::Belfry, _) => tale::BEDS,
             Scene::Sight(Place::Glass, n) => glass::tale::SIGHTS[n],
             Scene::Sight(Place::Keep, n) => keep::tale::SIGHTS[n],
+            Scene::Sight(Place::Steeple, n) => steeple::tale::SIGHTS[n],
             Scene::Sight(_, n) => tale::SIGHTS[n],
             Scene::Cellar(n) => keep::tale::CELLARS[n as usize],
             Scene::Supper => keep::supper::SUPPER,

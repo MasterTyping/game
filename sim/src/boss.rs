@@ -523,7 +523,7 @@ impl Boss {
         match self.kind {
             Place::Garden | Place::Roof => &[5],
             // 마지막 토막은 층의 장치를 모두 섞는 마무리다.
-            Place::Heart | Place::Throne | Place::Keep => &[3, 6, 8],
+            Place::Heart | Place::Throne | Place::Keep | Place::Steeple => &[3, 6, 8],
             _ => &[3, 6],
         }
     }
@@ -539,7 +539,7 @@ impl Boss {
             Place::Garden | Place::Roof => 0,
             Place::Clock | Place::Belfry => 1,
             Place::Crystal => 2,
-            Place::Throne => 4,
+            Place::Throne | Place::Steeple => 4,
             _ => 3,
         };
         before * STEPS + self.phase.min(STEPS - 1) + 1
@@ -556,7 +556,7 @@ impl Boss {
             Place::Garden | Place::Roof => 15.0,
             Place::Clock | Place::Belfry => 18.0,
             Place::Crystal => 20.0,
-            Place::Throne => 24.0,
+            Place::Throne | Place::Steeple => 24.0,
             _ => 22.0,
         }
     }
@@ -603,12 +603,13 @@ impl Boss {
             Place::Roof => "지붕장이 너새",
             Place::Belfry => "종지기 당목",
             Place::Keep => "석공 그렝이",
+            Place::Steeple => "등지기 볕뉘",
         }
     }
 
     pub fn weakness(&self) -> Element {
         match self.kind {
-            Place::Throne => throne::weakness(self),
+            Place::Throne | Place::Steeple => throne::weakness(self),
             Place::Garden | Place::Roof => Element::Water,
             Place::Clock | Place::Belfry => Element::Wind,
             Place::Crystal => Element::Fire,
@@ -790,7 +791,7 @@ impl World {
             let dazed = boss.dazed;
             match boss.kind {
                 // 비틀거리고 나면 하던 공격은 끝난다. 다시 하면 그 공격이 세운 장치를 되풀이해 부술 수 있다.
-                Place::Throne if dazed > 0 => throne::slump(&mut boss, &mut arena),
+                Place::Throne | Place::Steeple if dazed > 0 => throne::slump(&mut boss, &mut arena),
                 Place::Garden if dazed > 0 => garden::slump(&mut boss, &mut arena),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss, &mut arena),
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
@@ -798,7 +799,8 @@ impl World {
                 Place::Roof if dazed > 0 => garden::nest::slump(&mut boss, &mut arena),
                 Place::Keep if dazed > 0 => duel::slump(&mut boss),
                 Place::Belfry if dazed > 0 => dial::slump(&mut boss, &mut arena),
-                Place::Throne => throne::attack(&mut boss, &mut arena),
+                Place::Throne => throne::attack(&mut boss, &mut arena, &throne::PHASES),
+                Place::Steeple => crate::steeple::duel::attack(&mut boss, &mut arena),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
@@ -835,7 +837,7 @@ impl World {
                 dived |= dive;
                 let ram = p.pounding || p.hook.is_some() || p.dash > 0 || dive;
                 // 비틀거리는 보스나 떠다니는 도둑과 공주는 스쳐도 다치지 않는다. 둘은 빨라서 덮치거나 찍을 때만 위험하다.
-                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss) || boss.kind == Place::Keep && !duel::rams(&boss) || boss.kind == Place::Throne && !throne::rams(&boss)) {
+                if !ram && (boss.dazed > 0 || boss.kind == Place::Heart && !heart::rams(&boss) || boss.kind == Place::Keep && !duel::rams(&boss) || matches!(boss.kind, Place::Throne | Place::Steeple) && !throne::rams(&boss)) {
                     continue;
                 }
                 smashed |= ram;
@@ -1012,7 +1014,7 @@ impl World {
         let prey = self.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos).collect();
         let mut arena = Arena { prey, hazards: &mut floor.hazards, props: &mut floor.props, solo, push: Vec3::ZERO, west, east, stage: &floor.stage };
         let hurts = match boss.kind {
-            Place::Throne => throne::touch(&mut boss, &mut arena, n, how, who),
+            Place::Throne | Place::Steeple => throne::touch(&mut boss, &mut arena, n, how, who),
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock | Place::Belfry => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
@@ -1089,7 +1091,8 @@ impl World {
         let Some(floor) = &mut self.level.floor else { return false };
         let place = floor.place;
         let Some(boss) = floor.boss.as_mut().filter(|b| b.awake && b.hp > 0.0 && b.shield == 0) else { return false };
-        let weak = element == Some(boss.weakness()) || boss.open();
+        // 첨탑에는 원소가 없으므로 약점도 없다.
+        let weak = element == Some(boss.weakness()) && boss.kind != Place::Steeple || boss.open();
         let guarded = boss.guard;
         // 한 방에 단계를 건너뛰지 않게 다음 단계의 문턱에서 멈춘다.
         let floor_hp = boss.floor_hp();
@@ -1221,7 +1224,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     }
     let mut jump = false;
     let helped = match boss.kind {
-        Place::Throne => throne::aid(w, i, boss),
+        Place::Throne | Place::Steeple => throne::aid(w, i, boss),
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
@@ -1239,7 +1242,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
     }
     for h in &floor.hazards {
         // 도둑과 공주의 공격은 겹쳐 오므로 옆으로 비킬 것은 `heart::aid`가 한꺼번에 본다. 남은 것과 도는 빛줄기는 뛰어넘는다.
-        if matches!(boss.kind, Place::Heart | Place::Throne | Place::Keep) && !matches!(h.kind, HazardKind::Ring | HazardKind::Wave) && h.turn == 0.0 {
+        if matches!(boss.kind, Place::Heart | Place::Throne | Place::Keep | Place::Steeple) && !matches!(h.kind, HazardKind::Ring | HazardKind::Wave) && h.turn == 0.0 {
             jump |= h.kind == HazardKind::Orb && [0.12, 0.2, 0.28].iter().any(|s| flat(h.pos + h.vel * *s - p.pos - p.vel * *s).length() < h.size + RADIUS);
             continue;
         }

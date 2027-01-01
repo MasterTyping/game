@@ -1874,6 +1874,21 @@ pub enum Shape {
     FooColumn,
     FooKeystone,
     FooBucket,
+    // 첨탑의 공통 모형(`assets/scans/steeple.py`)
+    SteWall0,
+    SteWall1,
+    SteWall2,
+    SteDoor,
+    SteSconce,
+    SteSheave,
+    SteBoard,
+    SteRail,
+    // 첨탑의 방마다의 모형. 차례가 `steeple::FILES`와 같아야 하니 저마다 제 줄 바로 밑에만 더한다.
+    // 밥상: `ste_board.py`
+    // 계단: `ste_stair.py`
+    // 등의 방: `ste_hush.py`
+    // 바깥 나선: `ste_wind.py`
+    // 무대: `ste_stage.py`
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -1960,7 +1975,7 @@ pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
 /// 부를 때만 따로 올리는 묶음. 앞의 다섯은 `sim::folk::Who`의 차례고, 그다음은 허리등과 층마다의 벌이다. 안에서는 `Shape`의 차례와 같다.
 type Files = &'static [(&'static [u8], &'static [(Shape, &'static str)])];
-pub static PACKS: [Files; 9] = [
+pub static PACKS: [Files; 10] = [
     &[(include_bytes!("../assets/seogi.glb"), &[
         (Shape::SeogiHead, "SeogiHead"),
         (Shape::Seogi, "Seogi"),
@@ -2012,6 +2027,7 @@ pub static PACKS: [Files; 9] = [
     crate::belfry::FILES,
     crate::glass::FILES,
     crate::keep::FILES,
+    crate::steeple::FILES,
 ];
 /// `PACKS`에서 허리등의 자리.
 pub const LAMPS: usize = 5;
@@ -2021,6 +2037,8 @@ pub const BELFRY: usize = 6;
 pub const GLASS: usize = 7;
 /// `PACKS`에서 옛 성의 자리.
 pub const KEEP: usize = 8;
+/// `PACKS`에서 첨탑의 자리.
+pub const STEEPLE: usize = 9;
 /// 늘 올려 두는 도형의 수. 뒤의 것은 모두 `PACKS`에 있다.
 pub const COMMON: usize = Shape::SeogiHead as usize;
 

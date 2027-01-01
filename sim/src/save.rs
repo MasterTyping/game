@@ -72,7 +72,7 @@ impl World {
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
             Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
             Some(_) if self.place() == Place::Heart => (Place::Throne, None, None),
-            Some(_) if matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep) => (Place::Well, None, None),
+            Some(_) if matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) => (Place::Well, None, None),
             Some(_) => (Place::Hub, None, None),
         };
         let mut heroes = self.heroes.clone();
