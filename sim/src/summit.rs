@@ -128,7 +128,15 @@ pub(crate) fn step(w: &mut World) {
 
 /// 놓는 단추는 원소가 아니라 늘 이 층의 장치의 것이다.
 pub(crate) fn deed(w: &mut World, i: usize, deed: crate::works::Deed) -> bool {
-    deed == crate::works::Deed::Spell && { hoist::press(w, i); true }
+    deed == crate::works::Deed::Spell && { if w.room() == Some(DOWN) { stair::press(w, i) } else { hoist::press(w, i) }; true }
+}
+
+/// `i`가 지금 눌러야 하는 것과 그 그림이 뜰 자리. 단추를 받는 방이 정한다.
+pub fn calls(w: &World, i: usize) -> Option<(Vec3, hoist::Press)> {
+    if w.place() != Place::Summit {
+        return None;
+    }
+    if w.room() == Some(DOWN) { stair::calls(w, i) } else { hoist::calls(w, i) }
 }
 
 /// 지금의 길. 1P가 첫 것을, 2P가 다음 것을 간다. 혼자여도 제 길이다.

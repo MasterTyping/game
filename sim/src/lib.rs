@@ -1101,7 +1101,7 @@ impl World {
                 } else {
                     if self.place() == Place::Summit {
                         // 다시 오르면 처음부터 다시 묻고 답한다.
-                        self.told.retain(|s| !matches!(s, Scene::Enter(Place::Summit) | Scene::Sight(Place::Summit, _) | Scene::Ask(_)));
+                        self.told.retain(|s| !summit::tale::fades(*s));
                     }
                     let end = self.level.length() - 1.0;
                     self.go(Way::Floor(self.place().next()), self.level.at(end), -self.level.dir(end));
@@ -1997,7 +1997,7 @@ impl World {
         } else if place == Place::Glass {
             // 사람들이 움직인 다음이라야, 말을 꺼내며 세운 사람이 같은 틱에 도로 뛰지 않는다.
             glass::tale::step(self);
-        } else if place != Place::Rooms || !self.can(Skill::DoubleJump) {
+        } else if place != Place::Summit && (place != Place::Rooms || !self.can(Skill::DoubleJump)) {
             self.tell(match place {
                 Place::Garden => Scene::Start,
                 _ => Scene::Enter(place),

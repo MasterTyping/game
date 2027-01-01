@@ -218,29 +218,15 @@ def basket():
     return g.shaded(join(m), far=0.5, rays=8, dark=0.4)
 
 
-def shed():
-    """반짝이 껴입었다 벗어 벽 밑에 가지런히 놓은 돌들. 큰 것부터 작은 것까지 다섯이다."""
-    m, x = [], -1.5
-    for n, (w, h, d) in enumerate(((0.85, 0.50, 0.62), (0.70, 0.62, 0.50), (0.60, 0.40, 0.52), (0.46, 0.44, 0.40), (0.34, 0.26, 0.34))):
-        m.append(stone(w, h, d, 150, 0.05, 0.16, 9).move(x + w / 2, h / 2, 0.02 * n))
-        x += w + 0.10
-    return steeple.done(join(m), 11880)
-
-
-def cage():
-    """사람 둘이 타는 짐칸. 나무 바닥과 네 기둥, 허리 높이의 널이고 +z가 트였다. 줄은 (0, 2.7, 0)의 고리에 맨다."""
-    m = [beam((-0.95, -0.05, z), (0.95, -0.05, z), 0.28, 0.09, "Oak").tint(g.dice.uniform(0.6, 1)) for z in np.arange(-0.8, 0.9, 0.29)]
-    m += [beam((x, -0.16, z), (x, 2.3, z), 0.13, 0.13, "Oak", (0, 0, 1), 1) for x in (-0.95, 0.95) for z in (-0.9, 0.9)]
-    m += [beam((-1.02, y, -0.9), (1.02, y, -0.9), 0.20, 0.05, "Oak", (0, 0, 1)) for y in (0.25, 0.6, 0.95)] + [beam((s * 0.95, y, -0.9), (s * 0.95, y, 0.9), 0.20, 0.05, "Oak", (1, 0, 0)) for y in (0.25, 0.6, 0.95) for s in (-1, 1)]
-    m += [beam((-1.05, 2.3, z), (1.05, 2.3, z), 0.14, 0.14, "Oak", detail=1) for z in (-0.9, 0.9)] + [beam((0, 2.42, -1.0), (0, 2.42, 1.0), 0.18, 0.16, "Oak", detail=1)]
-    m += [v.hoop(0.11, 0.04).move(0, 2.62, 0)] + [block(0.18, 0.18, 0.18, "Iron").move(x, 2.3, z) for x in (-0.95, 0.95) for z in (-0.9, 0.9)]
-    return b.wooden(m, 11900)
+def leaf():
+    """돌집의 참나무 문짝 하나. `DOOR`의 반폭과 높이 그대로다. 돌쩌귀 쪽의 밑이 원점이고 +x로 뻗으며 -z를 본다."""
+    return b.oiled(v.refine(g.leaf(*DOOR), 0.4), 11920, 0.45).move(DOOR[0] / 2, 0, 0)
 
 
 MODELS = {
     "SumRib": rib, "SumRing": ring, "SumCentre": centre, "SumStrut": strut, "SumDeck": deck, "SumHead": head,
     "SumMast": mast, "SumArm": arm, "SumWinch": winch, "SumPawl": pawl, "SumWeight": weight,
-    "SumStone": keystone, "SumBasket": basket, "SumShed": shed, "SumCage": cage,
+    "SumStone": keystone, "SumBasket": basket, "SumLeaf": leaf,
 }
 
 if __name__ == "__main__":

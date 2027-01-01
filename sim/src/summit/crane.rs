@@ -86,8 +86,6 @@ pub fn edges() -> Vec<Vec<Vec3>> {
 
 pub(crate) fn level(l: &mut Level) {
     let c = AXIS[CRANE];
-    // 테의 구멍은 홍예틀이 받치고 있어 사람이 빠지지 않는다.
-    l.disc(c + Vec3::Y * (DECK - 0.05), COLLAR + 0.1, 0.0, 0.3);
     deck(l, c, [COLLAR, FAN[2]], [FAN[0], FAN[1]], DECK);
     deck(l, c, [COLLAR, INNER], [FAN[1], FAN[0] + 360.0], DECK);
     // 비계가 벽을 넘어 드는 데.
@@ -114,9 +112,15 @@ pub(crate) fn level(l: &mut Level) {
     part([DEEP - 0.3, DEEP], [-0.4, tall], [-wide, wide], Look::Stage);
     part([0.0, DEEP], [-0.5, 0.0], [-wide - 0.6, wide + 0.6], Look::Stage);
     let door = part([0.05, 0.35], [0.0, tall], [-wide, wide], Look::Stage);
+    // 문을 막은 버팀목. 돌이 놓이면 빠진다. 타고 넘지 못하게 지붕까지 막는다.
+    let strut = part([-2.45, 0.05], [0.0, tall + 2.0], [-0.95, 0.95], Look::Unseen);
     // 지붕으로 뛰어 올라가 넘어가지 못한다.
     part([0.0, DEEP], [tall + 0.9, tall + 9.0], [-wide - 0.6, wide + 0.6], Look::Unseen);
-    l.floor_mut().summit.hoist.door = door;
+    // 테에 놓인 돌. 그전에는 빈 구멍이라, 받침틀을 뛰어넘은 사람은 빠지고 그물이 받는다.
+    l.blocks.push(Block { center: c - Vec3::Y * 200.0, half: Vec3::new(0.95, 0.5, 0.95), rot: Quat::IDENTITY, look: Look::Unseen });
+    let plug = l.blocks.len() - 1;
+    let hoist = &mut l.floor_mut().summit.hoist;
+    (hoist.door, hoist.strut, hoist.plug) = (door, strut, plug);
     // 거중기의 기둥과 두 물레.
     l.blocks.push(Block { center: super::hoist::mast().with_y(DECK + 2.0), half: Vec3::new(0.35, 6.0, 0.35), rot: Quat::IDENTITY, look: Look::Unseen });
     for (at, out_) in super::hoist::winches() {

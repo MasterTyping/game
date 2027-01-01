@@ -56,3 +56,19 @@ fn every_lamp_goes_out() {
     w.level.floor.as_mut().unwrap().summit.hoist.set = hoist::DARK + 200;
     assert_eq!(lamps(&w), 0);
 }
+
+/// 마을의 불빛은 마루의 등이 꺼진 다음에야 하나씩 꺼져, 비추는 화면이 그치기 전에 다 꺼진다.
+#[test]
+fn the_village_goes_dark_last() {
+    let mut w = World::new(Level::of(Place::Summit));
+    sim::summit::climb(&mut w);
+    w.join(0);
+    let mut count = |set: u32| {
+        w.level.floor.as_mut().unwrap().summit.hoist.set = set;
+        let mut out = vec![];
+        super::windows(&mut out, &w);
+        out.len()
+    };
+    let all = count(0);
+    assert!(all > 60 && count(LIGHTS_OUT) == all && count(hoist::FAR + hoist::DIM - 20) == 0, "{all}");
+}

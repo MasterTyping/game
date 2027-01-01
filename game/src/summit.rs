@@ -9,7 +9,7 @@ pub mod stair;
 
 use std::sync::LazyLock;
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use sim::World;
 use sim::camera::Pose;
 use sim::castle::Place;
@@ -44,6 +44,11 @@ static SOUNDS: [Sound; 24] = {
         n += 1;
     }
     n = 0;
+    while n < 4 {
+        all[12 + n] = ramp::SOUNDS[n];
+        n += 1;
+    }
+    n = 0;
     while n < 8 {
         all[16 + n] = stair::SOUNDS[n];
         n += 1;
@@ -54,6 +59,7 @@ static SOUNDS: [Sound; 24] = {
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     match n {
         0..=11 => crane::cue(out, at, n, age, seed),
+        12..=15 => ramp::cue(out, at, n - 12, age, seed),
         16..=23 => stair::cue(out, at, n - 16, age, seed),
         _ => {}
     }
@@ -90,7 +96,6 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
 
 fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some(room) = shown(world) else { return };
-    windows(out, world, room);
     if room == CRANE { crane::scene(out, world, time, t) } else { stair::scene(out, world, time, t) }
 }
 
@@ -100,7 +105,8 @@ static VALLEY: LazyLock<[Vec<Instance>; 2]> = LazyLock::new(|| {
     let mut all = vec![];
     steeple::surround(&mut all, sim::steeple::WIND);
     // 창의 불빛은 마감돌이 놓이면 꺼지므로 따로 그린다.
-    let (lights, rest) = all.into_iter().partition(|i: &Instance| i.material == crate::render::SPRITE && i.color.z < i.color.x * 0.5);
+    let (mut lights, rest): (Vec<_>, _) = all.into_iter().partition(|i: &Instance| i.material == crate::render::SPRITE && i.color.z < i.color.x * 0.5);
+    lights.sort_by_key(|i| i.model.w_axis.truncate().distance(sim::steeple::AXIS[sim::steeple::WIND]) as u32);
     [lights, rest]
 });
 
@@ -115,14 +121,23 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
     out.extend(VALLEY[1].iter().map(|i| moved(i, room)));
 }
 
-/// 성과 마을의 불빛. 마루의 등이 다 꺼진 다음 가까운 데부터 하나씩 꺼진다.
-fn windows(out: &mut Vec<Instance>, world: &World, room: usize) {
-    let gone = (works(world).set.saturating_sub(LIGHTS_OUT) / 2) as usize;
-    out.extend(VALLEY[0].iter().skip(gone).map(|i| moved(i, room)));
+/// 성과 마을의 불빛. 마루의 등이 다 꺼진 다음 가까운 데부터 하나씩 꺼진다. 방에서 멀어 `models::only`가 거른 다음에 부른다.
+pub fn windows(out: &mut Vec<Instance>, world: &World) {
+    let Some(room) = shown(world).filter(|_| world.place() == Place::Summit) else { return };
+    let gone = works(world).set.saturating_sub(LIGHTS_OUT) as usize;
+    // 백 미터 밑이라 처마에 가리고 점보다 작다. 꼭대기 쪽으로 처마만큼 당기고 키워 그린다.
+    let eye = spot(room, 0.0, 0.0, DECK);
+    out.extend(VALLEY[0].iter().skip(gone).map(|i| {
+        let mut i = moved(i, room);
+        let at = i.model.w_axis.truncate();
+        i.model = Mat4::from_translation(at + (eye - at).normalize() * 9.0) * Mat4::from_scale(Vec3::splat(3.0 * i.model.x_axis.truncate().length()));
+        i.color = (i.color.truncate() * 2.0).extend(i.color.w);
+        i
+    }));
 }
 
 /// 마을의 불이 꺼지기 시작하는 틱.
-const LIGHTS_OUT: u32 = 170;
+const LIGHTS_OUT: u32 = 130;
 
 #[cfg(test)]
 mod tests;

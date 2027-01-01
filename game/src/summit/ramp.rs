@@ -7,6 +7,7 @@ use sim::level::Level;
 use sim::summit::ramp::{BAY, ENDS, HALF, LEDGE, REST, ROUND, TIERS, at, edge, helix, rise};
 use sim::summit::{AXIS, CRANE, beside, spot};
 
+use super::{QUIET, Sound};
 use crate::glass::{beam, facing};
 use crate::render::Instance;
 use crate::roof::put;
@@ -30,6 +31,8 @@ pub const PARTS: &[(Shape, &str)] = &[
     (SumStub0, "SumStub0"),
     (SumStub1, "SumStub1"),
     (SumStub2, "SumStub2"),
+    (SumShed, "SumShed"),
+    (SumCage, "SumCage"),
 ];
 
 /// 여덟모의 가운데에서 낯까지와 한 낯의 높이. `sum_ramp.py`의 `FACE`, `HIGH`와 맞는다.
@@ -72,6 +75,12 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     beam(out, spot(CRANE, FLAT, 203.0, 6.0), spot(CRANE, 14.3, 203.0, 8.5), 0.7);
     cord(out, CordRope, cage + Vec3::Y * 2.7, top, 1.0);
 }
+
+/// `Event::Cue(12 + n)`의 소리.
+pub const SOUNDS: [Sound; 4] = [QUIET; 4];
+
+/// `Event::Cue(12 + n)`이 난 자리의 그림.
+pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
 
 /// 널을 깐 길. 부러졌던 단에는 새 널을 이었고 그 사이는 세 칸을 돌려 쓴다.
 fn scaffold(out: &mut Vec<Instance>) {

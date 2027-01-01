@@ -2,10 +2,9 @@
 
 use glam::Vec3;
 
-use super::{CRANE, DOWN, SPANS, feet, polar, ramp, spot, stair};
+use super::{CRANE, DECK, DOWN, SPANS, feet, polar, ramp, spot, stair};
 use crate::castle::Place;
-use crate::folk::{Pose, Stand, Who};
-use crate::keep::tale::{call, speak};
+use crate::keep::tale::{Frame, call, speak};
 use crate::story::Speaker::{Boss, Byeotnwi, Gatekeeper, One, Seogi, Two};
 use crate::story::{Line, Scene, cry, ease, say, wonder};
 use crate::World;
@@ -61,6 +60,33 @@ const WINDOWS: [&[Line]; 3] = [
     &[ease(Byeotnwi, "손 다오. 이 손은 이제 줄은 못 쥔다. 숟가락은 쥔다."), say(One, "그거면 됩니다.")],
 ];
 
+/// 다시 오르면 처음부터 묻고 답하는 말인지. 이름이 올라가기 시작하면 잊는다.
+pub(crate) fn fades(scene: Scene) -> bool {
+    matches!(scene, Scene::Enter(Place::Summit) | Scene::Sight(Place::Summit, _) | Scene::Ask(_))
+}
+
+/// 말하는 얼굴 대신 비추는 것. 반짝은 몸이 없어 바구니의 돌을 보고, 부탁은 마주 선 둘을 돌 너머에서 본다.
+pub(crate) fn frame(scene: Scene, line: usize) -> Option<Frame> {
+    let at = |r: f32, a: f32, y: f32| spot(CRANE, r, a, y);
+    let cut = |eye: [Vec3; 2], look: Vec3, lens: [f32; 2], all: u32| Some(Frame { eye, look: [look; 2], lens, all });
+    match (scene, line) {
+        // 벽 밑의 벗은 돌과 바구니에 담긴 돌.
+        (Scene::Enter(Place::Summit), 0) => cut([at(16.9, 226.0, 2.2), at(16.6, 230.0, 2.0)], at(14.6, 249.0, 0.5), [52.0, 48.0], 300),
+        (Scene::Enter(Place::Summit), 2) => cut([at(13.6, 238.0, 1.9), at(13.9, 240.0, 1.8)], at(15.9, 252.0, 0.8), [46.0, 42.0], 300),
+        // 마루에서 내려다본 바구니.
+        (Scene::Sight(Place::Summit, 0), 0) => cut([at(17.6, 262.0, 9.0), at(17.2, 260.0, 7.0)], at(15.9, 252.0, 1.0), [46.0, 42.0], 200),
+        (Scene::Ask(_), 0..3) => cut([at(5.0, 78.0, DECK + 3.5), at(4.3, 76.0, DECK + 3.2)], at(1.6, 252.0, DECK - 0.1), [46.0, 42.0], 900),
+        // 장여의 얼굴과 그 옆의 문.
+        (END, _) => {
+            let at = |r: f32, a: f32, y: f32| spot(DOWN, r, a, y);
+            cut([at(6.9, 107.0, 1.8), at(7.3, 106.0, 1.7)], at(10.6, 95.0, 1.0), [46.0, 42.0], 300)
+        }
+        // 등을 부탁할 때는 허리의 등까지 다가간다.
+        (Scene::Ask(_), _) => cut([at(3.4, 72.0, DECK + 2.9), at(3.0, 72.0, DECK + 2.7)], at(1.8, 252.0, DECK + 0.1), [44.0, 40.0], 600),
+        _ => None,
+    }
+}
+
 /// 두 줄 앞에 모였다. 다시 온 사람에게도 다시 묻는다.
 pub(super) fn ask(w: &mut World) {
     let n = if !w.solo() { 0 } else if w.players[0].is_some() { 1 } else { 2 };
@@ -74,31 +100,13 @@ pub(super) fn again(w: &mut World, scene: Scene) {
     w.tell(scene);
 }
 
-/// 아래 문의 장여와, 창가의 식구들. 길에서 비켜난 턱에 있다.
-fn stands(room: usize, since: u32) -> Vec<Stand> {
-    let at = |who: Who, a: f32, pose: Pose| {
-        let feet = spot(DOWN, 11.3, a, stair::fall(a));
-        Stand { who, feet, facing: (spot(DOWN, stair::ROUND, a + 20.0, feet.y) - feet).normalize(), pose, since }
-    };
-    if room != DOWN {
-        return vec![];
-    }
-    let door = spot(DOWN, 10.3, 99.0, 0.0);
-    vec![
-        at(Who::Greng, stair::STOPS[1], Pose::Sit),
-        at(Who::Byeotnwi, stair::STOPS[2], Pose::Look),
-        at(Who::Seogi, stair::STOPS[3], Pose::Look),
-        Stand { who: Who::Jangyeo, feet: door, facing: (spot(DOWN, stair::ROUND, 98.0, 0.0) - door).normalize(), pose: Pose::Rest, since },
-    ]
-}
-
 pub(crate) fn step(w: &mut World) {
     speak(w);
     let Some(room) = w.room() else { return };
     // 방을 옮겼으면 그 방의 사람들을 다시 세운다.
     let inside = |p: Vec3| (SPANS[room][0]..SPANS[room][1]).contains(&p.x);
     if w.folk.is_empty() || w.folk.iter().any(|s| !inside(s.feet)) {
-        w.folk = stands(room, w.tick);
+        w.folk = if room == DOWN { stair::stands(w.tick) } else { vec![] };
     }
     let at: Vec<Vec3> = w.players.iter().flatten().filter(|p| p.active() && p.ground.is_some()).map(feet).collect();
     if at.is_empty() || at.len() < w.players.iter().flatten().count() {
@@ -106,6 +114,10 @@ pub(crate) fn step(w: &mut World) {
     }
     let any = |here: &dyn Fn(Vec3) -> bool| at.iter().any(|f| here(*f));
     if room == CRANE {
+        // 방을 한 번 훑어본 다음, 바구니와 벗어 둔 돌의 앞에서 말을 건다.
+        if w.reveal.is_none() && any(&|f| f.y < 1.0 && f.distance(spot(CRANE, 14.2, 246.0, 0.0)) < 4.5) {
+            w.tell(Scene::Enter(Place::Summit));
+        }
         if any(&|f| (f.y - ramp::TIERS[1]).abs() < 0.3) {
             call(w, TIER);
         }

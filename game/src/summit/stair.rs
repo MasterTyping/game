@@ -13,8 +13,8 @@ use super::{QUIET, Sound};
 use crate::fx::{self, Style};
 use crate::glass::facing;
 use crate::hall::{Lamp, Mood};
-use crate::models::hex;
-use crate::render::Instance;
+use crate::models::{hex, instance};
+use crate::render::{GLOW, Instance};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{IRON, Note, TOLL, WOOD};
@@ -117,6 +117,8 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, t: f32) {
     for side in [1.0f32, -1.0] {
         put(out, SumDoor, foot + rot * Vec3::new(-0.45, 0.0, side * hinge), rot * Quat::from_rotation_y(side * (1.0 - open * 1.1) * TAU / 4.0), Vec3::new(1.0, 0.84, side));
     }
+    // 문 밖은 눈부신 아침이다. 닫혀 있는 동안에도 널의 틈과 문지방으로 샌다.
+    out.push(instance(Shape::Box, foot + rot * Vec3::new(-0.24, 1.45, 0.0), rot, Vec3::new(0.04, 2.9, 2.7), (hex(0xfff0d4) * 1.5).extend(1.0), GLOW));
     if open > 0.0 {
         // 문이 열리며 바깥의 볕이 찬다.
         fx::sprite(out, foot + rot * Vec3::new(0.1, 1.3, 0.0), 8.0, (hex(0xfff0d0), 0.6 * open), (0, 0.0, 0.0));
@@ -137,9 +139,10 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     let pane = |a: f32, y: f32| Lamp { at: spot(DOWN, WALL[0] - 1.4, a, y + 2.4), radius: 9.5, color: hex(0xdfe8f2) * 11.0, seed: 0.0 };
     glows.extend(walls().filter(|w| w.2).map(|(a, y, _)| pane(a, y)));
     glows.extend([3.0, 9.0, 15.0].map(|y| Lamp { at: AXIS[DOWN] + Vec3::Y * y, radius: 12.0, color: hex(0xffe8c0) * 9.0, seed: 0.0 }));
-    if world.level.floor.as_ref().is_some_and(|f| f.summit.stair.open > 20) {
-        glows.push(Lamp { at: door() + Vec3::Y * 1.5, radius: 12.0, color: hex(0xfff0d0) * 30.0, seed: 0.0 });
-    }
+    // 아래 문의 볕. 닫혀 있어도 문지방 앞이 환해 어디로 가는지 보인다.
+    let open = world.level.floor.as_ref().is_some_and(|f| f.summit.stair.open > 20);
+    let inside = spot(DOWN, WALL[0] - 1.1, DOOR[0], 0.9);
+    glows.push(Lamp { at: inside, radius: if open { 12.0 } else { 7.0 }, color: hex(0xfff0d0) * if open { 30.0 } else { 12.0 }, seed: 0.0 });
 }
 
 /// `Event::Cue(16 + n)`의 소리: 북탑의 종, 아래 문.

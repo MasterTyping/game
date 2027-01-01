@@ -7,7 +7,7 @@ use glam::Vec3;
 
 use super::{AXIS, CRANE, DOWN, LAST, PATIENCE, SPANS, WALL, beside, curve, feet, gone, idle, lane, line, polar, rail, spot};
 use crate::camera::{Shot, View, Way};
-use crate::folk::Pose;
+use crate::folk::{Pose, Stand, Who};
 use crate::keep::{deck, shell, shut};
 use crate::level::{Level, SwitchKind};
 use crate::{Event, World};
@@ -104,6 +104,30 @@ pub(crate) fn level(l: &mut Level) {
     l.switch(SwitchKind::Landing, LAST, door() + Vec3::Y);
     let [west, east] = SPANS[DOWN];
     l.shot(Vec3::new(west - 1.0, -12.0, -20.0), Vec3::new(east + 1.0, 40.0, 20.0), view());
+}
+
+/// 아래 문의 장여와, 창가의 식구들. 길에서 비켜난 턱에 있다.
+pub(super) fn stands(since: u32) -> Vec<Stand> {
+    let at = |who: Who, a: f32, pose: Pose| {
+        let feet = spot(DOWN, 11.3, a, fall(a));
+        Stand { who, feet, facing: (spot(DOWN, ROUND, a + 20.0, feet.y) - feet).normalize(), pose, since }
+    };
+    let door = spot(DOWN, 10.3, 99.0, 0.0);
+    vec![
+        at(Who::Greng, STOPS[1], Pose::Sit),
+        at(Who::Byeotnwi, STOPS[2], Pose::Look),
+        at(Who::Seogi, STOPS[3], Pose::Look),
+        Stand { who: Who::Jangyeo, feet: door, facing: (spot(DOWN, ROUND, 98.0, 0.0) - door).normalize(), pose: Pose::Rest, since },
+    ]
+}
+
+/// 이 방에서 `i`가 원소 단추를 눌렀다.
+/// shortcut: 아직 누를 것이 없다, 갈래 C가 서기의 창에서 하는 매듭의 절을 여기에 잇는다.
+pub(super) fn press(_: &mut World, _: usize) {}
+
+/// 이 방에서 `i`가 눌러야 하는 것과 그 그림이 뜰 자리.
+pub(super) fn calls(_: &World, _: usize) -> Option<(Vec3, super::hoist::Press)> {
+    None
 }
 
 /// `i`가 걷는 빠르기의 몫.

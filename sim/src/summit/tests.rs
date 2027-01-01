@@ -365,6 +365,127 @@ fn a_pause_is_not_letting_go() {
     assert!(finish(&mut w));
 }
 
+/// 줄 앞에서 내내 아무것도 안 누르는 짝의 손은 늦게나마 함께 놓인다. 막대라도 움직이는 짝의 손은 대신 놓지 않는다.
+#[test]
+fn a_still_partner_lets_go_along() {
+    for stirs in [false, true] {
+        let mut w = on_deck(&[0, 1], &[HUNG, SEATED]);
+        assert!(run(&mut w, 60 * 30, |w, i| w.bot(i), |w| hoist_of(w).stage == Stage::Grip));
+        let hands = |w: &World, i: usize| if i == 0 { grip(hoist_of(w).hands.tight < READY) } else { Input { stick: if stirs && w.tick % 200 < 3 { Vec2::X } else { Vec2::ZERO }, ..Input::IDLE } };
+        assert!(!run(&mut w, 300, hands, |w| hoist_of(w).set > 0));
+        assert_eq!(run(&mut w, 2400, hands, |w| hoist_of(w).set > 0), !stirs);
+    }
+}
+
+/// 두 사람이 저마다 제 물레 앞에 섰다.
+fn at_winches(groups: &[usize]) -> World {
+    let mut w = on_deck(&[0, 1], groups);
+    for i in [0, 1] {
+        w.players[i].as_mut().unwrap().seat(hoist::winches()[i].0 + Vec3::Y * RADIUS, Vec3::X);
+    }
+    w.step([Input::IDLE; 2]);
+    w
+}
+
+/// 기다리기만 하던 짝의 차례를 바로 빼앗지 않는다. 도르래를 건 다음과 돌을 내릴 때, 등을 덮을 때 모두 거기서부터 센다.
+#[test]
+fn waiting_is_not_idling() {
+    let mut w = at_winches(&[]);
+    (0..400).for_each(|t| w.step([Input { jump: t % 100 == 0, ..Input::IDLE }, Input::IDLE]));
+    w.step([grip(true), Input::IDLE]);
+    (0..PATIENCE).for_each(|_| w.step([Input::IDLE; 2]));
+    assert_eq!(hoist_of(&w).rigged, [true, false]);
+    assert!(run(&mut w, 120, |_, _| Input::IDLE, |w| hoist_of(w).rigged[1]));
+
+    let mut w = at_winches(&[HUNG]);
+    assert!(run(&mut w, 60 * 120, |w, i| w.bot(i), |w| hoist_of(w).stage == Stage::Lower));
+    let y = hoist_of(&w).y;
+    (0..PATIENCE - 2).for_each(|_| w.step([grip(true), Input::IDLE]));
+    assert_eq!(hoist_of(&w).y, y);
+    assert!(run(&mut w, 600, |_, i| grip(i == 0), |w| hoist_of(w).stage >= Stage::Ask));
+
+    let mut w = on_deck(&[0, 1], &[HUNG, SEATED]);
+    assert!(run(&mut w, 60 * 30, |w, i| w.bot(i), |w| hoist_of(w).stage == Stage::Cover));
+    (0..380).for_each(|_| w.step([Input::IDLE; 2]));
+    w.step([grip(true), Input::IDLE]);
+    (0..PATIENCE * 2).for_each(|_| w.step([Input::IDLE; 2]));
+    assert_eq!(hoist_of(&w).covers, [0, hoist::COVER]);
+}
+
+/// 화면의 그림이 하라는 대로만 해도 끝까지 간다. 그림은 깜빡거리지 않는다.
+#[test]
+fn the_pictures_alone_are_enough() {
+    for players in ALL {
+        let mut w = on_deck(players, &[]);
+        let obey = |w: &World, i: usize| match calls(w, i) {
+            Some((_, hoist::Press::Hold)) => grip(true),
+            Some((_, hoist::Press::Tap)) => grip(w.tick % 20 < 10),
+            Some((_, hoist::Press::Let)) => Input::IDLE,
+            None if w.players[i].is_some() && (hoist_of(w).stage >= Stage::Ask || hoist::view(w, i).is_none()) => w.bot(i),
+            None => Input::IDLE,
+        };
+        let (mut last, mut changes) = ([None; 2], 0);
+        while hoist_of(&w).set == 0 {
+            w.step([obey(&w, 0), obey(&w, 1)]);
+            let now = [0, 1].map(|i| calls(&w, i).map(|c| c.1));
+            changes += u32::from(hoist_of(&w).stage == Stage::Raise && now != last);
+            last = now;
+            assert!(w.time() < 60 * 100, "{players:?} {}", places(&w));
+        }
+        println!("{players:?} {}초, 감는 동안 그림이 {changes}번 바뀐다", w.time() / 60);
+        assert!(changes < 20, "{players:?} {changes}");
+    }
+}
+
+/// 받침틀을 뛰어넘어 빈 테에 든 사람은 빠졌다가 마루로 돌아온다. 돌이 내려오는 동안에도 그렇다.
+#[test]
+fn nobody_stays_in_the_ring() {
+    for groups in [&[][..], &[HUNG]] {
+        let mut w = on_deck(&[0, 1], groups);
+        let at = w.players[0].as_ref().unwrap().pos;
+        w.players[0].as_mut().unwrap().pos = spot(CRANE, 0.2, 90.0, DECK + 1.5);
+        (0..300).for_each(|_| w.step([Input::IDLE; 2]));
+        let p = w.players[0].as_ref().unwrap();
+        assert!(p.active() && p.pos.distance(at) < 1.0, "{}", places(&w));
+    }
+}
+
+/// 버팀목이 빠지기 전에는 아무도 그 안에 서지 못한다.
+#[test]
+fn the_strut_stands_in_the_way() {
+    let mut w = gripping(&[0, 1]);
+    w.step([grip(false); 2]);
+    let strut = w.level.blocks[hoist_of(&w).strut].clone();
+    while hoist_of(&w).set < hoist::OPEN {
+        w.step([forward(); 2]);
+        assert!(w.players.iter().flatten().all(|p| strut.push_out(p.pos, 0.1).is_none()), "{}", places(&w));
+    }
+    assert!(run(&mut w, 600, |_, _| forward(), |w| w.room() == Some(DOWN)), "{}", places(&w));
+}
+
+/// 방을 훑어본 다음, 벗어 둔 돌 앞에서 첫말이 나온다. 이름이 올라가는 동안 꺼도 다음에 다시 듣는다.
+#[test]
+fn the_first_words_wait_for_the_basket() {
+    let mut w = World::new(Level::of(Place::Summit));
+    climb(&mut w);
+    (w.story, w.calm) = (true, false);
+    for i in [0, 1] {
+        w.join(i);
+    }
+    assert!(w.reveal.is_some());
+    while w.reveal.is_some() {
+        w.step([Input::IDLE; 2]);
+        assert!(w.talk.is_none() && w.time() < 400);
+    }
+    assert!(run(&mut w, 600, |_, _| forward(), |w| w.talk.as_ref().is_some_and(|t| t.scene == Scene::Enter(Place::Summit))));
+    let mut w = wake(&[0], 3, 0.0);
+    w.story = true;
+    w.told.push(Scene::Enter(Place::Summit));
+    assert!(finish(&mut w));
+    let mut again = World::new(Level::of(Place::Hub));
+    assert!(again.restore(&w.save()) && !again.told.iter().any(|s| tale::fades(*s)), "{:?}", again.told);
+}
+
 /// 저마다 짝의 등만 덮는다. 제 등은 덮지 못하고, 혼자면 짝이 나중에 덮는다.
 #[test]
 fn each_covers_the_other() {
@@ -436,7 +557,7 @@ fn keys_always_show() {
         while hoist_of(&w).set == 0 {
             w.step([w.bot(0), w.bot(1)]);
             let ready = hoist::view(&w, players[0]).is_some() && hoist_of(&w).stage != Stage::Ask && !(1..hoist::COVER).contains(&hoist_of(&w).covers[players[0]]);
-            blank = if ready && players.iter().all(|&i| hoist::calls(&w, i).is_none()) { blank + 1 } else { 0 };
+            blank = if ready && players.iter().all(|&i| calls(&w, i).is_none()) { blank + 1 } else { 0 };
             assert!(blank < 75 && w.time() < 60 * 120, "{players:?} {}", places(&w));
         }
     }

@@ -3,7 +3,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::{World, castle, chat, rooms};
+use crate::{World, castle, chat, rooms, summit};
 use crate::castle::{Place, Swap};
 use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
@@ -84,7 +84,10 @@ impl World {
         }
         // 지하실의 토막과 밥상의 밤은 끝까지 들어야 들은 것이다. 듣다 끄면 처음부터 다시 듣는다.
         let unheard = |s: Scene| matches!(s, Scene::Cellar(_) | Scene::Supper) && self.talk.as_ref().is_some_and(|t| t.scene == s);
-        let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told: self.told.iter().copied().filter(|s| !unheard(*s)).collect(), place, floor, away };
+        // 이름이 올라가는 동안 꺼도 끝까지 본 것과 같다.
+        let over = self.finished.is_some() && self.place() == Place::Summit;
+        let told = self.told.iter().copied().filter(|s| !unheard(*s) && !(over && summit::tale::fades(*s))).collect();
+        let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told, place, floor, away };
         Save { version: VERSION, tick: self.tick, progress }
     }
 

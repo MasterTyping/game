@@ -1,4 +1,4 @@
-"""끝 층 "남탑 꼭대기"의 턱과 비계. 짓다 만 여덟모의 바깥 낯, 짐을 부리던 턱과 하역 널, 벽에 매단 비계의 칸들이다.
+"""끝 층 "남탑 꼭대기"의 턱과 비계. 짓다 만 여덟모의 바깥 낯, 짐을 부리던 턱과 하역 널, 벽에 매단 비계의 칸들, 벗어 놓은 돌과 짐칸이다.
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/scans/sum_ramp.py -- game/assets/scans/sum_ramp.glb [이름,이름]
 
@@ -130,9 +130,29 @@ def stub(kind):
     return b.wooden(m, 11500 + kind)
 
 
+def shed():
+    """반짝이 껴입었다 벗어 벽 밑에 가지런히 놓은 돌들. 큰 것부터 작은 것까지 다섯이다."""
+    m, x = [], -1.5
+    for n, (w, h, d) in enumerate(((0.85, 0.50, 0.62), (0.70, 0.62, 0.50), (0.60, 0.40, 0.52), (0.46, 0.44, 0.40), (0.34, 0.26, 0.34))):
+        m.append(stone(w, h, d, 150, 0.05, 0.16, 9).move(x + w / 2, h / 2, 0.02 * n))
+        x += w + 0.10
+    return steeple.done(join(m), 11880)
+
+
+def cage():
+    """사람 둘이 타는 짐칸. 나무 바닥과 네 기둥, 허리 높이의 널이고 +z가 트였다. 줄은 (0, 2.7, 0)의 고리에 맨다."""
+    m = [beam((-0.95, -0.05, z), (0.95, -0.05, z), 0.28, 0.09, "Oak").tint(g.dice.uniform(0.6, 1)) for z in np.arange(-0.8, 0.9, 0.29)]
+    m += [beam((x, -0.16, z), (x, 2.3, z), 0.13, 0.13, "Oak", (0, 0, 1), 1) for x in (-0.95, 0.95) for z in (-0.9, 0.9)]
+    m += [beam((-1.02, y, -0.9), (1.02, y, -0.9), 0.20, 0.05, "Oak", (0, 0, 1)) for y in (0.25, 0.6, 0.95)] + [beam((s * 0.95, y, -0.9), (s * 0.95, y, 0.9), 0.20, 0.05, "Oak", (1, 0, 0)) for y in (0.25, 0.6, 0.95) for s in (-1, 1)]
+    m += [beam((-1.05, 2.3, z), (1.05, 2.3, z), 0.14, 0.14, "Oak", detail=1) for z in (-0.9, 0.9)] + [beam((0, 2.42, -1.0), (0, 2.42, 1.0), 0.18, 0.16, "Oak", detail=1)]
+    m += [v.hoop(0.11, 0.04).move(0, 2.62, 0)] + [block(0.18, 0.18, 0.18, "Iron").move(x, 2.3, z) for x in (-0.95, 0.95) for z in (-0.9, 0.9)]
+    return b.wooden(m, 11900)
+
+
 MODELS = {
     **{f"SumWall{n}": (lambda n=n: wall(n)) for n in range(4)}, "SumLedge": ledge, "SumBay": bay,
     **{f"SumWay{n}": (lambda n=n: way(n)) for n in range(3)}, **{f"SumBroken{n}": (lambda n=n: broken(n)) for n in range(3)}, **{f"SumStub{n}": (lambda n=n: stub(n)) for n in range(3)},
+    "SumShed": shed, "SumCage": cage,
 }
 
 if __name__ == "__main__":

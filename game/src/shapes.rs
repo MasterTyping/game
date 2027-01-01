@@ -2010,6 +2010,8 @@ pub enum Shape {
     SumStub0,
     SumStub1,
     SumStub2,
+    SumShed,
+    SumCage,
     // summit/crane.rs
     SumRib,
     SumRing,
@@ -2024,8 +2026,7 @@ pub enum Shape {
     SumWeight,
     SumStone,
     SumBasket,
-    SumShed,
-    SumCage,
+    SumLeaf,
     // summit/stair.rs
     SumStep0,
     SumStep1,

@@ -1631,6 +1631,7 @@ pub fn actors(
     only(&mut out, &world.level, summit::shown(world));
     // 회랑에서 내다보는 홀의 끝은 방보다 멀다.
     glass::gallery::rose(&mut out, world, alive);
+    summit::windows(&mut out, world);
     if world.place() == Place::Well {
         well::village(&mut out, world, time);
         well::supper::draw(&mut out, world, folk, alive, t);

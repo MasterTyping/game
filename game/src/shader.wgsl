@@ -1636,7 +1636,7 @@ fn hero_light(in: Varying, lit: vec3f, normal: vec3f, view: vec3f) -> vec3f {
         // 멀리서 옆으로 볼 때는 몸이 작아 윤곽만으로는 모자라므로 더 굵고 밝게 두른다. 옷이 희게 뜨면 두 사람이 같아 보이므로 저마다의 빛깔(hud.rs의 `COLORS`)을 쓴다.
         // 산골 마을은 바위도 벽도 옷과 같은 잿빛이라 더 가까이에서부터 두른다.
         // 모형 성에서 거인으로 비친 짝(14째 자리)은 멀어도 커서 두르지 않는다.
-        let far = select(smoothstep(select(11.0, 6.0, skied()), select(18.0, 13.0, skied()), distance(in.world, scene.eye.xyz)), 0.0, (in.form >> 13u & 1u) == 1u);
+        let far = select(smoothstep(select(11.0, 6.0, skied()), select(18.0, 13.0, skied()), distance(in.world, scene.eye.xyz)), 0.0, (in.form >> 13u & 1u) == 1u) * select(1.0, scene.air[6].w, skied());
         // 1P의 주황은 이 마을의 나무벽과 같은 빛깔이라 칼날 같은 은빛으로 바꾼다.
         let own = select(select(srgb(232.0, 161.0, 58.0), srgb(205.0, 222.0, 240.0), skied()), srgb(98.0, 180.0, 220.0), (in.form >> 12u & 1u) == 1u);
         let rim = select(vec3f(0.55, 0.68, 0.80) * 0.6, scene.air[6].rgb * (0.75 + 0.5 * normal.y), skied());

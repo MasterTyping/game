@@ -15,7 +15,7 @@ use crate::devices::cord;
 use crate::glass::{beam, facing};
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance};
-use crate::render::{GLOW, Instance, PLAIN, PRICED};
+use crate::render::{GLOW, Instance, PRICED};
 use crate::roof::{FLAME, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::{IRON, MOAN, Note, TAIKO, WIND, WOOD};
@@ -36,13 +36,12 @@ pub const PARTS: &[(Shape, &str)] = &[
     (SumWeight, "SumWeight"),
     (SumStone, "SumStone"),
     (SumBasket, "SumBasket"),
-    (SumShed, "SumShed"),
-    (SumCage, "SumCage"),
+    (SumLeaf, "SumLeaf"),
 ];
 
-/// 팔의 높이(마루에서)와 물레의 굴대의 높이.
 /// 밧줄의 굵기. 무게를 지는 줄이라 손가락 셋쯤이다.
 const ROPE: f32 = 0.55;
+/// 팔의 높이(마루에서)와 물레의 굴대의 높이.
 const JIB: f32 = 7.7;
 const AXLE: f32 = 0.95;
 /// 돌이 테에 물리는 깊이. 규칙의 높이는 마루에 얹힌 것으로 세고, 그림은 내리는 동안 이만큼 더 내려간다.
@@ -50,9 +49,17 @@ const SUNK: f32 = 1.05;
 /// 두 줄이 바람에 흔들리는 주기(초). 함께 멎지 않는다.
 const SWINGS: [f32; 2] = [5.0, 5.6];
 
+/// `PRICED`는 비우지 않는 대신 제 빛을 더하므로, 그만큼 어둡게 물들여야 둘레의 것과 밝기가 맞는다.
+const DIM: f32 = 0.6;
+
+fn priced(i: &mut Instance) {
+    (i.form, i.color) = (PRICED, (i.color.truncate() * DIM).extend(i.color.w));
+}
+
 /// 사람의 바로 앞에 있어도 비우지 않는 것. 손에 쥔 장치와 돌이 눈앞에서 사라지지 않는다.
 fn solid(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat) {
-    out.push(Instance { form: PRICED, ..instance(shape, at, turn, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN) });
+    put(out, shape, at, turn, Vec3::ONE);
+    out.last_mut().into_iter().for_each(priced);
 }
 
 /// 돌집의 틀. +x가 안으로 드는 쪽이다.
@@ -88,7 +95,7 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
         }
         beam(out, axle - side * 1.0 + Vec3::Y * 0.10, axle + side * 1.0 + Vec3::Y * 0.10, 0.4);
     }
-    out[first..].iter_mut().for_each(|i| i.form = PRICED);
+    out[first..].iter_mut().for_each(priced);
 }
 
 /// 돌의 밑면의 한가운데. 흔들림과, 테에 물리며 더 내려가는 만큼을 더했다.
@@ -187,10 +194,12 @@ fn door(out: &mut Vec<Instance>, set: f32) {
     let (foot, rot) = head();
     let fall = smooth(((set - hoist::OPEN as f32) / 34.0).clamp(0.0, 1.0));
     let aside = Vec3::new(-0.4 * fall, 0.25 * (fall * TAU / 2.0).sin(), 2.9 * fall);
+    let first = out.len();
     put(out, SumStrut, foot + rot * aside, rot * Quat::from_rotation_y(0.5 * fall) * Quat::from_rotation_z(-0.35 * fall), Vec3::new(1.0, 1.0 - 0.86 * fall, 1.0));
+    out[first..].iter_mut().for_each(priced);
     let open = smooth(((set - hoist::OPEN as f32 - 24.0) / 40.0).clamp(0.0, 1.0));
     for side in [1.0f32, -1.0] {
-        put(out, SumDoor, foot + rot * Vec3::new(0.34, 0.0, side * DOOR[0]), rot * Quat::from_rotation_y(side * (1.0 - open * 0.94) * TAU / 4.0), Vec3::new(DOOR[0] / 1.35, DOOR[1] / 2.97, side));
+        put(out, SumLeaf, foot + rot * Vec3::new(0.34, 0.0, side * DOOR[0]), rot * Quat::from_rotation_y(side * (1.0 - open * 0.94) * TAU / 4.0), Vec3::new(1.0, 1.0, side));
     }
 }
 
