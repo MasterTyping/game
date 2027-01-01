@@ -49,8 +49,11 @@ const BESIDE: f32 = 4.6;
 /// 손을 내미는 자리까지 걷는 빠르기(m/틱)와, 막혀도 이때는 가 있는 틱.
 const STEP: f32 = 0.06;
 const LED: u32 = 90;
-/// 계단을 다 내려와 꼭대기의 돌을 올려다보는 틱.
+/// 혼자일 때 짝이 창가에서 제 몫을 하는 동안 기다리듯 걷는 빠르기(m/s).
+const LINGER: f32 = 0.6;
+/// 계단을 다 내려와 꼭대기의 돌을 올려다보는 틱과, 눈이 도로 내려오는 틱.
 pub const LOOK: u32 = 150;
+const LOWER: u32 = 50;
 
 /// 눈이 축에서 이보다 멀어지지 않는다. 벽기둥의 낯이 그 밖이다.
 const EYE: f32 = 9.5;
@@ -67,8 +70,10 @@ pub struct Works {
     waited: u32,
     /// 문이 열리기 시작한 뒤의 틱.
     pub open: u32,
-    /// 버팀이 볕뉘에게 걸어가기 시작한 뒤의 틱과, 손을 맡긴 뒤의 틱.
-    led: u32,
+    /// 버팀은 볕뉘에게, 매듭은 서기에게 걸어가기 시작한 뒤의 틱. 그것이 사람인지 혼자일 때의 짝인지.
+    led: [u32; 2],
+    played: [bool; 2],
+    /// 버팀이 손을 맡긴 뒤의 틱.
     pub bound: u32,
     /// 매듭이 고개를 숙이기 시작한 뒤의 틱.
     pub bow: u32,
@@ -178,6 +183,13 @@ fn sipping() -> Vec3 {
     spot(DOWN, 10.7, STOPS[3] - 4.0, fall(STOPS[3]))
 }
 
+/// 매듭이 고개를 숙이는 발자리와 보는 쪽. 서기의 곁에서 벽 쪽으로 돌아서야 숙인 것이 등 뒤의 화면에 보인다.
+fn bowing() -> (Vec3, Vec3) {
+    let a = STOPS[3] - 4.0;
+    let feet = spot(DOWN, 8.9, a, fall(a));
+    (feet, (sipping() - feet).with_y(0.0).normalize())
+}
+
 /// 아래 문의 장여와, 창가의 식구들. 길에서 비켜난 턱에 있다.
 pub(super) fn stands(since: u32) -> Vec<Stand> {
     // 창턱에 걸터앉은 둘은 방의 가운데를 본다.
@@ -196,22 +208,17 @@ pub(super) fn stands(since: u32) -> Vec<Stand> {
     ]
 }
 
-/// 볕뉘에게 손을 내밀거나(1P) 서기에게 고개를 숙일(2P) 수 있는 자리. 하지 않고 지나가도 된다.
-fn asked(w: &World, i: usize, feet: Vec3) -> Option<Vec3> {
-    let works = &super::floor(w).summit.stair;
-    let near = |at: Vec3| Some(at).filter(|at| at.distance(feet) < BESIDE && w.talk.is_none());
-    if i == 0 {
-        near(lending().2).filter(|_| works.led == 0)
-    } else {
-        // 서기의 곁까지 와서 벽 쪽으로 돌아서야 숙인 것이 등 뒤의 화면에 보인다.
-        let beside = (polar(DOWN, feet)[1] - polar(DOWN, sipping())[1]).abs() < 5.0;
-        near(sipping()).filter(|_| beside && works.bow == 0 && w.told.contains(&Scene::Sight(Place::Summit, 1)))
-    }
+/// 볕뉘에게 손을 내밀거나(1P) 서기에게 고개를 숙일(2P) 수 있는 자리인지. 하지 않고 지나가도 된다.
+fn asked(w: &World, i: usize, feet: Vec3) -> bool {
+    let heard = i == 0 || w.told.contains(&Scene::Sight(Place::Summit, 1));
+    let at = if i == 0 { lending().2 } else { sipping() };
+    heard && w.talk.is_none() && super::floor(w).summit.stair.led[i] == 0 && at.distance(feet) < BESIDE
 }
 
 fn begin(w: &mut World, i: usize) {
+    let played = w.players[i].is_some();
     let works = &mut w.level.floor_mut().summit.stair;
-    *if i == 0 { &mut works.led } else { &mut works.bow } = 1;
+    (works.led[i], works.played[i]) = (1, played);
 }
 
 /// 이 방에서 `i`가 원소 단추를 눌렀다.
@@ -224,12 +231,14 @@ pub(super) fn press(w: &mut World, i: usize) {
 /// 이 방에서 `i`가 눌러야 하는 것과 그 그림이 뜰 자리.
 pub(super) fn calls(w: &World, i: usize) -> Option<(Vec3, super::hoist::Press)> {
     let p = w.players[i].as_ref().filter(|p| p.active())?;
-    asked(w, i, feet(p)).map(|_| (feet(p) + Vec3::Y * 2.3, super::hoist::Press::Tap))
+    // 벽 쪽에 있는 식구의 얼굴을 덮지 않게 난간 쪽으로 비켜 뜬다.
+    let inward = (AXIS[DOWN] - feet(p)).with_y(0.0).normalize_or_zero();
+    asked(w, i, feet(p)).then(|| (feet(p) + Vec3::Y * 2.3 + inward * 0.6, super::hoist::Press::Tap))
 }
 
-/// 저절로 하는 사람은 그림이 뜨면 누른다.
+/// 저절로 하는 사람은 그림을 잠깐 읽고 누른다.
 pub(super) fn bot(b: &Bot) -> Option<Input> {
-    calls(b.w, b.i).map(|_| Input { spell: !b.p.held.spell, ..Input::default() })
+    calls(b.w, b.i).filter(|_| b.w.tick % 60 < 2).map(|_| Input { spell: !b.p.held.spell, ..Input::default() })
 }
 
 /// `i`가 지금 손으로 하는 일. 혼자일 때의 짝도 한다.
@@ -243,7 +252,7 @@ pub fn gesture(w: &World, i: usize) -> Option<Gesture> {
 
 /// 몸짓을 하느라 제자리에 선 사람인지.
 fn busy(works: &Works, i: usize) -> bool {
-    if i == 0 { works.led > 0 && works.bound < BOUND } else { (1..BOW).contains(&works.bow) }
+    works.led[i] > 0 && [works.bound < BOUND, works.bow < BOW][i]
 }
 
 /// 볕뉘와 서기의 창에서 하는 일을 한 틱 잇는다.
@@ -252,32 +261,27 @@ fn tend(w: &mut World) {
     for i in 0..2 {
         // 혼자면 짝이 스스로 한다.
         let shadow = super::floor(w).summit.shadow.filter(|_| solo);
-        if w.players[i].is_none() && !busy(&super::floor(w).summit.stair, i) && shadow.is_some_and(|feet| asked(w, i, feet).is_some()) {
+        if w.players[i].is_none() && !busy(&super::floor(w).summit.stair, i) && shadow.is_some_and(|feet| asked(w, i, feet)) {
             begin(w, i);
         }
         if !busy(&super::floor(w).summit.stair, i) {
             continue;
         }
-        let (spot, way, _) = lending();
+        let (spot, way) = if i == 0 { (lending().0, lending().1) } else { bowing() };
         let works = &mut w.level.floor_mut().summit.stair;
+        let played = w.players[i].is_some();
         let p = w.players[i].as_mut().filter(|p| p.active());
-        if i == 1 {
-            works.bow += 1;
-            if let Some(p) = p {
-                p.facing = (sipping() - feet(p)).with_y(0.0).normalize_or(p.facing);
-            }
-            continue;
-        }
-        // 앉은 볕뉘의 앞까지 몇 걸음을 걸어간다.
-        let at = p.as_deref().map(feet).or(shadow);
-        let Some(off) = at.map(|at| (spot - at).with_y(0.0)) else {
-            // 하던 사람이 나갔다.
-            (works.led, works.bound) = (0, 0);
+        let count = if i == 0 { &mut works.bound } else { &mut works.bow };
+        let Some(at) = p.as_deref().map(feet).or(shadow).filter(|_| works.played[i] == played) else {
+            // 하던 사람이 나갔거나, 짝이 하던 것을 들어온 사람이 이어받았다. 처음부터 다시 묻는다.
+            (works.led[i], *count) = (0, 0);
             continue;
         };
-        works.led += 1;
-        let there = off.length() < 0.06 || works.led > LED;
-        works.bound += u32::from(there);
+        // 식구의 앞까지 몇 걸음을 걸어간다.
+        let off = (spot - at).with_y(0.0);
+        works.led[i] += 1;
+        let there = off.length() < 0.06 || works.led[i] > LED;
+        *count += u32::from(there);
         if let Some(p) = p {
             let by = if there { off } else { off.clamp_length_max(STEP) };
             let [r, a] = polar(DOWN, p.pos + by);
@@ -304,11 +308,12 @@ fn tend(w: &mut World) {
     }
 }
 
-/// 계단이 끝난 데의 맞은편, 테 속의 돌이 들여다보이게 가운데에 가까운 데에서, 다 내려온 사람들을 보던 눈이 꼭대기의 돌로 고개를 든다.
-fn upward() -> View {
+/// 계단이 끝난 데의 맞은편, 테 속의 돌이 들여다보이게 가운데에 가까운 데에서, 다 내려온 사람들을 보던 눈이 꼭대기의 돌로 고개를 든다. `back`이면 도로 내린다.
+fn upward(back: bool) -> View {
     let eye = spot(DOWN, 4.6, -82.0, 0.5);
     let ahead = (AXIS[DOWN] - eye).with_y(0.0).normalize();
-    View::Rail { run: [Vec3::ZERO; 2], eye: [eye; 2], look: [0.25, 2.4].map(|rise| eye + (ahead + Vec3::Y * rise) * 10.0), lens: 66.0 }
+    let rise = if back { [2.9, 0.25] } else { [0.25, 2.9] };
+    View::Rail { run: [Vec3::ZERO; 2], eye: [eye; 2], look: rise.map(|rise| eye + (ahead + Vec3::Y * rise) * 10.0), lens: 54.0 }
 }
 
 /// `i`가 걷는 빠르기의 몫.
@@ -316,26 +321,31 @@ pub(super) fn pace(w: &World, i: usize) -> Option<f32> {
     let p = w.players[i].as_ref().filter(|p| super::room_of(p.pos) == DOWN)?;
     let works = &super::floor(w).summit.stair;
     // 손을 맡기거나 고개를 숙이거나 꼭대기를 올려다보는 동안은 선다.
-    if busy(works, i) || w.revealing() && (1..LOOK).contains(&works.look) {
+    if busy(works, i) || w.revealing() && (1..=LOOK).contains(&works.look) {
         return Some(0.0);
     }
     let far = |p: &crate::Player| gone(&ROAD, feet(p));
+    let lingers = w.solo() && busy(works, 1 - i);
     // 안쪽과 바깥쪽이 나란하게, 바닥에서는 그대로 걷는다.
     let round = if feet(p).y > 0.1 { polar(DOWN, p.pos)[0] / ROUND } else { 1.0 };
     let wait = w.players[1 - i].as_ref().filter(|m| !idle(m)).map_or(1.0, |m| if far(p) - far(m) > LEAD { 0.5 } else { 1.0 });
-    Some(if w.call().is_some() { SLOW } else { WALK } / RUN * round * wait)
+    // 누를 것이 떠 있는 동안에도 읽고 누를 틈이 있게 천천히 걷는다.
+    let speed = if lingers { LINGER } else if w.call().is_some() || asked(w, i, feet(p)) { SLOW } else { WALK };
+    Some(speed / RUN * round * wait)
 }
 
 pub(crate) fn step(w: &mut World) {
     tend(w);
-    // 다 내려온 사람들이 한 번 위를 본다. 흔들림이 적은 설정에서는 화면을 두고 돌만 반짝인다.
-    let down = w.players.iter().flatten().all(|p| feet(p).y < 0.03);
+    // 다 내려온 사람들이 한 번 위를 본다. 계단에서 쉬는 짝은 기다리지 않는다. 흔들림이 적은 설정에서는 화면을 두고 돌만 반짝인다.
+    let low = |p: &crate::Player| feet(p).y < 0.03;
+    let down = w.players.iter().flatten().any(low) && w.players.iter().flatten().all(|p| low(p) || idle(p));
     let works = &super::floor(w).summit.stair;
-    let (looked, due) = (works.look > 0, works.open == 0 && down);
-    if looked || due && (w.moment(upward(), LOOK) || w.calm) {
-        if let Some(r) = w.reveal.as_mut().filter(|_| !looked) {
-            // 발이 묶인 사람들이 화면 밑으로 벗어나도 꼭대기까지 고개를 든다.
-            r.2[1] += 1;
+    let look = works.look;
+    if look > 0 || works.open == 0 && down {
+        // 발이 묶인 사람들이 화면 밑으로 벗어나도 꼭대기까지 고개를 든다.
+        let turn = match look { 0 => Some((false, LOOK)), LOOK => Some((true, LOWER)), _ => None };
+        if let Some((back, ticks)) = turn.filter(|_| !w.calm) {
+            w.reveal = Some((upward(back), 0, [ticks, ticks + 1]));
         }
         w.level.floor_mut().summit.stair.look += 1;
     }
@@ -343,7 +353,7 @@ pub(crate) fn step(w: &mut World) {
     let here = people.iter().any(|p| p.0) && people.iter().all(|p| p.0 || p.1);
     let all = people.iter().all(|p| p.0);
     // 올려다보고 눈이 제자리로 내려올 때까지 문도 기다린다.
-    let gazing = (1..LOOK + 60).contains(&super::floor(w).summit.stair.look);
+    let gazing = (1..LOOK + LOWER).contains(&super::floor(w).summit.stair.look);
     let works = &mut w.level.floor_mut().summit.stair;
     works.waited = if here { works.waited + 1 } else { 0 };
     if works.open == 0 && !gazing && (all || works.waited > PATIENCE) {
@@ -366,14 +376,14 @@ pub(crate) fn step(w: &mut World) {
         let facing = Way::Road(&ROAD).dir(at, p.facing);
         let to = if at.y > 0.1 { spot(DOWN, if r > ROUND - 0.5 { r - 1.7 } else { r + 1.7 }, a, at.y) } else { at + facing.cross(Vec3::Y) * 1.5 };
         let moving = p.speed() > 0.5;
-        let (lent, way, _) = lending();
-        let works = &super::floor(w).summit.stair;
-        let (to, facing) = match usize::from(w.players[0].is_some()) {
-            0 if busy(works, 0) => (lent, way),
-            1 if busy(works, 1) => (super::floor(w).summit.shadow.unwrap_or(to), (sipping() - to).with_y(0.0).normalize_or(facing)),
+        let mate = usize::from(w.players[0].is_some());
+        let tending = busy(&super::floor(w).summit.stair, mate);
+        let (to, facing) = match mate {
+            0 if tending => (lending().0, lending().1),
+            1 if tending => bowing(),
             _ => (to, facing),
         };
-        let moving = moving && !busy(works, usize::from(w.players[0].is_some()));
+        let moving = moving && !tending;
         super::mate(w, to, facing, if moving { Pose::Walk } else { Pose::Rest });
     }
 }
@@ -417,9 +427,8 @@ mod tests {
     #[test]
     fn walking_past_them_is_allowed() {
         let mut w = landing(&[0, 1]);
-        let ahead = Input { stick: glam::Vec2::Y, ..Input::IDLE };
         for t in 0..60 * 120 {
-            w.step([Input { jump: t % 40 == 0 && w.talk.is_some(), ..ahead }; 2]);
+            w.step([Input { jump: t % 40 == 0 && w.talk.is_some(), ..AHEAD }; 2]);
             if w.finished.is_some() {
                 break;
             }
@@ -439,6 +448,63 @@ mod tests {
                     assert!(polar(DOWN, eye)[0] < EYE + 0.01, "{eye}");
                 }
             }
+        }
+    }
+
+    const AHEAD: Input = Input { stick: glam::Vec2::Y, ..Input::IDLE };
+
+    /// 앞으로만 걸어도 저마다의 그림이 읽고 누를 만큼 떠 있다.
+    #[test]
+    fn the_pictures_stay_long_enough() {
+        for players in ALL {
+            let (mut w, mut shown) = (landing(players), [0; 2]);
+            for t in 0..60 * 60 {
+                w.step([Input { jump: t % 40 == 0 && w.talk.is_some(), ..AHEAD }; 2]);
+                (0..2).for_each(|i| shown[i] += u32::from(calls(&w, i).is_some()));
+            }
+            assert!(players.iter().all(|&i| shown[i] >= 90), "{players:?} {shown:?}");
+        }
+    }
+
+    /// 짝의 손을 매는 동안 들어온 사람은 끌려가지 않고 제 손을 새로 내민다.
+    #[test]
+    fn a_newcomer_is_not_seized() {
+        for after in [20, 60, 100, 140] {
+            let mut w = landing(&[1]);
+            let mut t = 0;
+            while super::super::floor(&w).summit.stair.led[0] < after {
+                w.step([Input::IDLE, AHEAD]);
+                t += 1;
+                assert!(t < 60 * 30);
+            }
+            w.join(0);
+            for _ in 0..60 {
+                let was = w.players[0].as_ref().unwrap().pos;
+                w.step([Input::IDLE, AHEAD]);
+                let p = w.players[0].as_ref().unwrap();
+                assert!(p.pos.distance(was) < 0.2, "{after} {}", p.pos.distance(was));
+            }
+            assert!(!busy(&super::super::floor(&w).summit.stair, 0), "{after}");
+        }
+    }
+
+    /// 짝이 계단에서 쉬어도 내려온 사람은 꼭대기를 올려다본다.
+    #[test]
+    fn a_resting_partner_does_not_take_the_last_look() {
+        for idler in 0..2 {
+            let mut w = landing(&[0, 1]);
+            for t in 0..60 * 60 {
+                let mut input = [Input { jump: t % 40 == 0 && w.talk.is_some(), ..AHEAD }; 2];
+                if t > 300 {
+                    input[idler] = Input::IDLE;
+                }
+                w.step(input);
+                if w.finished.is_some() {
+                    break;
+                }
+            }
+            let works = &super::super::floor(&w).summit.stair;
+            assert!(w.finished.is_some() && works.look >= LOOK, "{idler} {works:?}");
         }
     }
 }
