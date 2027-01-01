@@ -101,8 +101,9 @@ const PARTS: &[(Shape, &str)] = &[
     (WellSoup, "WellSoup"),
     (WellSpoon, "WellSpoon"),
     (WellLadle, "WellLadle"),
+    (WellCoverE, "WellCoverE"),
 ];
-const _: () = assert!(WellLadle as usize - WellWall0 as usize + 1 == PARTS.len());
+const _: () = assert!(WellCoverE as usize - WellWall0 as usize + 1 == PARTS.len());
 
 pub const WORKS: Works = Works {
     kits: &[(include_bytes!("../assets/scans/well.glb"), PARTS)],
@@ -111,12 +112,13 @@ pub const WORKS: Works = Works {
     jutting: &[],
     scene,
     cue,
-    // `sim::well`의 SLAM과 LOOSE와 LAID와 TAP: 떨어진 덮개가 제 돌쩌귀에 매달려 멎고, 두레박의 도르래가 돌기 시작하고, 매달렸던 위의 계단이 들보에 내려앉고, 바닥의 문 밑에서 누가 돌을 쫀다.
+    // `sim::well`의 SLAM과 LOOSE와 LAID와 TAP: 떨어진 덮개가 제 돌쩌귀에 매달려 멎고, 두레박의 도르래가 돌기 시작하고, 매달렸던 위의 계단이 들보에 내려앉고, 바닥의 문 밑에서 누가 돌을 쫀다. 마지막 CREAK는 닫힌 문 너머에서 거중기의 줄이 삐걱이는 것이다.
     sounds: &[
         (0.62, &[Note::new(&HISS, 0.0, 0.5, 420.0, 1200.0, 0.5), Note::new(&TAIKO, 0.0, 0.7, 70.0, 38.0, 1.4), Note::new(&WOOD, 0.02, 0.16, 190.0, 110.0, 1.0), Note::new(&WOOD, 0.24, 0.12, 230.0, 150.0, 0.6)]),
         (0.35, &[Note::new(&WOOD, 0.3, 0.07, 280.0, 210.0, 0.6), Note::new(&WOOD, 0.55, 0.07, 300.0, 220.0, 0.6), Note::new(&WOOD, 0.8, 0.07, 290.0, 215.0, 0.6)]),
         (0.55, &[Note::new(&TAIKO, 0.0, 0.6, 80.0, 42.0, 1.2), Note::new(&WOOD, 0.0, 0.22, 200.0, 110.0, 1.0), Note::new(&WOOD, 0.16, 0.12, 260.0, 160.0, 0.7), Note::new(&WOOD, 0.34, 0.10, 300.0, 190.0, 0.4)]),
         (0.2, &[Note::new(&IRON, 0.0, 0.12, 820.0, 780.0, 0.4), Note::new(&WOOD, 0.01, 0.12, 260.0, 190.0, 0.5)]),
+        (0.22, &[Note::new(&WOOD, 0.0, 0.55, 150.0, 205.0, 0.5), Note::new(&IRON, 0.10, 0.5, 410.0, 360.0, 0.12), Note::new(&WOOD, 0.75, 0.6, 190.0, 140.0, 0.5)]),
     ],
 };
 
@@ -136,7 +138,7 @@ fn walk(a: f32) -> f32 {
 
 /// 이정표의 등. 다니는 길을 비켜 벽 가까이 세운다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
-    [spot(16.4, 172.0, 0.0), spot(16.4, 12.5, STOREY), spot(16.4, 180.0, STOREY * 2.0), spot(16.4, 0.0, STOREY * 3.0), spot(16.4, 180.0, TOP)].get(n).copied().unwrap_or(at)
+    [spot(16.4, 172.0, 0.0), spot(16.4, 12.5, STOREY), spot(16.4, 180.0, STOREY * 2.0), spot(16.4, 0.0, STOREY * 3.0), spot(16.4, 180.0, TOP), spot(16.4, 0.0, STOREY * 5.0)].get(n).copied().unwrap_or(at)
 }
 
 pub fn decor(out: &mut Vec<Instance>) {
@@ -253,7 +255,7 @@ fn hooded(out: &mut Vec<Instance>, foot: Vec3, size: f32, glow: f32, hid: f32) {
 }
 
 /// 덮개. 비에 젖고 바랜 천이다.
-fn hood(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32) {
+pub fn hood(out: &mut Vec<Instance>, at: Vec3, rot: Quat, size: f32) {
     out.push(instance(WellHood, at, rot, Vec3::splat(size), Vec3::new(0.46, 0.42, 0.37).extend(1.0), PLAIN));
 }
 
@@ -382,11 +384,11 @@ pub fn daylight(world: &World, t: f32, mood: &mut Mood, lamps: &mut Vec<Lamp>) {
     for (n, open) in (0..LEAVES.len()).filter(|_| world.place() == Place::Well).map(|n| (n, hang(world, n, t).min(1.0))).filter(|o| o.1 > 0.0) {
         // 셋째가 열리면 셋째 발코니의 벽에 볕이 바로 든다. 벽이 하얗게 날아가지 않게 둘째의 빛을 거둔다.
         let dark = if world.night() { 0.0 } else { 1.0 };
-        let near = [190.0, 190.0 * (1.0 - 0.75 * hang(world, 2, t).clamp(0.0, 1.0)), 15.0, 30.0][n] * dark;
-        let all = [0.45, 0.45, 0.05, 0.05][n] * dark;
+        let near = [190.0, 190.0 * (1.0 - 0.75 * hang(world, 2, t).clamp(0.0, 1.0)), 15.0, 30.0, 60.0][n] * dark;
+        let all = [0.45, 0.45, 0.05, 0.05, 0.25][n] * dark;
         (mood.low, mood.high) = (mood.low * (1.0 + all * open), mood.high * (1.0 + all * open));
         // 다음 덮개의 빛은 한 층 더 내려온다.
-        let at = AXIS + Vec3::Y * (CROWN - 14.0 - STOREY * n as f32) + turn(SUN) * Vec3::X * (WALL - LEAF * (n + 1) as f32);
+        let at = AXIS + Vec3::Y * (CROWN - 14.0 - STOREY * n.min(3) as f32) + turn(SUN) * Vec3::X * (WALL - LEAF * (n + 1) as f32);
         lamps.push(Lamp { at, radius: 44.0, color: Vec3::new(1.0, 0.86, 0.70) * near * open, seed: 0.0 });
     }
 }
@@ -457,8 +459,6 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     if !world.party.cleared.contains(&Place::Glass) {
         put(out, WellBar, AXIS + Vec3::Y * TOP, Quat::IDENTITY, Vec3::ONE);
     }
-    // shortcut: 5층의 문은 늘 막혀 있다, 그 층이 서면 밥상의 밤을 본 뒤에 걷는다
-    put(out, WellBar, AXIS + Vec3::Y * STOREY * 5.0, Quat::from_rotation_y(PI), Vec3::ONE);
     // 바닥의 문은 장여가 안에서 올라와 빗장을 들어내고 열어 두었다.
     let keep = world.party.cleared.contains(&Place::Keep);
     put(out, if keep { WellAjar } else { WellShut }, AXIS, Quat::IDENTITY, Vec3::ONE);
@@ -468,6 +468,10 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     // 먼저 떨어진 두 덮개는 뜯어 다섯째 계단을 놓았다.
     let built = world.level.floor.as_ref().is_some_and(|f| f.well.laid[FOURTH - 1]);
+    if !built {
+        // 첨탑의 문을 막은 널도 그 밤에 걷어 계단에 썼다.
+        put(out, WellBar, AXIS + Vec3::Y * STOREY * 5.0, Quat::from_rotation_y(PI), Vec3::ONE);
+    }
     stairs(out, world, t);
     gift(out, world);
     if keep {
@@ -475,11 +479,13 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     }
     let sunward = turn(SUN);
     let on = |x: f32, y: f32, z: f32| AXIS + Vec3::Y * (CROWN + y) + sunward * Vec3::new(x, 0.0, z);
-    let angles: [f32; 4] = std::array::from_fn(|n| hang(world, n, t));
+    let angles: [f32; 5] = std::array::from_fn(|n| hang(world, n, t));
     let angle = angles[0];
     // 덮개마다의 돌쩌귀와 열린 쪽.
-    let covers: [(Vec3, Quat); 4] = std::array::from_fn(|n| (on(WALL - LEAF * (n + 1) as f32, 0.0, 0.0), sunward * Quat::from_rotation_z(-angles[n])));
-    for (shape, (hinge, swing)) in [WellCover, WellCoverB, WellCoverC, WellCoverD].into_iter().zip(covers).skip(if built { 2 } else { 0 }) {
+    let mut covers: [(Vec3, Quat); 5] = std::array::from_fn(|n| (on(WALL - LEAF * (n + 1) as f32, 0.0, 0.0), sunward * Quat::from_rotation_z(-angles[n])));
+    // 마지막 것은 바깥이 둥근 벽이라 넷째와 같은 들보에서 반대쪽으로 열린다.
+    covers[4] = (on(LEAF - WALL - 0.4, 0.0, 0.0), sunward * Quat::from_rotation_z(angles[4] * 0.91));
+    for (shape, (hinge, swing)) in [WellCover, WellCoverB, WellCoverC, WellCoverD, WellCoverE].into_iter().zip(covers).skip(if built { 2 } else { 0 }) {
         put(out, shape, hinge, swing, Vec3::ONE);
     }
     let ring = covers[0].0 + covers[0].1 * Vec3::new(LEAF - 1.0, -0.5, 0.0);
@@ -497,7 +503,14 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         rope(out, top, ends[0]);
         if keep {
             // 그렝이에게서 받은 도르래를 두레박의 고리에 끼웠다.
-            put(out, GrengPulley, top - PULLEY, Quat::IDENTITY, Vec3::ONE);
+            // 볕뉘가 제 것과 바꾸어 준 다음에는 상 위에서 끝 층을 기다린다.
+            if world.traded() {
+                wheel(out, top, top.y * 1.4);
+                let lay = Quat::from_rotation_y(0.5) * Quat::from_rotation_z(PI / 2.0);
+                put(out, GrengPulley, TABLE.0 + Vec3::new(-1.35, 0.17, 0.0) - lay * PULLEY_MIDDLE, lay, Vec3::ONE);
+            } else {
+                put(out, GrengPulley, top - PULLEY, Quat::IDENTITY, Vec3::ONE);
+            }
         }
         // 난간의 줄은 두레박이 매달려 있는 동안에만 팽팽하다. 바닥에 닿으면 넷 모두, 발코니에 닿으면 마주 선 둘이 처져 길을 터 준다.
         let [a, _, half, low, mid] = BUCKET;
@@ -552,14 +565,11 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let foot = spot(WALL - 0.35, peg(n), y + 1.0);
         let post = foot + turn(peg(n)) * Vec3::X * 0.4;
         put(out, VilPost, post - (post - foot).normalize() * 0.75, Quat::from_rotation_arc(Vec3::Y, (post - foot).normalize()), Vec3::new(0.8, 0.24, 0.8));
-        if let Some((hinge, swing)) = covers.get(n) {
-            let edge = *hinge + *swing * [Vec3::new(LEAF - 0.6, -0.3, -6.5), Vec3::new(LEAF - 1.0, -0.4, 6.0), Vec3::new(LEAF - 1.0, -0.4, -7.0), Vec3::new(LEAF - 1.0, -0.4, 6.0)][n];
-            if built && n < 2 { continue }
-            if angles[n] == 0.0 { rope(out, foot, edge) } else { rope(out, edge, edge - Vec3::Y * 9.0) }
-        } else {
-            let top = on(WALL - LEAF * (n as f32 + 1.0) + LEAF * 0.5, -0.7, if n % 2 == 0 { -7.0 } else { 6.0 });
-            rope(out, foot, top);
-        }
+        if built && n < 2 { continue }
+        let (hinge, swing) = covers[n];
+        let edge = hinge + swing * [Vec3::new(LEAF - 0.6, -0.3, -6.5), Vec3::new(LEAF - 1.0, -0.4, 6.0), Vec3::new(LEAF - 1.0, -0.4, -7.0), Vec3::new(LEAF - 1.0, -0.4, 6.0), Vec3::new(1.2 - LEAF, -0.4, 0.0)][n];
+        // 마지막 것은 넷째 발코니 위라 짧게 늘어진다.
+        if angles[n] == 0.0 { rope(out, foot, edge) } else { rope(out, edge, edge - Vec3::Y * if n == 4 { 4.0 } else { 9.0 }) }
     }
 
     for (n, at) in lamps().into_iter().enumerate() {
@@ -701,6 +711,7 @@ fn mason(out: &mut Vec<Instance>) {
 }
 /// 그렝이의 모형에서 도르래의 고리가 있는 자리.
 const PULLEY: Vec3 = Vec3::new(-0.444, -0.20, -0.68);
+const PULLEY_MIDDLE: Vec3 = Vec3::new(-0.444, 0.11, -0.68);
 
 /// 0은 덮개가 떨어져 매달리는 것, 1은 두레박이 풀리는 것, 2는 위의 계단이 내려앉는 것이다.
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {

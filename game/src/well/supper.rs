@@ -177,12 +177,12 @@ fn level(world: &World, n: usize) -> f32 {
     0.3 + 0.7 * poured - 0.12 * bites
 }
 
-/// 상의 두 그릇. 4층을 이기기 전에는 아무도 손대지 않은 채 늘 따뜻하고, 그 밤에 처음으로 비운다.
+/// 상의 두 그릇. 4층을 이기기 전에는 아무도 손대지 않은 채 늘 따뜻하고, 그 밤에 처음으로 비운다. 5층을 이기면 볕뉘가 다시 가득 떠 놓는다.
 pub fn draw(out: &mut Vec<Instance>, world: &World, folk: &Folk, time: f32, t: f32) {
-    let keep = world.party.cleared.contains(&Place::Keep);
+    let eaten = world.party.cleared.contains(&Place::Keep) && !world.party.cleared.contains(&Place::Steeple) || world.night();
     for (n, at) in bowls().into_iter().enumerate().take(2) {
         let turned = super::laid(n);
-        if !keep {
+        if !eaten {
             put(out, WellFull, at, turned, Vec3::splat(1.5));
             steam(out, time, at + Vec3::Y * 0.12, 0.55, n as u32);
             continue;

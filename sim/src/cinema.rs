@@ -606,8 +606,8 @@ impl World {
             _ => {
                 let own = match who { Speaker::Greng => Some((Who::Greng, Place::Keep)), Speaker::Byeotnwi => Some((Who::Byeotnwi, Place::Steeple)), _ => None };
                 if let Some(s) = own.and_then(|o| self.folk.iter().find(|s| s.who == o.0)) {
-                    // 바위에 앉은 그렝이는 짐까지 지고도 선 사람보다 높다.
-                    let tall = if s.who == Who::Greng && self.place() == Place::Well { 2.9 } else { 1.7 };
+                    // 바위에 앉은 그렝이는 짐까지 지고도 선 사람보다 높다. 상머리의 볕뉘는 싸울 때의 키 그대로다.
+                    let tall = match s.who { _ if self.place() != Place::Well => 1.7, Who::Greng => 2.9, _ => 3.6 };
                     return Some(Body { foot: s.feet, tall, front: s.facing });
                 }
                 // 싸움의 앞뒤에는 식구가 아니라 보스로 서 있다.

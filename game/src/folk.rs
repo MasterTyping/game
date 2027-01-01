@@ -437,11 +437,14 @@ impl Actor {
         (look.model * look.skin[kit(Who::Byeotnwi).bones.find("Lamp")]).transform_point3(Vec3::new(1.237, 1.505, -0.502))
     }
 
-    fn draw(&self, who: Who, s: &mut Stage, t: f32) {
+    /// `covered`면 볕뉘의 등에 덮개가 씌워져 있다.
+    fn draw(&self, who: Who, s: &mut Stage, (t, covered): (f32, bool)) {
         let shapes: Vec<Shape> = PACKS[who as usize][0].1.iter().map(|p| p.0).collect();
         let look = self.look(who, t);
         look.coat(s, &shapes, Vec3::ONE, (PLAIN, DRY));
-        if who == Who::Byeotnwi {
+        if who == Who::Byeotnwi && covered {
+            crate::well::hood(s.out, self.flame(t), Quat::IDENTITY, 0.42);
+        } else if who == Who::Byeotnwi {
             fx::sprite(s.out, self.flame(t), 0.42, (hex(0xffb060), 0.55), (0, 0.0, 0.0));
         }
     }
@@ -473,7 +476,7 @@ impl Folk {
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
             self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
             self.wanted[Who::Greng as usize] = world.place() == Place::Keep || world.place() == Place::Well && world.party.cleared.contains(&Place::Keep);
-            self.wanted[Who::Byeotnwi as usize] = world.place() == Place::Steeple;
+            self.wanted[Who::Byeotnwi as usize] = world.place() == Place::Steeple || world.place() == Place::Well && world.party.cleared.contains(&Place::Steeple);
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {
@@ -506,7 +509,7 @@ impl Folk {
     /// 식구가 든 등불이 내는 빛.
     pub fn lights(&self, t: f32) -> impl Iterator<Item = Lamp> + '_ {
         let who = Who::Byeotnwi;
-        self.actors[who as usize].iter().filter(move |_| self.ready[who as usize]).map(move |a| Lamp { at: a.flame(t), radius: 4.5, color: hex(0xffb060) * 1.2, seed: 5.1 })
+        self.actors[who as usize].iter().filter(move |_| self.ready[who as usize]).filter(|_| self.place != Some(Place::Well)).map(move |a| Lamp { at: a.flame(t), radius: 4.5, color: hex(0xffb060) * 1.2, seed: 5.1 })
     }
 
     pub fn draw(&self, s: &mut Stage, world: &World, t: f32) {
@@ -514,7 +517,7 @@ impl Folk {
             if let Some(a) = actor.as_ref().filter(|_| self.ready[kin.who as usize]) {
                 shadow(s.out, world, a.before.feet.lerp(a.now.feet, t) + Vec3::Y * kin.high, kin.shade);
                 let first = s.out.len();
-                a.draw(kin.who, s, t);
+                a.draw(kin.who, s, (t, world.place() == Place::Well));
                 if world.place() == Place::Well && world.party.cleared.contains(&Place::Keep) {
                     // 그렝이의 도르래는 두레박에 끼웠고, 장여의 빗장은 바닥의 문 곁에 세워 두었다.
                     // 국자나 덮개를 든 사람의 손에는 늘 쥐던 것이 없다.

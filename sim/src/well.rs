@@ -576,6 +576,16 @@ impl Works {
     }
 }
 
+/// 바닥에 내려온 두 사람에게 볕뉘가 먼저 하는 말. 이 말과 함께 도르래를 바꾼다.
+const WELCOMED: Scene = Scene::Chat(Speaker::Byeotnwi, 0);
+
+impl World {
+    /// 두레박의 도르래를 볕뉘의 것으로 바꾸고 그렝이의 것을 돌려받았다.
+    pub fn traded(&self) -> bool {
+        self.told.contains(&WELCOMED)
+    }
+}
+
 pub(crate) fn step(w: &mut World) {
     stand(w);
     let tick = w.tick;
@@ -644,10 +654,9 @@ pub(crate) fn step(w: &mut World) {
         w.cameras.iter_mut().for_each(|c| c.cut = true);
     }
     // 바닥에 내려온 둘에게 볕뉘가 먼저 말을 건다. 한 번뿐이다.
-    let welcome = Scene::Chat(Speaker::Byeotnwi, 0);
     let works = &w.level.floor_mut().well;
-    if w.story && steeple && !supper && !works.holds() && w.reveal.is_none() && !w.told.contains(&welcome) && w.players.iter().flatten().any(|p| p.active() && p.ground.is_some() && p.pos.y < 1.2 && p.pos.distance(LADLE) < WELCOME) {
-        w.tell(welcome);
+    if w.story && steeple && !supper && !works.holds() && w.reveal.is_none() && !w.traded() && w.players.iter().flatten().any(|p| p.active() && p.ground.is_some() && p.pos.y < 1.2 && p.pos.distance(LADLE) < WELCOME) {
+        w.tell(WELCOMED);
         return;
     }
 
@@ -741,7 +750,7 @@ fn ride(w: &mut World, free: bool) {
 
 /// 좌판의 서기와 첫 문 옆의 장여와, 이긴 뒤 상으로 돌아온 너새와 당목과 반짝. 4층을 이기면 장여는 상에, 그렝이는 바닥 문 곁의 돌에 앉는다. 5층을 이기면 볕뉘가 상머리에서 국을 푼다. 서기와 장여는 가까이 온 사람을 돌아본다. 다른 장면이 자세를 바꿔 두었으면 그대로 둔다.
 fn stand(w: &mut World) {
-    for (place, who, pos, half) in [(Place::Roof, Speaker::Boss(Place::Roof), SUPPER, 0.4), (Place::Belfry, Speaker::Boss(Place::Belfry), KNEEL, 0.7), (Place::Glass, Speaker::Boss(Place::Crystal), STONE, 0.8), (Place::Keep, Speaker::Gatekeeper, SEATED, 0.3), (Place::Keep, Speaker::Greng, BOULDER, 0.9), (Place::Steeple, Speaker::Byeotnwi, LADLE, 0.3)] {
+    for (place, who, pos, half) in [(Place::Roof, Speaker::Boss(Place::Roof), SUPPER, 0.4), (Place::Belfry, Speaker::Boss(Place::Belfry), KNEEL, 0.7), (Place::Glass, Speaker::Boss(Place::Crystal), STONE, 0.8), (Place::Keep, Speaker::Gatekeeper, SEATED, 0.3), (Place::Keep, Speaker::Greng, BOULDER, 0.9), (Place::Steeple, Speaker::Byeotnwi, LADLE, 0.45)] {
         if w.party.cleared.contains(&place) && w.level.floor_mut().folks.iter().all(|f| f.who != who) {
             w.level.wall(pos - Vec3::new(half, 0.0, half), pos + Vec3::new(half, 2.0, half), Look::Unseen);
             w.level.floor_mut().folks.push(crate::chat::Folk { who, pos });
