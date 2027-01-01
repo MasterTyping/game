@@ -1709,6 +1709,27 @@ pub enum Shape {
     // 방3 모형 성 (Mod)
     // 방4 지하실 (Cel)
     // 방5 밑둥 (Foo)
+    FooSpur,
+    FooPillar,
+    FooBank0,
+    FooBank1,
+    FooTurn0,
+    FooTurn1,
+    FooHub,
+    FooChar0,
+    FooChar1,
+    FooChar2,
+    FooUnder,
+    FooBurnt,
+    FooRace0,
+    FooRace1,
+    FooWeir,
+    FooRock,
+    FooRing0,
+    FooRing1,
+    FooColumn,
+    FooKeystone,
+    FooBucket,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.

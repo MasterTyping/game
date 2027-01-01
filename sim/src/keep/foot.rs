@@ -6,8 +6,8 @@
 use glam::Vec3;
 
 use super::{AXIS, CELLAR, FOOT, around, turn};
-use crate::camera::View;
-use crate::heart::isles::{self, GATE, PEACE};
+use crate::camera::{Shot, View, Way};
+use crate::heart::isles::{self, BRIDGES, GATE, PEACE};
 use crate::level::{Block, Level, Look};
 use crate::rooms::Bot;
 use crate::rpg::Event;
@@ -21,6 +21,8 @@ pub struct Works {
     pub lit: [f32; 4],
     /// 두레박이 내려온 정도(0~1).
     pub bucket: f32,
+    /// 다리가 앉은 뒤 매단 줄이 천장으로 걷힌 정도(0~1). 다리의 번호로 센다.
+    pub reeled: [f32; BRIDGES.len()],
     /// 조각마다 지난 틱에 옮겨 가 있던 정도. 무대가 깨기 전에는 비었다.
     was: Vec<f32>,
 }
@@ -97,6 +99,13 @@ pub(crate) fn level(l: &mut Level) {
     }
     // 옛 그물은 섬들의 둘레까지만 받는다. 물은 저수조의 벽까지다.
     l.net([c.x - CISTERN - 2.0, c.x + CISTERN + 2.0], [-CISTERN - 2.0, CISTERN + 2.0], -3.9);
+    // 문가의 단은 좁고 등 뒤가 버팀벽이다. 물 위로 물러나 다리가 놓인 북쪽을 본다.
+    let shot = Shot { back: 10.5, up: 5.5, ahead: 6.0, aim: 1.0, lens: 62.0, solid: false };
+    l.shot(c + Vec3::new(-47.5, -2.0, -12.0), c + Vec3::new(-36.0, 8.0, 5.0), View::Chase { way: Way::Line(Vec3::NEG_Z), shot });
+    // 이 방은 천장이 있다. 불탄 마루를 내려다보는 화면을 그 밑으로 내린다.
+    if let Some(View::Chase { shot, .. }) = &mut l.floor_mut().stage.fields[1].view {
+        shot.up = 13.0;
+    }
     let reveals = &mut l.floor_mut().reveals;
     reveals.pop();
     // 문 위에서, 도는 터의 그렝이와 그 너머 갱 밑의 작업등을 함께 본다.
@@ -126,6 +135,9 @@ pub(crate) fn step(w: &mut World) {
                 _ => None,
             });
         }
+    }
+    for (reeled, piece) in foot.reeled.iter_mut().zip(&floor.stage.pieces[DECKS..]) {
+        *reeled = if piece.part == 0.0 { (*reeled + 1.0 / 90.0).min(1.0) } else { 0.0 };
     }
     foot.was = if awake { now } else { vec![] };
     let here = field(floor.stage.phase);
@@ -163,7 +175,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
 mod tests {
     use super::*;
     use glam::Quat;
-    use crate::heart::isles::{BRIDGES, FIRE, FIRE_HALF, RING, SHORE, WATER, WATER_HALF, WIND, WIND_ROUND};
+    use crate::heart::isles::{FIRE, FIRE_HALF, RING, SHORE, WATER, WATER_HALF, WIND, WIND_ROUND};
     use crate::keep::tests::{ALL, wake};
     use crate::{RADIUS, State};
 
