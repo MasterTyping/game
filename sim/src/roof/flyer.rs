@@ -397,7 +397,7 @@ pub(super) fn step(w: &mut World) {
 /// 짝이 쉬는지 기다리는 동안 마지막 돛 앞의 막까지 걸어간 자동 입력이 물러설 자리. 막에 붙으면 바퀴를 볼 수 없다.
 pub(super) fn back(w: &World, p: &Player) -> Option<Vec3> {
     let d = p.pos - AXIS;
-    let here = d.dot(ways(5)[0]) > 33.0 && d.dot(ways(5)[1]).abs() < HALF && p.ground.is_some() && fallen(&w.level) == 0.0;
+    let here = (33.0..48.0).contains(&d.dot(ways(5)[0])) && d.dot(ways(5)[1]).abs() < HALF && p.ground.is_some() && fallen(&w.level) == 0.0;
     here.then(|| AXIS + ways(5)[0] * 29.0)
 }
 
