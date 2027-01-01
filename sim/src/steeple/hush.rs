@@ -25,6 +25,10 @@ pub const WALL: [f32; 2] = [21.9, 22.9];
 pub const TALL: f32 = 15.0;
 /// 들어오는 문과 나가는 문의 각.
 pub const DOORS: [f32; 2] = [151.0, 29.0];
+/// 첫 줄을 지난 사람이 쉬는 가운데 층계의 이정표.
+const MIDDLE: usize = 6;
+/// 다 지난 뒤 볕뉘의 등이 다 감겨 오르는 틱. 그때까지 나가는 문을 열지 않는다.
+pub const LIFTED: u32 = 150;
 /// 한가운데의 쇠받침에 걸린 볕뉘의 등.
 pub const LAMP: Vec3 = Vec3::new(AXIS[HUSH].x, 1.2, AXIS[HUSH].z);
 /// 천장에서 하늘빛이 드는 구멍의 반지름.
@@ -38,8 +42,6 @@ pub const LOUD: f32 = listen::LOUD;
 /// 줄이 당겨지는 틱과 풀리는 틱. 반쯤 당겨지면 멎은 것이다.
 const PULL: f32 = 14.0;
 const SLACK: f32 = 30.0;
-/// 짝이 딴 데를 다니는 동안 기다리는 틱.
-const ASTRAY: u32 = 600;
 /// 그림자가 등 밑을 걷는 빠르기(m/틱).
 const TIPTOE: f32 = 0.13;
 /// 등을 건 들보의 각과, 그 높이와, 들보의 안쪽 끝의 반지름. 바깥쪽 끝은 벽에 박혔고 안쪽 끝은 지붕에서 쇠줄로 달았다.
@@ -76,11 +78,14 @@ pub struct Works {
     pub slipped: Option<(Vec3, u32)>,
     /// 두 아랫길을 다 지난 뒤의 틱.
     pub over: u32,
+    shown: bool,
     /// 한 사람만 제자리에 있은 틱과, 그래서 도움이 나섰는지.
     waited: [u32; 2],
     helped: [bool; 2],
-    /// 길을 남기고 모두가 문 앞에 선 틱.
+    /// 길을 남기고 누군가 문 앞에 선 틱.
     done_for: u32,
+    /// 둘의 놀이에서 대신 나선 그림자의 발. 몸은 혼자일 때만 비치므로 그 불빛만 그린다.
+    pub help: Option<Vec3>,
     /// 등 밑에 들기 전에 마지막으로 선 데.
     rest: [Option<Vec3>; 2],
     /// 널이 없는 데를 막은 줄의 상자.
@@ -159,9 +164,17 @@ pub(crate) fn level(l: &mut Level) {
     l.shot(Vec3::new(west - 1.0, -12.0, -15.0), Vec3::new(east + 1.0, 60.0, 33.0), View::Chase { way: Way::Stairs(&VIEWS), shot });
     // 가운데의 덮지 않은 등에서 물러나 문 안에 선다.
     l.floor_mut().reveals.push((HUSH, View::Rail { run: [Vec3::ZERO; 2], eye: [c + super::around(7.0, 140.0, 2.6), c + super::around(20.0, 150.0, 4.4)], look: [LAMP, c + super::around(6.0, 75.0, 0.0)], lens: 62.0 }));
-    // 다 지나면 나가는 문의 바람막이가 걷히고 해가 든다.
-    l.beat(HUSH, 110, View::glide([spot(HUSH, 6.0, 120.0, 4.6), spot(HUSH, 8.5, 105.0, 3.6)], [spot(HUSH, 14.0, 42.0, 2.6), spot(HUSH, 21.0, DOORS[1], 2.0)]));
 }
+
+/// 다 지난 뒤의 화면. 남쪽 바닥에 물러나 두 사람의 어깨 너머로, 볕뉘의 등이 지붕의 구멍으로 오르고 나가는 문에 볕이 드는 것을 함께 본다.
+fn farewell() -> View {
+    let eye = spot(HUSH, FAREWELL[0], FAREWELL[1], 1.0);
+    let ahead = |y: f32| spot(HUSH, 8.0, 56.0, y);
+    View::Rail { run: [Vec3::ZERO; 2], eye: [eye, eye + Vec3::Y * 0.6], look: [ahead(0.5), ahead(10.5)], lens: 68.0 }
+}
+
+/// 그 눈이 선 반지름과 각. 남쪽에 걸린 등은 이 앞을 비운다.
+pub const FAREWELL: [f32; 2] = [16.0, 245.0];
 
 /// 아랫길의 두 줄과, 그 걸음이 윗길의 빈자리에 눕히는 널. 널은 벽가에 세워 둔 것이다.
 fn lanes(l: &mut Level, c: Vec3) {
@@ -256,6 +269,12 @@ pub(crate) fn step(w: &mut World) {
     let mut works = std::mem::take(&mut w.level.floor_mut().steeple.hush);
     works.was = works.taut;
     let (solo, idle) = (w.solo(), ferry::resting(w));
+    // 가운데 층계에서 이어서 하는 사람은 첫 줄을 이미 지났다.
+    let floor = w.level.floor_mut();
+    if !floor.throne.ready && floor.camp == Some(MIDDLE) {
+        let first = lane(w, 0).switch;
+        w.level.switches[first].on_until = u32::MAX;
+    }
     let doer: Vec<Option<Vec3>> = (0..2).map(|i| w.players[i].as_ref().filter(|p| p.active()).map(feet)).collect();
     // 혼자면 짝은 늘 쉬는 것이다.
     let away = |i: usize| doer[i].is_none() && solo || idle[i];
@@ -264,14 +283,17 @@ pub(crate) fn step(w: &mut World) {
     for g in 0..2 {
         let n = nth(w, g);
         let on = (0..2).find(|&i| doer[i].is_some_and(|p| plate(p) == Some(g)));
-        let goes = (0..2).find(|&i| doer[i].is_some_and(|p| passing(g, p)));
+        let near = |i: &usize| doer[*i].is_some_and(|p| passing(g, p));
+        // 등 밑에서 쉬는 사람은 지나는 사람이 아니다.
+        let goes = (0..2).find(|i| near(i) && !idle[*i]);
         if done[g] || on.is_some() && goes.is_some() {
-            (works.waited[g], works.helped[g]) = (0, false);
-        } else if let Some(i) = on.or(goes) {
+            works.waited[g] = 0;
+            works.helped[g] &= !done[g];
+        } else if let Some(i) = on.or((0..2).find(near)) {
             works.waited[g] += 1;
             let mate = 1 - i;
             let both = on.is_some() && doer[mate].is_some_and(|p| plate(p) == Some(g));
-            works.helped[g] |= away(mate) || works.waited[g] > if both { PATIENCE / 3 } else { ASTRAY };
+            works.helped[g] |= away(mate) || works.waited[g] > if both { PATIENCE / 3 } else { PATIENCE };
         } else {
             // 길의 첫머리로 당겨지는 동안에는 기다린 만큼을 잊지 않는다.
             works.helped[g] = false;
@@ -288,14 +310,14 @@ pub(crate) fn step(w: &mut World) {
             w.notify(Event::Cue(LOOSE), middle);
         }
         // 누가 걷든 이 길은 그 사람의 길이다. 둘이 맡은 일을 바꾸어도 된다.
-        let walker = (0..2).find(|&i| doer[i].is_some_and(|p| under(p) == Some(g)));
+        let walker = (0..2).find(|&i| doer[i].is_some_and(|p| under(p) == Some(g)) && !idle[i]);
         let lane = &mut w.level.floor_mut().throne.lanes[n];
         if let Some(i) = walker {
             lane.owner = i;
         }
-        // 아무도 지나지 않으면 그림자가 걷는다.
+        // 아무도 그 길을 이끌지 않으면 그림자가 걷는다. 깨어난 사람이 빛의 끝에 닿으면 다시 그의 길이다.
         let alone = works.helped[g] && on.is_some() || works.done_for > PATIENCE;
-        if alone && !done[g] && walker.is_none() {
+        if alone && !done[g] && lane.lead.is_none() {
             lane.lit = (lane.lit + TIPTOE).min(lane.long);
             lane.idle = 0;
             stand = Some((lane.at(lane.lit).0, lane.at(lane.lit).1 * Vec3::X, Pose::Walk));
@@ -308,15 +330,18 @@ pub(crate) fn step(w: &mut World) {
     fence(w, &works);
     if done == [true; 2] {
         works.over += 1;
-        for (at, n) in [(20, UNVEIL), (50, WIND_UP)] {
+        // 뛰던 사람이 내려설 때까지 잠깐 다시 해 본다.
+        works.shown |= !works.shown && works.over < 30 && w.moment(farewell(), LIFTED - 10);
+        for (at, n) in [(20, UNVEIL), (30, WIND_UP)] {
             if works.over == at {
                 w.notify(Event::Cue(n), if n == UNVEIL { out().0 } else { LAMP });
             }
         }
     }
-    // 길을 남기고 모두가 문 앞에 섰다. 뛰어넘어 왔거나 거기서 이어서 하는 사람이다.
-    let gate = |p: &Vec3| p.distance(out().0) < 4.0;
-    let all = doer.iter().flatten().any(gate) && (0..2).all(|i| doer[i].as_ref().is_some_and(gate) || away(i));
+    // 길을 남기고 문 앞에 섰다. 뛰어넘어 왔거나 짝이 길에서 헤맨다.
+    let all = doer.iter().flatten().any(|p| p.distance(out().0) < 4.0);
+    works.help = stand.filter(|_| !solo).map(|s| s.0);
+    let lifted = works.over > LIFTED;
     works.done_for = if all && done != [true; 2] { works.done_for + 1 } else { 0 };
     w.level.floor_mut().steeple.hush = works;
     match stand {
@@ -326,7 +351,9 @@ pub(crate) fn step(w: &mut World) {
         }
         None => super::beside_me(w, HUSH),
     }
-    cross(w, HUSH);
+    if lifted {
+        cross(w, HUSH);
+    }
 }
 
 /// 등 밑을 걷는 발소리. 시간이 아니라 걸은 거리로 재므로 달려도 지나지 못한다.
@@ -467,8 +494,8 @@ mod tests {
     /// 앞만 눌러도 한 번에 5초 넘게 서 있지 않고, 등 밑에서 붙들리지 않는다.
     #[test]
     fn waits_are_short() {
-        for players in ALL {
-            let mut w = wake(players, 5, 0.0);
+        for (players, camp) in ALL.into_iter().flat_map(|p| [(p, 5), (p, MIDDLE)]) {
+            let mut w = wake(players, camp, 0.0);
             w.reveal = None;
             let (mut still, mut most) = ([0; 2], 0);
             while w.room() == Some(HUSH) {
@@ -480,8 +507,8 @@ mod tests {
                     most = most.max(still[i]);
                 }
             }
-            println!("{players:?} 가장 긴 기다림 {most}틱, 모두 {}틱", w.time());
-            assert!(most < 300, "{players:?} {most}");
+            println!("{players:?} {camp} 가장 긴 기다림 {most}틱, 모두 {}틱", w.time());
+            assert!(most < 200, "{players:?} {camp} {most}");
             assert!(works(&w).slipped.is_none(), "{players:?}");
         }
     }
@@ -499,10 +526,63 @@ mod tests {
         put(&mut w, 1, spot(HUSH, UPPER, 125.0, 0.0));
         put(&mut w, 0, spot(HUSH, TREAD, 136.0, LOW));
         assert!(run(&mut w, 90, |w, i| if i == 0 { Bot::new(w, 0, w.players[0].as_ref().unwrap()).walk(spot(HUSH, TREAD, polar(HUSH, w.players[0].as_ref().unwrap().pos)[1] - 20.0, LOW)) } else { Input::IDLE }, |w| lane(w, 0).done(w)), "{:?}", places(&w));
-        for (idle, at) in [(0, 125.0), (1, 125.0), (0, 94.0), (1, 94.0), (0, 78.0), (1, 78.0), (0, 32.0), (1, 32.0)] {
+        let upper = [125.0, 94.0, 78.0, 32.0].map(|a| (UPPER, a));
+        let lower = [143.0, 138.0, 130.0, 115.0, 99.0, 84.0, 78.0, 65.0, 48.0].map(|a| (TREAD, a));
+        let all = upper.into_iter().chain(lower).chain([(16.0, 120.0), (16.0, 60.0), (5.0, 120.0), (11.0, 110.0)]);
+        for (idle, (r, a)) in all.flat_map(|at| [(0, at), (1, at)]) {
             let mut w = wake(&[0, 1], 5, 0.0);
-            put(&mut w, idle, spot(HUSH, UPPER, at, 0.0));
-            assert!(run(&mut w, 60 * 40, |_, i| if i == idle { Input::IDLE } else { forward() }, |w| w.room() == Some(HUSH + 1)), "{idle} {at} {:?}", places(&w));
+            put(&mut w, idle, spot(HUSH, r, a, if r > TIER[0] { 0.0 } else { LOW }));
+            assert!(run(&mut w, 60 * 25, |_, i| if i == idle { Input::IDLE } else { forward() }, |w| w.room() == Some(HUSH + 1)), "{idle} {r} {a} {:?}", places(&w));
+        }
+    }
+
+    /// 걷다가 멈춘 짝도 남은 사람을 가두지 않고, 다시 깨어나면 제 길을 마저 간다.
+    #[test]
+    fn a_partner_who_stops_midway_holds_nobody() {
+        for (idle, at, wakes) in (0..2).flat_map(|i| (30..360).step_by(30).flat_map(move |t| [(i, t, u32::MAX), (i, t, t + 200)])) {
+            let mut w = wake(&[0, 1], 5, 0.0);
+            w.reveal = None;
+            let from = w.tick;
+            let press = |w: &World, i: usize| if i == idle && (at..wakes).contains(&(w.tick - from)) { Input::IDLE } else { w.bot(i) };
+            assert!(run(&mut w, 60 * 30, press, |w| w.room() == Some(HUSH + 1)), "{idle} {at} {wakes} {:?}", places(&w));
+        }
+    }
+
+    /// 둘이 어긋나 있어도 한 번에 기다리는 것은 3초 남짓이다.
+    #[test]
+    fn out_of_step_is_not_out_of_luck() {
+        for at in [[(UPPER, 78.0), (UPPER, 125.0)], [(8.0, 200.0), (8.0, 250.0)], [(UPPER, 32.0), (UPPER, 125.0)], [(UPPER, 32.0), (TREAD, 130.0)], [(TREAD, 65.0), (UPPER, 32.0)]] {
+            let mut w = wake(&[0, 1], 5, 0.0);
+            w.reveal = None;
+            at.into_iter().enumerate().for_each(|(i, (r, a))| put(&mut w, i, spot(HUSH, r, a, if r > TIER[0] { 0.0 } else { LOW })));
+            let (mut still, mut most) = ([0; 2], 0);
+            while w.room() == Some(HUSH) && works(&w).over < LIFTED {
+                w.step([forward(); 2]);
+                assert!(w.time() < 60 * 40, "{at:?} {:?}", places(&w));
+                for i in 0..2 {
+                    still[i] = if w.players[i].as_ref().unwrap().speed() < 0.5 && works(&w).over == 0 { still[i] + 1 } else { 0 };
+                    most = most.max(still[i]);
+                }
+            }
+            println!("{at:?} 가장 긴 기다림 {most}틱, 모두 {}틱", w.time());
+            assert!(most < 240, "{at:?} {most}");
+        }
+    }
+
+    /// 누가 남았든 다 지나면 볕뉘의 등이 오르는 것을 한 번 비추고, 다 오르기 전에는 나가지 않는다.
+    #[test]
+    fn the_lamp_rises_before_anyone_leaves() {
+        for players in ALL {
+            let mut w = wake(players, 5, 0.0);
+            w.reveal = None;
+            let (mut shown, mut over) = (0, 0);
+            while w.room() == Some(HUSH) {
+                w.step([forward(); 2]);
+                assert!(w.time() < 60 * 60, "{players:?} {:?}", places(&w));
+                shown += u32::from(works(&w).over > 0 && w.revealing());
+                over = over.max(works(&w).over);
+            }
+            assert!(shown > 100 && over >= LIFTED, "{players:?} {shown} {over}");
         }
     }
 }

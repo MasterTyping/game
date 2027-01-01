@@ -16,6 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 import belfry as b  # noqa: E402
 import gutter as g  # noqa: E402
+import keep as k_  # noqa: E402
 import steeple  # noqa: E402
 import village as v  # noqa: E402
 from gutter import stone  # noqa: E402
@@ -41,6 +42,19 @@ def sheet(p, slot="Canvas", tile=1.2, both=True):
         return m
     back = v.Mesh(m.p[:, ::-1] - m.n[:, ::-1] * 0.012, -m.n[:, ::-1], m.u[:, ::-1], m.m, m.c[:, ::-1])
     return join([m, back.tint(0.8)])
+
+
+def forged(m, seed, shine):
+    """무쇠 그림은 붉은 얼룩이 잘아 발밑에서는 양탄자로 보인다. 쇠의 그림을 걷고 제 빛깔로 칠한다: 검은 쇠, 이음에 앉은 녹, `shine`(0~1)만큼 발에 닳아 허연 데."""
+    on = m.m == v.SLOTS.index("Iron")
+    p = m.p[on]
+    grit = 0.5 + 0.5 * g.solid_noise(p * (1, 1, 2.2), 9.0, seed)
+    c = np.array((0.050, 0.049, 0.050)) * (0.75 + 0.5 * grit)[..., None]
+    rust = ease(0.15, 0.75, g.solid_noise(p, 1.7, seed + 1) + 0.35 * g.solid_noise(p, 7.0, seed + 2)) * (1 - shine(p))
+    c += (np.array((0.085, 0.044, 0.025)) - c) * 0.75 * rust[..., None]
+    c += (np.array((0.135, 0.130, 0.122)) - c) * (shine(p) * (0.55 + 0.45 * grit))[..., None]
+    m.c[on], m.m[on] = c, k_.BARE
+    return m
 
 
 # --- 등 ----------------------------------------------------------------------------
@@ -136,11 +150,10 @@ def plate():
             p.p[..., 1] -= 0.012 * np.exp(-(((p.p[..., 0]) / 0.8) ** 2 + (p.p[..., 2] / 0.7) ** 2))
             m.append(p.tint(g.dice.uniform(0.8, 1.0)))
             m += [b.turned([(0.0, 0.03), (0.018, 0.022), (0.024, 0.0)], "Iron", 8).move((i - 1) * w + x * (w / 2 - 0.10), 0.01, (j - 0.5) * d + z * (d / 2 - 0.10)) for x in (-1, 1) for z in (-1, 1)]
-    for z in (-1.0, 0.0, 1.0):  # 발이 미끄러지지 않게 돋운 줄
-        m.append(block(deep - 0.5, 0.014, 0.03, "Iron").move(0, 0.017, z))
-    m = fan(join(m))
-    g.blend(m, ease(0.1, 0.7, g.solid_noise(m.p, 1.3, 9550)) * 0.8, (0.74, 0.58, 0.44))  # 녹
-    g.blend(m, np.exp(-(m.p[..., 0] ** 2 + m.p[..., 2] ** 2) / 0.9) * 0.8, (1.5, 1.5, 1.5))  # 발에 닳아 빛나는 가운데
+    for i, x in enumerate(np.arange(-deep / 2 + 0.25, deep / 2 - 0.2, 0.29)):  # 발이 미끄러지지 않게 엇갈려 돋운 날
+        for z in np.arange(-long / 2 + 0.25 + 0.145 * (i % 2), long / 2 - 0.2, 0.29):
+            m.append(block(0.15, 0.014, 0.035, "Iron").spin(45 if i % 2 else -45).move(x, 0.014 - 0.012 * math.exp(-((x / 0.8) ** 2 + (z / 0.7) ** 2)), z))
+    m = fan(forged(join(m), 9550, lambda p: np.exp(-(p[..., 0] ** 2 + p[..., 2] ** 2) / 0.9)))
     return g.aged(m, 9551, moss=0, far=0.3, rays=8, dark=0.3, streak=0)
 
 
@@ -149,10 +162,10 @@ def treadle():
     m = [beam((-0.95, -0.05, s * 0.62), (0.95, -0.05, s * 0.62), 0.16, 0.13, "Oak", (0, 1, 0), 1) for s in (-1, 1)] + [beam((s * 0.88, -0.05, -0.70), (s * 0.88, -0.05, 0.70), 0.16, 0.13, "Oak", (0, 1, 0), 1) for s in (-1, 1)]
     top = v.refine(block(1.62, 0.03, 1.10, "Iron"), 0.14)
     top.p[..., 1] -= 0.02 * np.exp(-(top.p[..., 0] ** 2 + top.p[..., 2] ** 2) / 0.16)
-    g.blend(top, np.exp(-(top.p[..., 0] ** 2 + top.p[..., 2] ** 2) / 0.2) * 0.8, (1.6, 1.5, 1.35))
+    m += [block(0.16, 0.014, 0.035, "Iron").spin(45 if i % 2 else -45).move(x, 0.016 - 0.02 * math.exp(-(x * x + z * z) / 0.16), z) for i, x in enumerate(np.linspace(-0.62, 0.62, 5)) for z in np.linspace(-0.36, 0.36, 3)]
     m += [top] + [b.turned([(0.0, 0.035), (0.02, 0.026), (0.026, 0.0)], "Iron", 8).move(x * 0.70, 0.013, z * 0.44) for x in (-1, 1) for z in (-1, 1)]
     m += [v.hoop(0.08, 0.03).spin(90).move(0.97, 0.05, 0)]
-    return aged(join(m), 9557, size=0.5)
+    return aged(forged(join(m), 9557, lambda p: np.exp(-(p[..., 0] ** 2 + p[..., 2] ** 2) / 0.22)), 9557, size=0.5)
 
 
 def bed():
@@ -259,7 +272,7 @@ def quilt(kind):
     """틈으로 드는 바람을 막으려고 벽에 못질한 것. 0 조각 이불, 1 누빈 이불 둘을 이은 것, 2 짚 거적. 위의 가운데가 원점이고 밑으로 늘어진다."""
     seed = 9590 + kind
     wide, tall = ((4.6, 3.5), (5.4, 3.1), (4.9, 3.7))[kind]
-    q, t = np.meshgrid(np.linspace(-1, 1, 49), np.linspace(0, 1, 33), indexing="ij")
+    q, t = np.meshgrid(np.linspace(-1, 1, 49), np.linspace(0, 1, 31), indexing="ij")
     sag = 0.13 * np.abs(np.sin(q * math.pi * 2.5)) * (1 - t) ** 2
     hem = 1 + (0.05 if kind < 2 else 0.10) * np.sin(q * 7 + seed) + (0.0 if kind < 2 else 0.05) * np.sin(q * 41)
     out = 0.24 + 0.06 * np.sin(q * 9 + 2 * t) * (0.3 + t) + 0.05 * t
@@ -274,13 +287,20 @@ def quilt(kind):
         cord = [g.rod((x0, -y, 0.34), (x1, -y - 0.02, 0.34), 0.022, "Canvas").tint(0.50, 0.40, 0.26) for y in (0.5, 1.4, 2.3, 3.1) for x0, x1 in zip(np.linspace(-wide / 2, wide / 2, 9), np.linspace(-wide / 2, wide / 2, 9)[1:])]
     else:
         dye = np.array(((0.36, 0.42, 0.52), (0.70, 0.53, 0.29), (0.78, 0.71, 0.58), (0.54, 0.34, 0.24), (0.46, 0.47, 0.31), (0.62, 0.55, 0.47), (0.42, 0.30, 0.26)))
-        i, j = np.floor((c[:, 0] / wide + 0.5) * (6, 8)[kind] * 0.999).astype(int), np.floor(-c[:, 1] / tall * (5, 3)[kind]).astype(int)
+        # 천은 그물의 칸을 따라 잇는다. 그래야 조각의 가장자리가 곧다. 세모의 차례는 `sheet`가 짠 대로다.
+        cell = np.arange(len(c)) // 2
+        i, j = cell // 30 * (6, 8)[kind] // 48, cell % 30 * (5, 3)[kind] // 30
         pick = np.random.default_rng(seed).integers(0, len(dye), (12, 9))
         if kind == 1:  # 바탕은 바랜 쪽빛이고 덧댄 조각만 다르다
             pick = np.where(np.random.default_rng(seed + 1).random((12, 9)) < 0.62, 0, pick)
         m.c *= dye[pick[np.clip(i, 0, 11), np.clip(j, 0, 8)]][:, None] * np.random.default_rng(seed + 2).uniform(0.85, 1.1, (12, 9))[np.clip(i, 0, 11), np.clip(j, 0, 8)][:, None, None]
+        # 조각을 이은 솔기는 눌려 어둡다.
+        u, w = (q + 1) / 2 * (6, 8)[kind], t * (5, 3)[kind]
+        seam = np.maximum(np.exp(-((u - np.round(u)) / 0.09) ** 2), np.exp(-((w - np.round(w)) / 0.09) ** 2)).reshape(-1)
+        near = np.argmin(np.linalg.norm(m.p.reshape(-1, 1, 3)[:, :, :2] - p.reshape(1, -1, 3)[:, :, :2], axis=-1), axis=1)
+        g.blend(m, seam[near].reshape(-1, 3) * 0.75, (0.45, 0.40, 0.35))
         cord = []
-    g.blend(m, ease(0.0, 0.7, g.solid_noise(m.p * (1, 0.4, 1), 0.7, seed + 3)) * 0.7, (0.56, 0.50, 0.42))
+    g.blend(m, ease(0.0, 0.7, g.solid_noise(m.p * (1, 0.4, 1), 0.7, seed + 3)) * 0.5, (0.70, 0.64, 0.55))
     g.blend(m, ease(-tall + 0.9, -tall, m.p[..., 1]) * 0.6, (0.52, 0.46, 0.38))
     m = [m, *cord, beam((-wide / 2 - 0.15, 0.0, 0.24), (wide / 2 + 0.1, -0.03, 0.24), 0.14, 0.08, "Oak", (0, 0, 1), 1)]
     m += [block(0.06, 0.06, 0.05, "Iron").move(x, -0.01, 0.31) for x in np.linspace(-wide / 2 + 0.1, wide / 2 - 0.1, 6)]
@@ -300,6 +320,30 @@ def drape():
     g.blend(m, ease(-3.6, -4.5, m.p[..., 1]) * 0.7, (0.50, 0.44, 0.36))
     rings = [v.hoop(0.10, 0.028).spin(90).move(x, 0.07, 0) for x in np.linspace(0.08, 2.68, 6)]
     return g.aged(join([m, *rings]), 9610, moss=0, far=0.35, rays=10, dark=0.35, streak=0.2)
+
+
+def dawn():
+    """나가는 문 너머의 새벽. 문의 안쪽 끝에 서는 그림 한 장이다: 구름 낀 하늘, 먼 산 세 겹, 안개 낀 골짜기. 문지방의 가운데가 원점이고 방 쪽이 +z다."""
+    x, y = np.meshgrid(np.linspace(-2.8, 2.8, 71), np.linspace(-0.1, 5.3, 69), indexing="ij")
+    at = lambda f, s: g.solid_noise(np.stack([x, y * 0 + s, x * 0], -1), f, s)
+    mix = lambda a, b, k: a + (np.array(b) - a) * k[..., None]
+    up = ease(1.5, 5.3, y)
+    c = mix(mix(np.ones((*x.shape, 3)) * (1.0, 0.66, 0.40), (0.86, 0.56, 0.50), ease(0.0, 0.5, up)), (0.40, 0.42, 0.62), ease(0.35, 1.0, up))
+    cloud = g.solid_noise(np.stack([x * 0.55 + y * 0.2, y * 2.1, x * 0], -1), 1.1, 9651) + 0.5 * g.solid_noise(np.stack([x * 1.3, y * 4.4, x * 0], -1), 1.3, 9652)
+    c = mix(c, (1.0, 0.72, 0.56), ease(0.05, 0.7, cloud) * ease(1.9, 2.8, y) * 0.8)
+    c = mix(c, (1.0, 0.86, 0.60), np.exp(-(((x - 0.9) / 1.5) ** 2 + ((y - 2.0) / 0.8) ** 2)) * 0.9)
+    for base, tall, f, tone, s in ((1.85, 0.55, 0.9, (0.62, 0.46, 0.46), 9653), (1.50, 0.45, 1.4, (0.42, 0.33, 0.33), 9654), (1.05, 0.40, 1.1, (0.27, 0.25, 0.20), 9655)):
+        crest = base + tall * (0.6 * at(f, s) + 0.3 * at(f * 3.1, s + 10) + 0.12 * at(f * 8, s + 20))
+        k = ease(0.03, -0.04, y - crest)
+        c = mix(c, tone, k)
+        c = mix(c, (0.80, 0.58, 0.46), k * ease(0.1, -0.9, y - crest) * 0.55)  # 산발치에 깔린 안개
+    idx = np.arange(71 * 69).reshape(71, 69)
+    faces = [(idx[i, j], idx[i + 1, j], idx[i + 1, j + 1], idx[i, j + 1]) for i in range(70) for j in range(68)]
+    flat = np.stack([x, y, x * 0 - 3.30], -1).reshape(-1, 3)
+    m = v.quads(flat, faces, "Plaster", np.zeros((len(flat), 2)))
+    tri = np.array([t for f in faces for t in ((f[0], f[1], f[2]), (f[0], f[2], f[3]))])
+    m.c, m.m = np.clip(c, 0, 1).reshape(-1, 3)[tri] ** 1.5, np.full(len(m.p), k_.BARE)
+    return m
 
 
 # --- 살림 --------------------------------------------------------------------------
@@ -366,7 +410,7 @@ MODELS = {
     "SteHanger": rail, "StePlate": plate, "SteBed": bed, "SteTreadle": treadle, "SteLever": lever, "SteFlap": leaf,
     "SteFloor0": lambda: floor(0), "SteFloor1": lambda: floor(1), "SteCone0": lambda: cone(0), "SteCone1": lambda: cone(1),
     **{f"SteQuilt{n}": (lambda n=n: quilt(n)) for n in range(3)},
-    "SteDrape": drape, "SteVigil": vigil, "SteSpare": spare, "SteJige": jige,
+    "SteDrape": drape, "SteVigil": vigil, "SteSpare": spare, "SteJige": jige, "SteDawn": dawn,
 }
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
 import belfry as b  # noqa: E402
@@ -137,14 +138,29 @@ def bracket():
     return g.aged(join(m), 9950, moss=0.3, far=0.5, rays=8, dark=0.3, streak=0.3)
 
 
+def rise(far, a):
+    """골짜기를 두른 산의 높이. `wind.rs`의 `rise`가 같은 셈으로 숲을 세운다. 내와 길이 나가는 세 쪽은 낮다."""
+    near = ease(210, 400, far) * (1 - 0.35 * ease(430, 540, far)) * (58 + 24 * np.sin(3 * a + 1) + 15 * np.sin(7 * a + 2) + 9 * np.sin(13 * a + far * 0.035))
+    gap = sum(np.exp(-((((a - at + math.pi) % math.tau) - math.pi) / 0.13) ** 2) for at in (-1.95, 2.07, -3.08))
+    return near * (1 - 0.8 * gap) + ease(520, 900, far) * (150 + 35 * np.sin(4 * a + 0.5) + 22 * np.sin(9 * a + 1) + 12 * np.sin(17 * a))
+
+
 def vale():
-    """탑에서 내려다보이는 골짜기의 땅. 밭과 묵은 밭, 밭둑, 마을로 가는 길과 내가 있고 가장자리는 산기슭으로 오른다. 반지름 330."""
+    """탑에서 내려다보이는 골짜기의 땅. 밭과 묵은 밭, 밭둑, 마을로 가는 길과 내가 있고 반지름 250부터는 숲이 덮인 산이 두 겹으로 오른다. 반지름 900."""
     step = 5.0
-    c = np.arange(-330, 330 + step, step)
+    c = np.arange(-250, 250 + step, step)
     x, z = np.meshgrid(c, c, indexing="ij")
+    k_ = len(c)
+    idx = lambda i, j: i * k_ + j
+    flat_ = [(idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j)) for i in range(k_ - 1) for j in range(k_ - 1) if math.hypot(x[i, j], z[i, j]) < 250]
+    # 산은 각을 따라 감긴 그물이다.
+    ring, turns = np.concatenate([np.linspace(243, 540, 38), [590, 650, 720, 800, 900]]), 216
+    q, s = np.meshgrid(ring, np.arange(turns) * math.tau / turns, indexing="ij")
+    hill = [(k_ * k_ + i * turns + j, k_ * k_ + i * turns + (j + 1) % turns, k_ * k_ + (i + 1) * turns + (j + 1) % turns, k_ * k_ + (i + 1) * turns + j) for i in range(len(ring) - 1) for j in range(turns)]
+    x, z = (np.concatenate([a.ravel(), b_.ravel()]) for a, b_ in ((x, q * np.cos(s)), (z, q * np.sin(s))))
     far = np.hypot(x, z)
     flat = lambda f, s: g.solid_noise(np.stack([x, x * 0, z], -1), f, s)
-    y = 0.5 + 0.35 * flat(0.05, 31) + ease(205, 330, far) * (3 + 5 * flat(0.021, 32))
+    y = 0.5 + 0.35 * flat(0.05, 31) + rise(far, np.arctan2(z, x)) + ease(230, 300, far) * (2.2 * flat(0.06, 32) + 1.2 * flat(0.17, 39)) + ease(520, 760, far) * (30 * np.abs(np.sin(19 * np.arctan2(z, x) + far * 0.012)) + 16 * flat(0.013, 46))
     # 밭: 큰 덩어리마다 이랑의 쪽이 다르다.
     turn = np.round(1.5 * flat(0.009, 33) + 0.5) * 0.6 + 0.25
     u, w = (x * np.cos(turn) + z * np.sin(turn)) / 46 + 0.3 * flat(0.01, 34), (-x * np.sin(turn) + z * np.cos(turn)) / 27
@@ -157,29 +173,65 @@ def vale():
     tone = mix(ease(4.0, 1.5, near) * 0.8, (0.26, 0.32, 0.14))
     tone = mix(ease(0.05, 0.45, flat(0.02, 37)) * 0.45, (0.44, 0.46, 0.22))  # 묵어 풀이 덮은 데
     tone = mix(ease(90, 55, np.hypot(x + 20, z + 50)), (0.52, 0.47, 0.34))  # 성의 마당과 비탈
-    tone = mix(ease(225, 275, far), (0.34, 0.38, 0.22))
+    # 산의 숲: 물든 잎과 솔숲이 골을 따라 갈리고, 군데군데 풀밭과 드러난 벼랑이 있다.
+    wood, kind = ease(212, 250, far), flat(0.022, 41) + 0.5 * flat(0.07, 42)
+    leaf = np.array((0.50, 0.36, 0.17)) + (np.array((0.25, 0.32, 0.17)) - (0.50, 0.36, 0.17)) * ease(-0.25, 0.25, kind)[..., None]
+    leaf = leaf + (np.array((0.56, 0.28, 0.14)) - leaf) * (ease(0.25, 0.6, flat(0.05, 43)) * 0.7)[..., None]
+    leaf = leaf + (np.array((0.56, 0.52, 0.28)) - leaf) * (ease(0.35, 0.55, flat(0.016, 44)) * 0.8)[..., None]
+    leaf = leaf * (0.86 + 0.34 * flat(0.21, 45))[..., None]
+    tone = tone + (leaf - tone) * wood[..., None]
+    tone = mix(ease(520, 760, far) * 0.75, (0.40, 0.42, 0.42))
     def along(line):
         d = np.full(x.shape, 1e9)
         for (ax, az), (bx, bz) in zip(line, line[1:]):
             t = np.clip(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
             d = np.minimum(d, np.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)))
         return d
-    way = along([(-45, -30), (-80, -8), (-120, 6), (-165, -4), (-200, -30), (-250, -38), (-300, -20)])
+    way = along([(-45, -30), (-80, -8), (-120, 6), (-165, -4), (-200, -30), (-250, -38), (-300, -20), (-520, -40)])
     tone = mix(ease(6.5, 3.0, way), (0.86, 0.72, 0.50))
-    brook = along([(-130, -300), (-142, -220), (-118, -150), (-150, -80), (-146, -20), (-176, 50), (-160, 130), (-190, 210), (-180, 300)])
+    brook = along([(-150, -520), (-130, -300), (-142, -220), (-118, -150), (-150, -80), (-146, -20), (-176, 50), (-160, 130), (-190, 210), (-180, 300), (-240, 520)])
     tone = mix(ease(11.0, 6.0, brook), (0.30, 0.36, 0.18))
     tone = mix(ease(5.0, 3.0, brook), (0.46, 0.58, 0.66))
     y = y - 1.2 * ease(7.0, 3.0, brook)
-    k_ = len(c)
-    idx = lambda i, j: i * k_ + j
-    faces = [(idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j)) for i in range(k_ - 1) for j in range(k_ - 1) if far[i, j] < 328]
-    m = v.smooth(v.quads(np.stack([x, y, z], -1).reshape(-1, 3), faces, "Mossy", np.stack([x, z], -1).reshape(-1, 2) / 11.0), 80)
-    i, j = (np.clip(np.round((m.p[..., a] + 330) / step).astype(int), 0, k_ - 1) for a in (0, 2))
+    points = np.stack([x, y, z], -1)
+    m = v.smooth(v.quads(points, flat_ + hill, "Mossy", points[:, [0, 2]] / 11.0), 80)
+    tree = KDTree(len(points))
+    [tree.insert(p, n) for n, p in enumerate(points.tolist())]
+    tree.balance()
+    i = np.array([tree.find(p)[1] for p in m.p.reshape(-1, 3).tolist()]).reshape(m.p.shape[:2])
     # 본이 되풀이되는 그림 대신 제 빛깔만 갖는다. 백 미터 밑이라 결은 보이지 않는다.
     m.m = np.full(len(m.p), k.BARE)
-    grain = np.random.default_rng(38).uniform(0.84, 1.12, x.shape)[i, j]
-    m.c = (np.clip(tone[i, j] * grain[..., None], 0, 1) ** 1.8).astype(m.c.dtype)
+    grain = np.random.default_rng(38).uniform(0.84, 1.12, x.shape)[i]
+    m.c = (np.clip(tone[i] * grain[..., None], 0, 1) ** 1.8).astype(m.c.dtype)
     return m
+
+
+def copse(kind):
+    """멀리서만 보는 나무 한 무더기. 0 물든 넓은잎나무, 1 솔이 섞인 것. 잎 뭉치를 세모 한 장씩 수관의 겉에 흩어, 가장자리가 잎처럼 부스스하다. 바닥의 가운데가 원점이고 폭은 열다섯쯤이다."""
+    dice, m = np.random.default_rng(9970 + kind), []
+    for n in range(9):
+        r, a = 6.4 * math.sqrt(n / 9), 2.4 * n
+        tall, pine = dice.uniform(6.5, 10.0), kind and n % 3 != 1
+        count = 130
+        h, q = dice.uniform(0, 1, count) ** (1.5 if pine else 0.9), dice.uniform(0, math.tau, count)
+        wide = tall * (0.24 * (1 - h) + 0.02 if pine else 0.33 * np.sqrt(np.clip(1 - (2 * h - 1) ** 2, 0.05, 1)) * (1 + 0.28 * np.sin(q * 3 + n)))
+        foot = 0.10 if pine else 0.26
+        way = np.stack([np.cos(q), 0.5 + 0 * h if pine else 2 * h - 0.9, np.sin(q)], -1)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        at = np.stack([wide * np.cos(q), tall * (foot + (1 - foot) * h), wide * np.sin(q)], -1) * (1 - 0.18 * dice.random((count, 1)))
+        face = way + dice.normal(0, 0.35, (count, 3))
+        face /= np.linalg.norm(face, axis=1, keepdims=True)
+        one = np.cross(face, dice.normal(0, 1, (count, 3)))
+        one /= np.linalg.norm(one, axis=1, keepdims=True)
+        two, size = np.cross(face, one), tall * dice.uniform(0.07, 0.14, (count, 1))
+        p = np.stack([at + size * (math.cos(t) * one + math.sin(t) * two) for t in (0.0, 2.2, 4.1)], 1)
+        tone = np.array((0.105, 0.125, 0.060) if pine else ((0.165, 0.120, 0.038), (0.105, 0.120, 0.040), (0.140, 0.078, 0.030), (0.180, 0.145, 0.050))[dice.integers(4)])
+        shade = (0.42 + 0.66 * (p[..., 1:2] / tall)) * dice.uniform(0.72, 1.2, (count, 1, 1))
+        tree = v.Mesh(p, np.repeat(way[:, None], 3, 1), np.zeros((count, 3, 2)), k.BARE, tone * shade)
+        bole = v.beamlet((0, 0, 0), (0.1, tall * 0.5, 0), 0.22)
+        bole.m[:], bole.c[:] = k.BARE, (0.05, 0.038, 0.028)
+        m += [join([tree, bole]).move(r * math.cos(a), 0, r * math.sin(a))]
+    return join(m)
 
 
 def cot(kind):
@@ -206,6 +258,7 @@ def cot(kind):
 MODELS = {
     **{f"SteSkin{n}": (lambda n=n: skin(n)) for n in range(3)},
     "SteSpire": spire, "SteCap": cap, "StePost": bracket, "SteVale": vale, **{f"SteCot{n}": (lambda n=n: cot(n)) for n in range(3)},
+    "SteCopse0": lambda: copse(0), "SteCopse1": lambda: copse(1),
 }
 
 if __name__ == "__main__":

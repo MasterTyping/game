@@ -56,6 +56,7 @@ pub struct Works {
     pub board: board::Works,
     pub stair: stair::Works,
     pub hush: hush::Works,
+    pub wind: wind::Works,
     pub stage: stage::Works,
     pub duel: duel::Works,
     /// 한 사람이 문 앞에 섰는데 짝이 멀리서 가만히 있은 틱.
@@ -261,9 +262,9 @@ pub fn amber(room: usize) -> Option<(Vec3, Vec3)> {
     [board::out, stair::out, hush::out, wind::out].get(room).map(|door| door())
 }
 
-/// 층의 목표인 볕뉘의 등이 방마다 매달린 데. 지나온 방에서는 `UP`만큼 감겨 올라간다. 무대에서는 볕뉘가 들고 있다.
+/// 층의 목표인 볕뉘의 등이 방마다 매달린 데. 지나온 방에서는 `UP`만큼 감겨 올라간다. 바깥 나선에서는 줄을 타고 앞서가고(`wind::Works`), 무대에서는 볕뉘가 들고 있다.
 pub fn goal(room: usize) -> Option<Vec3> {
-    [board::LAMP, stair::LAMP, hush::LAMP, wind::LAMP].get(room).copied()
+    [board::LAMP, stair::LAMP, hush::LAMP].get(room).copied()
 }
 
 /// 혼자일 때 옅게 비치는 짝. 길의 `s`에서 `next`를 보고 걷는다.

@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::level::{Level, Switch};
-use sim::steeple::hush::{BARE, BEAM, DOORS, EYE, FRAMES, LAMP, LINES_AT, TALL, TIP, WALL, Works, inside, lane, leaf as part_at, rows};
+use sim::steeple::hush::{BARE, BEAM, DOORS, EYE, FAREWELL, FRAMES, LAMP, LIFTED, LINES_AT, TALL, TIP, WALL, Works, inside, lane, leaf as part_at, rows};
 use sim::steeple::{AXIS, HUSH, spot};
 use sim::throne::listen::{GAPS, GRATES, HALF, LOW, RISE, STAIRS, TIER as LEDGE, TREAD, UPPER};
 use sim::throne::steps::PART;
@@ -49,6 +49,7 @@ pub const PARTS: &[(Shape, &str)] = &[
     (SteVigil, "SteVigil"),
     (SteSpare, "SteSpare"),
     (SteJige, "SteJige"),
+    (SteDawn, "SteDawn"),
 ];
 
 /// 처마와 지붕 구멍의 높이. `ste_hush.py`의 `EAVE`와 `CROWN`이다.
@@ -64,9 +65,6 @@ const PRY: f32 = 0.36;
 const POST: f32 = 21.5;
 /// 불빛과 손때로 누레진 나무.
 const WARM: Vec3 = Vec3::new(1.55, 1.28, 1.0);
-
-/// 발에 닳아 녹이 벗겨진 무쇠.
-const IRON_GREY: Vec3 = Vec3::new(0.80, 1.08, 1.30);
 
 /// 옛 듣는 방의 각(북이 0, 동이 +)을 이 층의 각으로 바꾼다.
 fn east(a: f32) -> f32 {
@@ -117,7 +115,7 @@ fn chain(out: &mut Vec<Instance>, from: Vec3, to: Vec3, thick: f32) {
 
 /// 두 길을 다 지난 뒤 볕뉘의 등이 지붕의 구멍으로 감겨 오른 높이.
 pub fn wound(world: &World, room: usize) -> f32 {
-    if room == HUSH { 17.2 * smooth(50.0, 260.0, works(world).over as f32) } else { 0.0 }
+    if room == HUSH { 17.2 * smooth(30.0, LIFTED as f32, works(world).over as f32) } else { 0.0 }
 }
 
 /// 움직이지 않는 것.
@@ -236,11 +234,18 @@ fn living(out: &mut Vec<Instance>) {
 
 /// 남쪽 반에 걸린 등의 고리와 줄의 위 끝과 번호. 서까래와 그 사이의 도리에 매였다.
 fn still() -> impl Iterator<Item = (Vec3, Vec3, usize)> {
-    (0..14).flat_map(|k| [7.5, 10.4, 13.3, 16.2, 19.1].into_iter().enumerate().map(move |(j, r)| (k * 5 + j, 186.0 + 13.0 * k as f32 + if j % 2 == 0 { 0.0 } else { 6.5 }, r))).filter(|(n, ..)| n % 7 != 3).map(|(n, a, r)| {
+    (0..14).flat_map(|k| [7.5, 10.4, 13.3, 16.2, 19.1].into_iter().enumerate().map(move |(j, r)| (k * 5 + j, 186.0 + 13.0 * k as f32 + if j % 2 == 0 { 0.0 } else { 6.5 }, r))).filter(|(n, a, r)| n % 7 != 3 && clear(spot(HUSH, *r, *a, 0.0))).map(|(n, a, r)| {
         let luck = |k: u32| random(n as u32 * 17 + k + 53300);
         let (r, a) = (r + 1.0 * (luck(0) - 0.5), a + 5.0 * (luck(1) - 0.5));
         (spot(HUSH, r, a, 1.0 + 4.6 * luck(2) * luck(2) + 1.6 * luck(3) + if r < 11.5 { 1.2 } else { 0.0 }), spot(HUSH, r, a, roof(r) - 0.25), n)
     })
+}
+
+/// 볕뉘의 등이 오르는 것을 보는 눈(`sim`의 `farewell`) 앞을 비운다.
+fn clear(at: Vec3) -> bool {
+    let (eye, to) = (spot(HUSH, FAREWELL[0], FAREWELL[1], 0.0), AXIS[HUSH] - spot(HUSH, FAREWELL[0], FAREWELL[1], 0.0));
+    let off = at - eye;
+    off.length() > 5.5 && (off.dot(to) < 0.0 || off.reject_from(to).length() > 2.4)
 }
 
 /// 고리 `at`에 걸린 등 하나. `bare`는 덮개가 미끄러져 내린 만큼(0~1), `lit`은 불의 밝기다.
@@ -295,6 +300,12 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         flaps(out, world, g, t);
     }
     veil(out, smooth(20.0, 75.0, w.over as f32 + if w.over > 0 { t } else { 0.0 }), time);
+    // 짝이 쉬는 동안 대신 걷는 걸음: 허리께의 등불과 발밑에 번지는 빛.
+    if let Some(at) = w.help {
+        for (up, size, strength) in [(1.1, 0.7, 1.0), (1.0, 2.6, 0.6), (0.1, 2.2, 0.35)] {
+            fx::sprite(out, at + Vec3::Y * (up + 0.05 * (time * 7.0).sin()), size, (hex(super::EMBER), strength), (0, 0.0, 0.0));
+        }
+    }
     let lift = wound(world, HUSH);
     if LAMP.y + 9.0 + lift < CROWN {
         cord(out, CordRope, LAMP + Vec3::Y * (9.0 + lift), LAMP.with_y(CROWN), 1.0);
@@ -306,7 +317,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 /// 쇠판과 벽의 지렛대. 판이 내려앉으며 굴대 곁을 눌러 긴 팔이 방 쪽으로 눕고, 그 끝이 줄을 당긴다.
 fn press(out: &mut Vec<Instance>, g: usize, pull: f32) {
     let (a, rot) = (plate(g), out_(plate(g)));
-    out.push(instance(StePlate, spot(HUSH, UPPER, a, 0.075 - SINK * pull), rot, Vec3::ONE, IRON_GREY.extend(1.0), PLAIN));
+    out.push(instance(StePlate, spot(HUSH, UPPER, a, 0.075 - SINK * pull), rot, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN));
     let (foot, lean) = (spot(HUSH, POST, a, 0.05), rot * Quat::from_rotation_z(PRY * pull));
     put(out, SteLever, foot, lean, Vec3::ONE);
     cord(out, CordRope, foot + lean * Vec3::Y * 1.95, spot(HUSH, POST, a, BEAM - 0.36), 0.8);
@@ -329,7 +340,7 @@ fn flaps(out: &mut Vec<Instance>, world: &World, g: usize, t: f32) {
         let s = k as f32 * PART + 0.5;
         let p = lane.at(s).0.with_y(LOW + 0.10 - 0.07 * smooth(s - 0.4, s + 0.2, lane.lit));
         let b = sim::steeple::polar(HUSH, p)[1];
-        out.push(instance(SteTreadle, p, out_(b), Vec3::ONE, IRON_GREY.extend(1.0), PLAIN));
+        out.push(instance(SteTreadle, p, out_(b), Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN));
         let run = [spot(HUSH, TREAD + 0.9, b, LOW + 0.10), spot(HUSH, LEDGE[0], a, LOW + 0.12), spot(HUSH, WALL[0] - 0.3, a, -0.35)];
         run.windows(2).for_each(|r| cord(out, CordRope, r[0], r[1], 0.45));
     }
@@ -360,6 +371,21 @@ fn veil(out: &mut Vec<Instance>, open: f32, time: f32) {
     }
 }
 
+/// 바깥에서 돌아본 이 방의 문. 반쯤 걷힌 바람막이 너머로 덮인 등이 보인다. `foot`은 문지방이고 바깥은 `out_(a)`의 +x다.
+pub fn behind(out: &mut Vec<Instance>, foot: Vec3, a: f32, time: f32) {
+    let rot = out_(a) * Quat::from_rotation_y(FRAC_PI_2);
+    beam(out, foot + rot * Vec3::new(-2.6, 4.3, -2.3), foot + rot * Vec3::new(2.6, 4.3, -2.3), 0.5);
+    for hand in [1.0f32, -1.0] {
+        let sway = Quat::from_rotation_x(0.02 * (time * 1.3 + hand).sin());
+        put(out, SteDrape, foot + rot * Vec3::new(-2.5 * hand, 4.16, -2.3), rot * if hand < 0.0 { Quat::from_rotation_y(PI) } else { Quat::IDENTITY } * sway, Vec3::new(0.60, 0.92, 1.3));
+    }
+    for (n, (x, y)) in [(-0.7, 3.5), (0.15, 3.0), (0.8, 3.7)].into_iter().enumerate() {
+        let at = foot + rot * Vec3::new(x, y, -2.9);
+        cord(out, CordRope, at, at.with_y(foot.y + 4.5), 0.34);
+        hung(out, at, Quat::from_rotation_y(n as f32 * 2.1), n + 3, 0.0, 1.0);
+    }
+}
+
 /// 헌 지붕으로 비껴 든 새벽과, 바람막이가 걷힌 문으로 쏟아지는 볕.
 fn daylight(out: &mut Vec<Instance>, over: f32) {
     let sun = Vec3::from_array(crate::weather::DAWN.sun).normalize();
@@ -371,10 +397,17 @@ fn daylight(out: &mut Vec<Instance>, over: f32) {
     }
     let day = smooth(20.0, 90.0, over);
     if day > 0.0 {
+        // 문의 안쪽 끝에 새벽의 하늘과 산이 보이고, 그 앞에 바깥 길의 널과 밧줄 난간이 걸린다.
+        let (foot, rot) = (spot(HUSH, 21.72, DOORS[1], 0.0), out_(DOORS[1]) * Quat::from_rotation_y(-FRAC_PI_2));
+        out.push(instance(SteDawn, foot, rot, Vec3::ONE, (Vec3::splat(1.25) * day).extend(1.0), GLOW));
+        slab(out, foot + rot * Vec3::new(0.0, 0.03, -2.15), out_(DOORS[1]), [2.1, 4.6]);
+        for x in [-1.9, 0.1] {
+            put(out, SteRail, foot + rot * Vec3::new(x, 0.03, -2.9), rot, Vec3::ONE);
+        }
         let gate = spot(HUSH, 21.4, DOORS[1], 2.1);
         let inward = (AXIS[HUSH] - gate).with_y(-1.5).normalize();
         fx::beam(out, gate, gate + inward * 22.0, 2.6, fx::Style::Tint(hex(0xffc070)), 0.10 * day);
-        fx::sprite(out, gate, 7.0, (hex(0xffb45a), 0.9 * day), (0, 0.0, 0.0));
+        fx::sprite(out, gate, 7.0, (hex(0xffb45a), 0.22 * day), (0, 0.0, 0.0));
     }
 }
 
@@ -395,6 +428,9 @@ pub fn mood(world: &World, t: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     }
     for a in [215.0, 270.0, 325.0] {
         glows.push(Lamp { at: spot(HUSH, 14.0, a, 3.0), radius: 15.0, color: hex(AMBER) * 12.0, seed: a });
+    }
+    if let Some(at) = w.help {
+        glows.push(Lamp { at: at + Vec3::Y * 1.1, radius: 9.0, color: hex(super::EMBER) * 18.0, seed: 5.0 });
     }
     let day = smooth(20.0, 90.0, w.over as f32);
     if day > 0.0 {
