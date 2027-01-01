@@ -654,7 +654,7 @@ impl Skeleton {
     pub fn slung(&self, bones: &[Mat4]) -> Mat4 {
         let chest = self.joint("Chest");
         let turn = Quat::from_rotation_y(0.1) * Quat::from_rotation_z(-0.95);
-        bones[chest] * self.bound(chest) * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, self.rest("Chest") + Vec3::new(0.0, 0.02, 0.165)) * Mat4::from_translation(Vec3::Y * 0.38)
+        bones[chest] * self.bound(chest) * Mat4::from_scale_rotation_translation(Vec3::splat(WAND_SIZE), turn, self.rest("Chest") + Vec3::new(0.0, 0.02, 0.165)) * Mat4::from_translation(Vec3::Y * 0.18)
     }
 
     /// 무기의 자리. 검은 다 뽑기 전에는 칼집에 있다.
@@ -966,6 +966,8 @@ pub struct Animator {
     pub palms: Option<[Quat; 2]>,
     /// 허리를 굽힌 각도(라디안). 음수면 뒤로 젖힌다.
     pub stoop: f32,
+    /// 무릎을 굽힌 각도(라디안). 발은 그 자리에 두고 몸만 낮춘다.
+    pub squat: f32,
     /// 두 손을 써야 하는 층이라 지팡이를 등에 메고 다닌다.
     pub slung: bool,
     /// 변신을 유지할 남은 틱.
@@ -1040,6 +1042,7 @@ impl Animator {
             give: [(Vec3::ZERO, 0.0); 2],
             palms: None,
             stoop: 0.0,
+            squat: 0.0,
             slung: false,
             wild: 0,
             leap: 0.0,
@@ -1274,6 +1277,16 @@ impl Animator {
         if self.brace > 0.01 {
             let ahead = Vec3::new(0.0, self.ball.y, -self.ball.with_y(0.0).length());
             pose = pose.mix(&skeleton.pushing(&pose, ahead), self.brace);
+        }
+        if self.squat > 0.0 {
+            let [thigh, shin] = ["ShinR", "FootR"].map(|n| skeleton.joints[skeleton.joint(n)].at.length());
+            let back = (thigh * self.squat.sin() / shin).asin();
+            pose.hips.y -= thigh * (1.0 - self.squat.cos()) + shin * (1.0 - back.cos());
+            for (name, by) in [("Thigh", self.squat), ("Shin", -self.squat - back), ("Foot", back)] {
+                for i in ["R", "L"].map(|side| skeleton.joint(&format!("{name}{side}"))) {
+                    pose.turns[i] = Quat::from_rotation_x(by) * pose.turns[i];
+                }
+            }
         }
         if self.stoop != 0.0 {
             // 고개는 허리보다 덜 숙여 하는 일을 본다.

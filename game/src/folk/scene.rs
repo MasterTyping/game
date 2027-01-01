@@ -68,13 +68,14 @@ fn nothing(_: f32, _: [Vec3; 2]) -> [Option<Deed>; 2] {
     [None; 2]
 }
 
-const SCENES: [Scene; 10] = [
+const SCENES: [Scene; 11] = [
     Scene { name: "bare", view: asking, stand: lines, deeds: nothing, covers: |_| [0.0; 2], stiff: false },
     Scene { name: "one", view: asking, stand: lines, deeds: nothing, covers: |_| [1.0, 0.0], stiff: false },
     Scene { name: "both", view: asking, stand: lines, deeds: nothing, covers: |_| [1.0; 2], stiff: false },
-    Scene { name: "cover0", view: asking, stand: |_| beside(0), deeds: |t, rims| [(40.0..76.0).contains(&t).then_some(Deed::Cover(rims[0])), None], covers: |t| [((t - 50.0) / 24.0).clamp(0.0, 1.0), 0.0], stiff: false },
-    Scene { name: "cover1", view: near, stand: |_| beside(1), deeds: |t, rims| [None, (40.0..76.0).contains(&t).then_some(Deed::Cover(rims[1]))], covers: |t| [0.0, ((t - 50.0) / 24.0).clamp(0.0, 1.0)], stiff: false },
+    Scene { name: "cover0", view: asking, stand: |_| beside(0), deeds: |t, rims| [(50.0..75.0).contains(&t).then_some(Deed::Cover(rims[0])), None], covers: |t| [((t - 50.0) / 24.0).clamp(0.0, 1.0), 0.0], stiff: false },
+    Scene { name: "cover1", view: near, stand: |_| beside(1), deeds: |t, rims| [None, (50.0..75.0).contains(&t).then_some(Deed::Cover(rims[1]))], covers: |t| [0.0, ((t - 50.0) / 24.0).clamp(0.0, 1.0)], stiff: false },
     Scene { name: "rope", view: || (spot(1.9, 325.0, 1.35), spot(2.8, 255.0, 0.95), 44.0), stand: lines, deeds: |t, _| LINES.map(|a| (t < 120.0).then_some(Deed::Rope(spot(2.6, a, 0.0)))), covers: |_| [1.0; 2], stiff: false },
+    Scene { name: "hold", view: asking, stand: lines, deeds: |t, _| LINES.map(|a| (t < 120.0).then_some(Deed::Rope(spot(2.6, a, 0.0)))), covers: |_| [1.0; 2], stiff: false },
     Scene {
         name: "crank",
         view: || (spot(2.6, 322.0, 1.5), FLOOR + Vec3::new(0.0, 0.85, 0.2), 40.0),
@@ -83,7 +84,7 @@ const SCENES: [Scene; 10] = [
         covers: |_| [0.0; 2],
         stiff: false,
     },
-    Scene { name: "bind", view: || (spot(1.9, 340.0, 1.65), FLOOR + Vec3::new(-0.1, 1.2, -0.1), 44.0), stand: |_| [(FLOOR + Vec3::new(0.0, 0.0, 0.32), Vec3::NEG_Z), (FLOOR + Vec3::new(-1.5, 0.0, 1.1), Vec3::new(0.6, 0.0, -0.8))], deeds: |t, _| [(t > 20.0).then_some(Deed::Lend(LENT)), None], covers: |_| [1.0; 2], stiff: true },
+    Scene { name: "bind", view: || (spot(1.9, 340.0, 1.65), FLOOR + Vec3::new(-0.1, 1.2, -0.1), 44.0), stand: |_| [(FLOOR + Vec3::new(0.0, 0.0, 0.32), Vec3::NEG_Z), (FLOOR + Vec3::new(-1.5, 0.0, 1.1), Vec3::new(0.6, 0.0, -0.8))], deeds: |t, _| [(30.0..110.0).contains(&t).then_some(Deed::Lend(LENT)), None], covers: |_| [1.0; 2], stiff: true },
     Scene { name: "bow", view: || (spot(4.0, 285.0, 1.5), spot(0.0, 0.0, 0.85), 34.0), stand: |_| [(FLOOR - Vec3::X * 0.55, Vec3::Z), (FLOOR + Vec3::X * 0.55, Vec3::Z)], deeds: |t, _| [None, (40.0..80.0).contains(&t).then_some(Deed::Bow)], covers: |_| [1.0; 2], stiff: true },
     Scene { name: "walk", view: || (spot(3.6, 285.0, 1.4), spot(0.0, 0.0, 0.85), 34.0), stand: |t| [-0.6, 0.6].map(|x| (FLOOR + Vec3::new(x, 0.0, t * 4.4 / 60.0 - 5.0), Vec3::Z)), deeds: nothing, covers: |_| [1.0; 2], stiff: true },
 ];
@@ -110,8 +111,8 @@ pub fn shoot(only: &str, ticks: &str) {
     }
 }
 
-/// 놀이에서와 똑같이 틱마다 움직여 그 순간까지 간다.
-fn frame(scene: &Scene, casts: &[Cast; 2], late: u32) -> Frame {
+/// 놀이에서와 똑같이 틱마다 움직여 그 순간까지 간다. 틱마다 `seen`에 보인다.
+fn play(scene: &Scene, casts: &[Cast; 2], late: u32, mut seen: impl FnMut(u32, &World, &[Animator; 2])) -> (World, [Animator; 2], [Lantern; 2]) {
     let mut world = World::new(Level::of(Place::Steeple));
     (0..2).for_each(|i| world.join(i));
     world.story = false;
@@ -141,7 +142,13 @@ fn frame(scene: &Scene, casts: &[Cast; 2], late: u32) -> Frame {
             hang(wearer(&world, k).unwrap(), false);
             hang(carrier(&world, k).unwrap(), true);
         }
+        seen(tick, &world, &animators);
     }
+    (world, animators, lanterns)
+}
+
+fn frame(scene: &Scene, casts: &[Cast; 2], late: u32) -> Frame {
+    let (mut world, animators, lanterns) = play(scene, casts, late, |_, _, _| ());
     world.level.enemies.clear();
     let mut folk = Folk { ready: std::array::from_fn(|n| n == Who::Byeotnwi as usize), ..Default::default() };
     if scene.name == "bind" {
@@ -158,7 +165,7 @@ fn frame(scene: &Scene, casts: &[Cast; 2], late: u32) -> Frame {
             instances.push(instance(Shape::VilDeck, FLOOR + Vec3::new(x as f32 * 3.0, 0.0, z as f32 * 2.7), turn, Vec3::ONE, Vec4::ONE, PLAIN));
         }
     }
-    if matches!(scene.name, "bare" | "one" | "both" | "rope") {
+    if matches!(scene.name, "bare" | "one" | "both" | "rope" | "hold") {
         LINES.iter().for_each(|a| cord(&mut instances, Shape::CordRope, spot(2.6, *a, 0.55), spot(2.6, *a, 5.0), 0.42));
     }
     if let Some(hands) = ["R", "L"].map(|side| folk.pinch(Who::Byeotnwi, side, 1.0)).into_iter().collect::<Option<Vec<_>>>() {
@@ -166,7 +173,7 @@ fn frame(scene: &Scene, casts: &[Cast; 2], late: u32) -> Frame {
         let model = posture(&world, (0, world.players[0].as_ref().unwrap()), 1.0, &look);
         duo::splint(&mut instances, &mut bones, &casts[0].kid, &look, model);
         let wrist = (model * casts[0].kid.wrist(&look.bones, "L")).w_axis.truncate();
-        hands.into_iter().for_each(|hand| duo::linen(&mut instances, hand, wrist));
+        duo::linen(&mut instances, hands[0], wrist);
     }
     if scene.name == "crank" {
         // 물레가 놓일 자리의 어림. 굴대와 팔과 손잡이뿐이다.
@@ -180,4 +187,46 @@ fn frame(scene: &Scene, casts: &[Cast; 2], late: u32) -> Frame {
     instances.sort_by_key(Instance::order);
     let (eye, target, lens) = (scene.view)();
     Frame { views: vec![(Pose { lens, ..Pose::new(eye, target) }, (Vec2::ZERO, Vec2::new(1920.0, 1080.0)))], heroes: [FLOOR.extend(-1.0); 3], instances, bones, ui: vec![], veil: None, under: 0, time: late as f32 / 60.0 % TAU, sky: crate::render::Sky::Evening, mood: crate::hall::Mood::OPEN, lamps: lights(&lanterns, 1.0, (scene.covers)(late as f32).map(|c| 1.0 - 0.75 * c)).collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 장면을 돌리며 틱마다 `i`번째 사람의 두 손목과, 몸짓이 준 자리와 몫을 본다.
+    fn hands(name: &str, i: usize, late: u32, mut look: impl FnMut(u32, [Vec3; 2], [(Vec3, f32); 2])) {
+        let casts = [(shapes::ONE, shapes::CAT), (shapes::TWO, shapes::BIRD)].map(|(kid, beast)| Cast::new([kid, beast].map(Skeleton::load)));
+        play(SCENES.iter().find(|s| s.name == name).unwrap(), &casts, late, |tick, world, animators| {
+            let (p, pose) = (world.players[i].as_ref().unwrap(), animators[i].look(&casts[i], 1.0));
+            let model = posture(world, (i, p), 1.0, &pose);
+            look(tick, ["R", "L"].map(|side| (model * casts[i].kid.wrist(&pose.bones, side)).w_axis.truncate()), animators[i].give);
+        });
+    }
+
+    /// 단추를 누른 틱부터 24틱 동안, 덮개가 걸이를 떠난 뒤로는 두 손이 늘 그것을 쥐고 있다.
+    #[test]
+    fn hands_never_leave_the_cover() {
+        let mut wrong = vec![];
+        for (i, name) in ["cover0", "cover1"].into_iter().enumerate() {
+            hands(name, i, 74, |tick, wrists, give| {
+                for n in (0..2).filter(|_| tick >= 56) {
+                    let off = wrists[n].distance(give[n].0);
+                    if off > 0.03 {
+                        wrong.push(format!("{}P {tick}틱 손 {n}: {off:.3} {}", i + 1, give[n].0 - FLOOR));
+                    }
+                }
+            });
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// 굳은 손은 맡길 때도 거둘 때도 튀지 않는다.
+    #[test]
+    fn the_stiff_hand_is_lent_without_a_jerk() {
+        let (mut last, mut most) = (None, 0.0_f32);
+        hands("bind", 0, 140, |tick, wrists, _| {
+            most = most.max(last.replace(wrists[1]).filter(|_| tick > 1).map_or(0.0, |l: Vec3| l.distance(wrists[1])));
+        });
+        assert!(most < 0.06, "한 틱에 {most}");
+    }
 }

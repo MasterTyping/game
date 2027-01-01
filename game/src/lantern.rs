@@ -40,8 +40,8 @@ const SHAPES: [[Shape; 2]; 2] = [[Shape::LampRound, Shape::LampRoundPane], [Shap
 const COVERS: [[Shape; 2]; 2] = [[Shape::CoverRound, Shape::CoverRoundSeam], [Shape::CoverSquare, Shape::CoverSquareSeam]];
 /// 등의 고리에서, 끌어 올리는 손이 쥐는 주머니의 어깨까지(m).
 const RIM: f32 = 0.055;
-/// 덮개를 제 허리에서 짝의 등 밑으로 다 옮긴 때와, 끌어 올려 목을 조인 때(`Lantern::cover`).
-const OVER: [f32; 2] = [0.40, 0.86];
+/// 손이 닿아 덮개가 제 허리를 떠나는 때, 짝의 등 밑으로 다 옮긴 때, 끌어 올려 목을 조인 때(`Lantern::cover`).
+const OVER: [f32; 3] = [0.25, 0.52, 0.88];
 /// 끌어 올리기 전에 덮개가 등 밑으로 내려가 있는 거리(m).
 const BELOW: f32 = 0.15;
 /// 등의 몸통이 고리에서 시작하고 끝나는 데와, 옷에서 떨어지는 반지름(m).
@@ -186,7 +186,7 @@ impl Lantern {
         }
         // 뼈에 매단 것은 눈앞을 가려도 비워지지 않는다.
         bones.push(Mat4::IDENTITY);
-        let hid = ease((self.cover.unwrap_or(0.0) - OVER[0]) / (OVER[1] - OVER[0]));
+        let hid = ease((self.cover.unwrap_or(0.0) - OVER[1]) / (OVER[2] - OVER[1]));
         let [body, pane] = SHAPES[who.1];
         let mut put = |shape: Shape, model, material, form, lit: f32| out.push(Instance { model, color: (Vec3::ONE * lit).extend(1.0), material, bones: bones.len() as u32, form, shape: shape as u32 });
         put(Shape::LampArm, arm, PLAIN, DRY, 1.0);
@@ -232,11 +232,11 @@ fn ease(t: f32) -> f32 {
 
 /// 씌우는 몫 `cover`일 때 덮개의 틀. 제 허리의 `from`에서 등 밑으로 가서, 등의 줄기를 따라 올라온다.
 fn over(lamp: Mat4, from: Mat4, cover: f32) -> Mat4 {
-    let up = ease((cover - OVER[0]) / (OVER[1] - OVER[0]));
+    let up = ease((cover - OVER[1]) / (OVER[2] - OVER[1]));
     // 갓을 지나는 동안에는 입이 벌어졌다가, 다 올라오면 목을 조인다.
-    let wide = 1.0 + 0.16 * (1.0 - ease((cover - OVER[1]) / (1.0 - OVER[1])));
+    let wide = 1.0 + 0.16 * (1.0 - ease((cover - OVER[2]) / (1.0 - OVER[2])));
     let under = lamp * Mat4::from_scale_rotation_translation(Vec3::new(wide, 1.0, wide), Quat::IDENTITY, Vec3::NEG_Y * BELOW * (1.0 - up));
-    let go = ease(cover / OVER[0]);
+    let go = ease((cover - OVER[0]) / (OVER[1] - OVER[0]));
     if go >= 1.0 {
         return under;
     }

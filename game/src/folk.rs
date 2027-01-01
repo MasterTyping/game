@@ -7,13 +7,13 @@ pub mod duo;
 mod scene;
 pub mod sheet;
 
+use std::f32::consts::{FRAC_PI_2, TAU};
 use std::sync::OnceLock;
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use sim::castle::Place;
 use sim::folk::{Pose as Act, Stand, Who};
 use sim::{DT, World};
-use std::f32::consts::TAU;
 
 use crate::critters::step;
 use crate::fx;
@@ -268,6 +268,21 @@ pub fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(Stri
     h.pose
 }
 
+/// 국자나 부목을 든 손에는 자도 등도 없고, 잔을 두 손으로 든 서기는 장부를 내려놓았다.
+fn away(act: Act) -> &'static [Shape] {
+    match act {
+        Act::Ladle | Act::Bind => &[Shape::ByeotnwiStaff, Shape::ByeotnwiLamp, Shape::ByeotnwiRing],
+        Act::Cup | Act::Sip => &[Shape::SeogiLedger],
+        _ => &[],
+    }
+}
+
+/// 부목을 매는 손이 팔 둘레의 맨 오른쪽에서 위를 넘어 왼쪽까지 갔다 오는 길(m). 자세 표의 손은 그 한가운데 팔의 줄기에 있다.
+fn wind(clock: f32) -> Vec3 {
+    let (up, side) = (FRAC_PI_2 * (clock * 2.6).sin()).sin_cos();
+    Vec3::new(0.15 * up, 0.13 * side, 0.0)
+}
+
 /// `side`의 손목을 모형의 자리 `to`에 둔다. 팔꿈치는 아래로 처진다.
 fn arm(h: &mut Hands, side: &str, to: Vec3) {
     let name = |stem: &str| format!("{stem}{side}");
@@ -416,6 +431,15 @@ impl Actor {
             h.turn("LidR", -19.0 * shut, 0.0, 0.0);
             h.turn("LidL", -19.0 * shut, 0.0, 0.0);
         }
+        if s.pose == Act::Bind {
+            // 오른손은 무명을 팔 위로 넘겼다가 되감아 당기고, 왼손은 밑에서 받친 채 따라 조금 돈다.
+            let at = h.place("HandR").w_axis.truncate();
+            for bone in ["ClavR", "ArmR", "ElbowR", "ForeR"] {
+                let turned = h.turned(bone);
+                spin(&mut h, bone, turned.inverse());
+            }
+            arm(&mut h, "R", at + wind(c));
+        }
         if self.fade.0 > 0 {
             self.fade.0 -= 1;
             let t = 1.0 - self.fade.0 as f32 / self.fade.1 as f32;
@@ -473,16 +497,10 @@ impl Actor {
     fn draw(&self, who: Who, s: &mut Stage, (t, covered): (f32, bool)) {
         let shapes = model(who).1;
         let look = self.look(who, t);
-        // 국자나 부목을 든 손에는 자도 등도 없고, 잔을 두 손으로 든 서기는 장부를 내려놓았다.
-        let ladles = matches!(self.act.0, Act::Ladle | Act::Bind);
-        let away: &[Shape] = match self.act.0 {
-            Act::Ladle | Act::Bind => &[Shape::ByeotnwiStaff, Shape::ByeotnwiLamp, Shape::ByeotnwiRing],
-            Act::Cup | Act::Sip => &[Shape::SeogiLedger],
-            _ => &[],
-        };
+        let away = away(self.act.0);
         let shapes: Vec<Shape> = shapes.into_iter().filter(|s| !away.contains(s)).collect();
         look.coat(s, &shapes, Vec3::ONE, (PLAIN, DRY));
-        if ladles {
+        if matches!(self.act.0, Act::Ladle | Act::Bind) {
             return;
         }
         if who == Who::Byeotnwi && covered {
@@ -643,7 +661,8 @@ mod tests {
                     if n < 90 || n % 9 > 0 || act != Act::Walk && n > 99 {
                         continue;
                     }
-                    let all = posed(&meshes, kin.who, &a);
+                    let mut all = posed(&meshes, kin.who, &a);
+                    all.retain(|v| !away(act).contains(&v.0));
                     assert!(all.iter().all(|v| v.2.is_finite()));
                     let low = |sole: bool| all.iter().filter(|v| v.1 == sole).min_by(|a, b| a.2.y.total_cmp(&b.2.y)).copied().unwrap();
                     let (feet, rest) = (low(true), low(false));

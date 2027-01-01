@@ -2,7 +2,7 @@
 //! 규칙은 무엇을 하는지만 알려 주고(`Deed`), 손이 닿고 떨어지는 것은 여기서 잇는다. 걷는 다리와 숨은 `Animator`의 것 그대로다.
 
 use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
-use sim::{Player, RADIUS};
+use sim::{Player, RADIUS, Special};
 
 use crate::anim::{Animator, Look, Skeleton};
 use crate::models::instance;
@@ -32,12 +32,14 @@ pub const BESIDE: [[f32; 2]; 2] = [[0.54, 0.17], [-0.43, 0.28]];
 pub const WINCH: f32 = 0.34;
 
 /// 쥘 줄에서 잰 사람의 발자리.
-pub const ROPE: f32 = 0.36;
+pub const ROPE: f32 = 0.30;
 
 /// 손이 닿거나 떨어지는 틱.
 const REACH: f32 = 10.0;
-/// 손목에서 쥔 것까지(m).
-const GRIP: f32 = 0.067;
+/// 덮개의 24틱은 단추를 누른 틱에 시작한다. 손은 덮개가 걸이를 떠나기(`lantern::OVER`의 첫 값) 전에 닿는다.
+const SNATCH: f32 = 6.0;
+/// 손목에서 쥔 것까지: 손끝 쪽과 손바닥 쪽(m). 두 사람의 손은 손가락이 굽은 채라 그 오목한 데에 쥘 것을 둔다.
+const GRIP: [f32; 2] = [0.082, 0.036];
 
 /// 볕뉘가 새로 맨 부목. `i`번째 사람의 왼손에 붙고, `model`은 몸을 세운 행렬이다.
 pub fn splint(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, kid: &Skeleton, look: &Look, model: Mat4) {
@@ -45,10 +47,10 @@ pub fn splint(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, kid: &Skeleton, lo
     out.push(Instance { model: model * kid.wrist(&look.bones, "L"), color: Vec3::ONE.extend(1.0), material: PLAIN, bones: bones.len() as u32, form: DRY, shape: Shape::Splint as u32 });
 }
 
-/// 볕뉘의 두 손에서 버팀의 손목으로 감기는 무명 한 가닥.
+/// 볕뉘의 오른손에서 버팀의 손목으로 감기는 무명 한 가닥.
 pub fn linen(out: &mut Vec<Instance>, from: Vec3, to: Vec3) {
     let way = to - from;
-    out.push(Instance { form: DRY, ..instance(Shape::Linen, from, Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y)), Vec3::new(1.0, way.length(), 1.0), Vec4::ONE, PLAIN) });
+    out.push(Instance { form: DRY, ..instance(Shape::Linen, from, Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y)), Vec3::new(1.9, way.length(), 1.9), Vec4::ONE, PLAIN) });
 }
 
 #[derive(Default)]
@@ -65,6 +67,9 @@ fn fist(s: f32, ahead: Vec3, thumb: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(ahead * s, (-thumb).cross(ahead * s), -thumb))
 }
 
+/// 줄을 놓은 손이 굳은 채 머무는 자리(오른쪽, 위, 앞). 칼자루 위, 배 앞이다.
+const CLAW: [f32; 3] = [-0.04, 0.89, 0.17];
+
 impl Duo {
     /// 규칙이 한 틱 나아간 뒤, `Animator::tick`의 앞에 부른다. `stiff`는 펴지지 않는 손(1P의 왼손)을 내려 둔 채 걷는 때다.
     pub fn tick(&mut self, a: &mut Animator, p: &Player, deed: Option<Deed>, stiff: bool) {
@@ -78,58 +83,77 @@ impl Duo {
             _ => true,
         };
         // 다른 일로 바꿀 때는 먼저 쥔 것을 놓는다.
-        self.much = toward(self.much, deed.is_some() && same, REACH);
+        let reach = if matches!(self.last.or(deed), Some(Deed::Cover(_))) { SNATCH } else { REACH };
+        self.much = toward(self.much, deed.is_some() && same, reach);
         if same && deed.is_some() || self.much == 0.0 {
             self.last = deed;
         }
         self.stiff = toward(self.stiff, stiff, 20.0);
-        a.stoop = 0.0;
+        (a.stoop, a.squat) = (0.0, 0.0);
         let feet = p.pos - Vec3::Y * RADIUS;
         let (way, right) = (p.facing, p.facing.cross(Vec3::Y));
         let ease = |t: f32| t * t * (3.0 - 2.0 * t);
         let (stiff, much) = (ease(self.stiff), ease(self.much));
-        // 몸이 보는 쪽이 -z인 좌표에서 손을 돌린다.
-        let place = |side: f32, up: f32, far: f32| feet + right * side + Vec3::Y * up + way * far;
-        if stiff > 0.0 {
-            // 줄을 놓은 손은 일곱 해 동안 쥔 그대로 굳어 있다. 걸음을 따라 흔들리지 않는다.
-            (a.give[1], a.palms) = ((place(-0.23, 0.80, 0.14), stiff), Some([Quat::IDENTITY, fist(-1.0, Vec3::new(0.35, -0.75, -0.55), Vec3::new(0.15, 0.35, -0.9).normalize())]));
-        }
-        let Some(deed) = self.last.filter(|_| much > 0.0) else { return };
-        let (stoop, hands) = match deed {
+        // 손은 몸이 보는 쪽이 -z인 좌표에서 돌린다.
+        let world = |v: Vec3| right * v.x + Vec3::Y * v.y - way * v.z;
+        let place = |side: f32, up: f32, far: f32| feet + world(Vec3::new(side, up, -far));
+        let grip = |at: Vec3, s: f32, turn: Quat| at - world(turn * Vec3::new(GRIP[0] * s, -GRIP[1], 0.0));
+        // 일곱 해 동안 쥔 그대로 굳은 손. 걸음을 따라 흔들리지 않는다.
+        let claw = (place(CLAW[0], CLAW[1], CLAW[2]), fist(-1.0, Vec3::new(0.60, -0.75, -0.10), Vec3::new(0.7, 0.5, -0.5).normalize()));
+        let Some(deed) = self.last.filter(|_| much > 0.0) else {
+            if stiff > 0.0 {
+                (a.give[1], a.palms) = ((claw.0, stiff), Some([Quat::IDENTITY, claw.1]));
+            }
+            return;
+        };
+        let idle = (Vec3::ZERO, Quat::IDENTITY);
+        // 허리와 무릎을 굽힌 각도, 두 손의 자리와 돌린 정도, 오른손의 몫.
+        let (stoop, squat, hands, free) = match deed {
             Deed::Crank(at) => {
                 let high = at.y - feet.y;
                 // 손잡이가 아래나 멀리 가면 허리로 누르고, 위나 가까이 오면 편다.
                 let stoop = (0.30 + (0.95 - high) * 1.1 + ((at - feet).dot(way) - 0.36) * 3.2).clamp(0.05, 0.95);
-                let hand = |s: f32| (at + right * 0.085 * s - way * GRIP, fist(s, Vec3::new(0.0, -0.35, -1.0), Vec3::X * -s));
-                (stoop, [hand(1.0), hand(-1.0)])
+                let hand = |s: f32| {
+                    let turn = fist(s, Vec3::new(0.0, -0.35, -1.0), Vec3::X * -s);
+                    (grip(at + right * 0.085 * s, s, turn), turn)
+                };
+                (stoop, 0.0, [hand(1.0), hand(-1.0)], false)
             }
             Deed::Rope(at) => {
-                // 오른손이 위다. 몸무게를 조금 뒤로 싣는다.
+                // 오른손이 위다. 양옆에서 손바닥을 대고 손가락을 줄 너머로 감는다.
                 let hand = |s: f32, up: f32| {
-                    let ahead = Vec3::new(-0.45 * s, 0.1, -1.0).normalize();
-                    (at.with_y(feet.y + up) - (right * ahead.x - way * ahead.z) * GRIP, fist(s, ahead, Vec3::Y))
+                    let turn = fist(s, Vec3::new(-1.0 * s, 0.15, -0.25), Vec3::Y);
+                    // 줄은 물레의 손잡이보다 굵다.
+                    (grip(at.with_y(feet.y + up), s, turn) - world(turn * Vec3::NEG_Y) * 0.012, turn)
                 };
-                (-0.06, [hand(1.0, 1.08), hand(-1.0, 0.92)])
+                (-0.04, 0.0, [hand(1.0, 1.08), hand(-1.0, 0.94)], false)
             }
             Deed::Cover(rim) => {
-                let hand = |s: f32| (rim + right * 0.066 * s - way * GRIP * 0.8 - Vec3::Y * 0.02, fist(s, Vec3::new(-0.25 * s, 0.1, -1.0), Vec3::Y));
-                (0.62, [hand(1.0), hand(-1.0)])
+                // 제 허리 뒤의 걸이에서는 걸이 쪽 손 하나로 집고, 앞으로 가져오며 두 손으로 벌려 쥔다. 등 밑으로 내려갈 때는 무릎을 굽힌다.
+                let front = ease(((rim - feet).dot(way) / 0.22).clamp(0.0, 1.0));
+                let low = ((0.84 - (rim.y - feet.y)) / 0.20).clamp(0.0, 1.0) * front;
+                // 모자 챙이 얼굴과 손을 덮지 않게 2P는 허리보다 무릎을 더 굽힌다.
+                let (near, back) = if p.special == Special::Glide { (-1.0, 0.6) } else { (1.0, 1.0) };
+                let hand = |s: f32| {
+                    let held = fist(s, Vec3::new(-0.25 * s, -0.1, -1.0), Vec3::Y);
+                    let turn = fist(s, Vec3::new(0.0, -1.0, 0.2), Vec3::NEG_Z).slerp(held, front);
+                    let at = grip(rim + right * 0.045 * s, s, turn);
+                    if s == near { (at, turn) } else { (place(0.10 * s, 0.84, 0.26).lerp(at, front), held) }
+                };
+                ((0.12 + 0.34 * front + 0.22 * low) * back, (1.35 - 0.3 * back) * low, [hand(1.0), hand(-1.0)], false)
             }
-            Deed::Lend(at) => {
-                let ahead = Vec3::new(0.15, 0.05, -1.0);
-                a.give[1] = (at, much);
-                a.palms = Some([Quat::IDENTITY, fist(-1.0, ahead, Vec3::X)]);
-                a.stoop = 0.12 * much;
-                return;
-            }
+            Deed::Lend(at) => (0.12, 0.0, [idle, (at, fist(-1.0, Vec3::new(0.15, 0.05, -1.0), Vec3::X))], true),
             Deed::Bow => {
                 let hand = |s: f32| (place(0.055 * s, 0.70, 0.235), fist(s, Vec3::new(-s, -0.55, -0.25), Vec3::new(0.0, 0.3, -1.0).normalize()));
-                (0.62, [hand(1.0), hand(-1.0)])
+                (0.62, 0.0, [hand(1.0), hand(-1.0)], false)
             }
         };
-        a.stoop = stoop * much;
-        a.give = hands.map(|h| (h.0, much));
-        a.palms = Some(hands.map(|h| h.1));
+        (a.stoop, a.squat) = (stoop * much, squat * much);
+        // 굳은 손은 늘어뜨린 팔이 아니라 굳은 자리에서 나가고 그리로 돌아온다.
+        let whole = 1.0 - (1.0 - stiff) * (1.0 - much);
+        let part = much / whole;
+        a.give = [(hands[0].0, if free { 0.0 } else { much }), (claw.0.lerp(hands[1].0, part), whole)];
+        a.palms = Some([hands[0].1, claw.1.slerp(hands[1].1, part)]);
     }
 }
 
