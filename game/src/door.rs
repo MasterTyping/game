@@ -105,7 +105,11 @@ pub fn flight(now: f32, to: Place, under: Option<Veil>, calm: bool) -> Veil {
     // 구름이 걷힐 때 문은 이미 드러나 있다.
     veil.beat.x = 1.0;
     if calm {
-        veil.show.x = if under.is_some() { veil.show.x } else { ramp(now, 0, FLIGHT - 8) };
+        // 시작 화면이 문 너머로 비치지 않게, 다 어두워진 뒤에 문이 드러난다.
+        if under.is_none() {
+            veil.show.x = ramp(now, 0, FLIGHT / 2);
+            veil.beat.x = ramp(now, FLIGHT / 2, FLIGHT - 8);
+        }
         return veil;
     }
     let covered = FLIGHT - 3;

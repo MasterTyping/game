@@ -1000,8 +1000,9 @@ fn outside(dir: vec3f) -> vec3f {
     if (dir.y < 0.30) {
         // 한 바퀴를 정수로 나눠 읽어야 남쪽에 이음매가 없다. 산은 멀수록 옅고 발치는 안개에 잠긴다.
         let turn = atan2(dir.x, -dir.z) / TAU;
-        // 짙은 안개에는 가장 먼 산줄기가 녹아 없다.
-        let seen = select(1.0, exp(-scene.mist.w * 260.0), table);
+        // 짙은 안개에는 가장 먼 산줄기가 녹아 없다. 2km 밖까지 트인 데에는 산을 모형으로 다 둘렀으므로 하늘에 겹쳐 그리지 않는다.
+        let open = scene.haze.w > 2000.0;
+        let seen = select(select(1.0, exp(-scene.mist.w * 260.0), table), 0.0, open);
         for (var i = 0; i < 3; i++) {
             let n = f32(i);
             let peak = clouds(vec2f(turn * (2.0 + n) + n * 0.37, 0.13 + n * 0.31), 0.6).b;
@@ -1021,7 +1022,7 @@ fn outside(dir: vec3f) -> vec3f {
             let n = f32(i);
             let u = turn * (5.0 + n * 3.0) + time * 0.0003 * (1.0 + n);
             let heap = clouds(vec2f(u, 0.71 + n * 0.17), 1.2).r;
-            let top = 0.004 + (0.052 - n * 0.020) * heap;
+            let top = select(0.004 + (0.052 - n * 0.020) * heap, -1.0, open);
             let inner = clouds(vec2f(u, 0.71 + n * 0.17 + dir.y * 2.2), 1.0).r;
             let puff = mix(a.horizon * 0.80, a.crest * 1.08, clamp(dir.y / top * 0.5 + inner * 0.6 - 0.1, 0.0, 1.0)) + a.glow * pow(toward, 7.0) * 0.6;
             color = mix(color, mix(sky(normalize(vec3f(dir.x, 0.0, dir.z))), puff, smoothstep(0.0, 0.022, dir.y)), smoothstep(top + 0.002, top - 0.003, dir.y));

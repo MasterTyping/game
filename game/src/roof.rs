@@ -34,7 +34,7 @@ pub const THEME: Theme = Theme {
 
 pub(crate) const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7];
 /// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다. 낮은 풀의 그림자는 보이지 않으면서 비싸다.
-pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot, CastleSouth, CastleNorth, CastleNave, CastleCrane, TitleHill, TitleCrane, TitleHook];
+pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot, CastleSouth, CastleNorth, CastleNave, CastleCrane, TitleHill, TitleRange, TitleCrane, TitleGate, TitleHook];
 
 /// 가늘거나 낮아 사람을 가리지 않으므로 비우지 않는 것. 반만 비우면 불만 허공에 남는다.
 pub const WHOLLY: &[Shape] = &[VilLamp, VilLampGlass, VilShrine, ScaLadle, ScaMelt, ScaArm, ScaArmB];

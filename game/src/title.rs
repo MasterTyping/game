@@ -13,17 +13,18 @@ use crate::fx::sprite;
 use crate::hall::{Lamp, Mood, Tone};
 use crate::models::{Rig, hex, instance, random};
 use crate::render::{EARTH, GLOW, Instance, PLAIN, SKY};
-use crate::roof::{FLAME, RIDGES, put};
+use crate::roof::{FLAME, put};
 use crate::shapes::Shape::{self, *};
 use crate::weather::{DUSK, Weather};
 
-pub const PARTS: &[(Shape, &str)] = &[(TitleHill, "TitleHill"), (TitleCrane, "TitleCrane"), (TitleHook, "TitleHook"), (TitlePane, "TitlePane")];
+pub const PARTS: &[(Shape, &str)] = &[(TitleHill, "TitleHill"), (TitleRange, "TitleRange"), (TitleCrane, "TitleCrane"), (TitleGate, "TitleGate"), (TitleHook, "TitleHook"), (TitlePane, "TitlePane")];
 
 const CROW: u32 = 0x0b0b0e;
 const WARM: u32 = 0xffa850;
 
-/// 언덕 모형을 키운 만큼과 성이 선 마당의 높이, 팔 끝의 도르래와 불 켜진 창의 가운데(성의 모형에서 잰다). `title.py`와 같다.
+/// 언덕과 산줄기의 모형을 키운 만큼, 성이 선 마당의 높이, 팔 끝의 도르래와 불 켜진 창의 가운데(성의 모형에서 잰다). `title.py`와 같다.
 const LAND: f32 = 6.2;
+const AFAR: f32 = 34.0;
 const TOP: f32 = 19.0;
 const TIP: Vec3 = Vec3::new(8.6, 7.0, 9.3);
 const PANE: Vec3 = Vec3::new(1.78, -3.75, 9.62);
@@ -33,9 +34,10 @@ const WAY: f32 = -0.42;
 
 /// 해가 산 너머로 막 내려간 저녁. 빛은 오른쪽 뒤에서 낮게 들어 남탑의 모서리와 본당의 옆만 비춘다.
 static EVENING: Weather = Weather {
-    tone: Tone { low: [0.150, 0.145, 0.165], high: [0.330, 0.345, 0.430], key: [2.30, 1.15, 0.52], mist: [0.235, 0.190, 0.200], density: 0.0034, wet: 0.55 },
+    tone: Tone { low: [0.150, 0.145, 0.165], high: [0.330, 0.345, 0.430], key: [2.30, 1.15, 0.52], mist: [0.235, 0.190, 0.200], density: 0.0018, wet: 0.0 },
     sun: [0.74, 0.14, -0.62],
-    far: 900.0,
+    // 이만큼 트이면 셰이더가 하늘에 산을 그리지 않는다.
+    far: 2100.0,
     horizon: [0.62, 0.36, 0.22],
     zenith: [0.050, 0.075, 0.150],
     shade: [0.085, 0.085, 0.130],
@@ -65,25 +67,22 @@ fn on_castle(at: Vec3) -> Vec3 {
 pub fn scenery() -> Vec<Instance> {
     let mut out = vec![
         instance(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(7000.0), Vec4::ONE, SKY),
-        Instance { form: EARTH, ..instance(TitleHill, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(LAND), Vec4::ONE, PLAIN) },
     ];
-    // 셰이더가 하늘에 그린 산은 세로줄이 진다. 안개로 묽히고 그 앞에 진짜 산을 세운다.
-    for ridge in RIDGES {
-        put(&mut out, ridge, Vec3::new(0.0, -6.0, 0.0), Quat::from_rotation_y(0.6), Vec3::new(235.0, 112.0, 235.0));
-    }
+    out.extend([(TitleHill, LAND), (TitleRange, AFAR)].map(|(shape, size)| Instance { form: EARTH, ..instance(shape, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(size), Vec4::ONE, PLAIN) }));
     let way = Quat::from_rotation_y(WAY);
-    for shape in [CastleSouth, CastleNorth, CastleNave, TitleCrane] {
+    for shape in [CastleSouth, CastleNorth, CastleNave, TitleCrane, TitleGate] {
         put(&mut out, shape, on_castle(Vec3::ZERO), way, Vec3::splat(SIZE));
     }
     out.push(instance(TitlePane, on_castle(Vec3::ZERO), way, Vec3::splat(SIZE), (hex(0xff9c48) * 1.7).extend(1.0), GLOW));
-    // 오래 비운 성의 벽을 타고 오른 담쟁이. 낯의 가운데와, 거기서 본 쪽과, 잎이 덮은 높이다.
-    for (n, (x, z, side, high)) in [(3.4, 9.7, 0.0, 5), (-2.7, 9.7, 0.0, 4), (4.75, 6.6, PI / 2.0, 6), (4.4, 2.6, PI / 2.0, 3), (4.4, -3.0, PI / 2.0, 4)].into_iter().enumerate() {
-        for k in 0..high * 2 {
-            let luck = |m: u32| random(n as u32 * 41 + k * 13 + m + 18100);
+    // 오래 비운 성의 벽을 타고 오른 담쟁이. 뿌리의 자리와, 거기서 본 쪽과, 오른 높이다. 줄기마다 비껴 오르며 가늘어진다.
+    for (n, (x, z, side, high)) in [(4.0, 9.7, 0.0, 15), (3.5, 9.7, 0.0, 8), (2.9, 9.7, 0.0, 4), (-3.9, 9.7, 0.0, 12), (-3.1, 9.7, 0.0, 7), (4.4, -3.0, PI / 2.0, 6)].into_iter().enumerate() {
+        let luck = |m: u32| random(n as u32 * 41 + m + 18100);
+        let lean = (luck(0) - 0.5) * 0.5;
+        for k in 0..high {
             let turn = way * Quat::from_rotation_y(side);
-            let size = 7.5 - 0.35 * k as f32 + 2.0 * luck(0);
-            let at = on_castle(Vec3::new(x, -13.0, z)) + turn * Vec3::new((luck(1) - 0.5) * (7.0 - 0.4 * k as f32), k as f32 * 2.6 - 1.0, 0.25);
-            put(&mut out, VilIvy, at, turn * Quat::from_rotation_z((luck(2) - 0.5) * 0.9), Vec3::new(size, size, size * 0.5));
+            let size = (4.4 - 2.6 * k as f32 / high as f32) * (0.75 + 0.5 * luck(k * 2 + 1));
+            let at = on_castle(Vec3::new(x, -13.0, z)) + turn * Vec3::new(lean * k as f32 + (luck(k * 2 + 2) - 0.5) * 2.2, k as f32 * 1.7 - 1.0, 0.7);
+            put(&mut out, VilIvy, at, turn * Quat::from_rotation_z((luck(k + 31) - 0.5) * 0.9), Vec3::new(size, size, size * 0.5));
         }
     }
     for &(shape, at, turn, size) in SPOTS.iter() {
@@ -170,7 +169,7 @@ pub fn view(time: f32, size: Vec2) -> Pose {
     let sway = Quat::from_rotation_y((time * 0.09).sin() * 0.02);
     let far = if beside(size) { 182.0 * (1.5 * size.y / size.x).max(1.0) } else { 232.0 };
     let eye = sway * Vec3::new(-2.0, 40.0 + (time * 0.15).sin() * 0.6, far);
-    let castle = Vec3::Y * if beside(size) { 44.0 } else { 40.0 };
+    let castle = Vec3::Y * if beside(size) { 44.0 } else { 25.0 };
     // 메뉴가 없는 쪽의 한가운데에 성이 오도록 고개를 왼쪽으로 돌린다.
     let aside = if beside(size) { COLUMN * fit(size) / size.x * 0.86 } else { 0.0 };
     let turn = (aside * crate::render::half(sim::camera::LENS) * size.x / size.y).atan();
@@ -180,8 +179,8 @@ pub fn view(time: f32, size: Vec2) -> Pose {
 /// 시작을 누르고 `now`틱이 지났을 때의 화면. 성문을 향해 점점 빠르게 날아든다.
 pub fn dive(from: Pose, now: f32) -> Pose {
     let part = (now / FLIGHT as f32).min(1.0);
-    let gate = on_castle(Vec3::new(0.0, -11.6, 9.0));
-    let near = gate + Quat::from_rotation_y(WAY) * Vec3::new(0.0, 1.5, 14.0);
+    let gate = on_castle(Vec3::new(0.0, -11.2, 11.0));
+    let near = gate + Quat::from_rotation_y(WAY) * Vec3::new(0.0, 1.0, 13.0);
     // 옆으로 치우쳤던 눈길을 먼저 문에 맞추고 나아간다.
     let look = from.target.lerp(gate, sim::camera::smooth((part * 1.5).min(1.0)));
     Pose { target: look, ..Pose::new(from.eye.lerp(near, part.powf(1.8)) + Vec3::Y * 9.0 * (part * PI).sin(), look) }
@@ -197,12 +196,12 @@ mod tests {
     fn the_whole_castle_stays_in_view() {
         let still = scenery();
         // 첨탑의 끝, 팔의 끝과 흔들리는 갈고리, 본당의 뒤, 성문, 켜진 창
-        let edges = [Vec3::new(-2.6, 13.7, 7.6), TIP + Vec3::X * 0.5, TIP - Vec3::Y * 4.9, Vec3::new(5.98, -13.0, -12.67), Vec3::new(-5.98, -13.0, 9.3), Vec3::new(0.0, -13.0, 9.0), PANE].map(on_castle);
+        let edges = [Vec3::new(-2.6, 13.7, 7.6), TIP + Vec3::X * 0.5, TIP - Vec3::Y * 4.9, Vec3::new(5.98, -13.0, -12.67), Vec3::new(-5.98, -13.0, 9.3), Vec3::new(0.0, -13.0, 12.0), PANE].map(on_castle);
         for time in (0..240).map(|t| t as f32) {
             let mut all = still.clone();
             alive(&mut all, time);
             assert!(all.len() < 900, "{}", all.len());
-            let around: Vec<_> = all.iter().filter(|i| i.material != SKY && i.shape != TitleHill as u32 && !RIDGES.iter().any(|r| *r as u32 == i.shape)).map(|i| {
+            let around: Vec<_> = all.iter().filter(|i| i.material != SKY && ![TitleHill, TitleRange].map(|s| s as u32).contains(&i.shape)).map(|i| {
                 let size = (0..3).map(|n| i.model.col(n).truncate().length()).fold(0.0, f32::max);
                 (i.model.w_axis.truncate(), size, i.shape)
             }).collect();
@@ -214,7 +213,8 @@ mod tests {
                 // 넓은 창에서는 메뉴의 오른쪽, 좁은 창에서는 제목과 메뉴의 사이다.
                 let menu = COLUMN * fit(size) / size.x * 2.0 - 1.0;
                 let (left, low, high) = if beside(size) { (menu, -0.98, 0.98) } else { (-0.98, -0.42, 0.62) };
-                for edge in edges {
+                // 좁은 창에서도 성문 앞의 마지막 굽이가 메뉴 위로 보인다.
+                for edge in edges.into_iter().chain([Vec3::new(11.0, 17.8, 52.0)]) {
                     let at = view_proj(pose, size).project_point3(edge);
                     assert!((left..0.98).contains(&at.x) && (low..high).contains(&at.y), "{time}초 {size} {edge} -> {at}");
                 }
