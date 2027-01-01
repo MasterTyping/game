@@ -1413,8 +1413,8 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
             }
         }
     }
-    // 보스를 이겨야 열리는 출구
-    if !matches!(floor.place, Place::Hub | Place::Shop | Place::Well) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
+    // 보스를 이겨야 열리는 출구. 옛 성에서는 두레박이 내려온다(`keep::foot`).
+    if !matches!(floor.place, Place::Hub | Place::Shop | Place::Well | Place::Keep) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
         // 옮겨 다니는 무대는 마지막 자리에 문이 선다. 가운데에서 바깥을 보고 들어간다.
         let (foot, turn) = floor.stage.gate.map_or((world.level.at(world.level.length() - 1.0), Quat::IDENTITY), |at| (at, facing(Vec3::X)));
         doorway(out, world, foot, turn, hex(0xfff2a0), time, t);
