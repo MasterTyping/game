@@ -27,6 +27,8 @@ pub enum Pose {
     Stamp,
     Pull,
     Sit,
+    /// 볕뉘가 국자로 그릇에 국을 푼다.
+    Ladle,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

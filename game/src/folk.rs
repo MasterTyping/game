@@ -79,7 +79,7 @@ static CAST: [Kin; 5] = [
         lids: true,
         gaze: 0.45,
         sways: BYEOTNWI,
-        acts: &[(Act::Walk, include_str!("../assets/folk/byeotnwi-walk.txt")), (Act::Kneel, include_str!("../assets/folk/byeotnwi-kneel.txt"))],
+        acts: &[(Act::Walk, include_str!("../assets/folk/byeotnwi-walk.txt")), (Act::Kneel, include_str!("../assets/folk/byeotnwi-kneel.txt")), (Act::Ladle, include_str!("../assets/folk/byeotnwi-ladle.txt"))],
     },
     Kin {
         who: Who::Greng,
@@ -402,7 +402,7 @@ impl Actor {
             }
         }
         let eyes = root.transform_point3(h.place("Head").w_axis.truncate());
-        let aim = face.filter(|_| s.pose == Act::Look).map(|p| p - eyes).filter(|to| to.length() < SIGHT).map_or(Vec2::ZERO, |to| {
+        let aim = face.filter(|_| matches!(s.pose, Act::Look | Act::Ladle)).map(|p| p - eyes).filter(|to| to.length() < SIGHT).map_or(Vec2::ZERO, |to| {
             let side = around(heading, yaw(to));
             if side.abs() > BEHIND { Vec2::ZERO } else { Vec2::new(side.clamp(-kin.gaze, kin.gaze), to.y.atan2(to.with_y(0.0).length()).clamp(-NOD, NOD)) }
         });
@@ -441,7 +441,13 @@ impl Actor {
     fn draw(&self, who: Who, s: &mut Stage, (t, covered): (f32, bool)) {
         let shapes: Vec<Shape> = PACKS[who as usize][0].1.iter().map(|p| p.0).collect();
         let look = self.look(who, t);
+        // 국자를 든 손에는 자도 등도 없다.
+        let ladles = self.act.0 == Act::Ladle;
+        let shapes: Vec<Shape> = shapes.into_iter().filter(|s| !ladles || ![Shape::ByeotnwiStaff, Shape::ByeotnwiLamp, Shape::ByeotnwiRing].contains(s)).collect();
         look.coat(s, &shapes, Vec3::ONE, (PLAIN, DRY));
+        if ladles {
+            return;
+        }
         if who == Who::Byeotnwi && covered {
             crate::well::hood(s.out, self.flame(t), Quat::IDENTITY, 0.42);
         } else if who == Who::Byeotnwi {
@@ -491,9 +497,8 @@ impl Folk {
         }
     }
 
-    /// 장여가 `side`(`R`이나 `L`) 손으로 가는 것을 집는 자리.
-    pub fn pinch(&self, side: &str, t: f32) -> Option<Vec3> {
-        let who = Who::Jangyeo;
+    /// `who`가 `side`(`R`이나 `L`) 손으로 가는 것을 집는 자리.
+    pub fn pinch(&self, who: Who, side: &str, t: f32) -> Option<Vec3> {
         let a = self.actors[who as usize].as_ref().filter(|_| self.ready[who as usize])?;
         let (bones, look) = (&kit(who).bones, a.look(who, t));
         let rest = bones.place(&bones.rest());

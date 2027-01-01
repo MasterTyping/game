@@ -45,7 +45,7 @@ pub const PARTS: &[(Shape, &str)] = &[
     (SteQuilt0, "SteQuilt0"),
     (SteQuilt1, "SteQuilt1"),
     (SteQuilt2, "SteQuilt2"),
-    (SteDrape, "SteDrape"),
+    (SteCurtain, "SteDrape"),
     (SteVigil, "SteVigil"),
     (SteSpare, "SteSpare"),
     (SteJige, "SteJige"),
@@ -367,7 +367,7 @@ fn veil(out: &mut Vec<Instance>, open: f32, time: f32) {
     }
     for hand in [1.0f32, -1.0] {
         let sway = Quat::from_rotation_x(0.02 * (time * 1.3 + hand).sin() * (1.0 - open));
-        put(out, SteDrape, foot + rot * Vec3::X * -2.75 * hand, rot * if hand < 0.0 { Quat::from_rotation_y(PI) } else { Quat::IDENTITY } * sway, Vec3::new(1.0 - 0.78 * open, 1.0, 1.0 + 0.9 * open));
+        put(out, SteCurtain, foot + rot * Vec3::X * -2.75 * hand, rot * if hand < 0.0 { Quat::from_rotation_y(PI) } else { Quat::IDENTITY } * sway, Vec3::new(1.0 - 0.78 * open, 1.0, 1.0 + 0.9 * open));
     }
 }
 
@@ -377,7 +377,7 @@ pub fn behind(out: &mut Vec<Instance>, foot: Vec3, a: f32, time: f32) {
     beam(out, foot + rot * Vec3::new(-2.6, 4.3, -2.3), foot + rot * Vec3::new(2.6, 4.3, -2.3), 0.5);
     for hand in [1.0f32, -1.0] {
         let sway = Quat::from_rotation_x(0.02 * (time * 1.3 + hand).sin());
-        put(out, SteDrape, foot + rot * Vec3::new(-2.5 * hand, 4.16, -2.3), rot * if hand < 0.0 { Quat::from_rotation_y(PI) } else { Quat::IDENTITY } * sway, Vec3::new(0.60, 0.92, 1.3));
+        put(out, SteCurtain, foot + rot * Vec3::new(-2.5 * hand, 4.16, -2.3), rot * if hand < 0.0 { Quat::from_rotation_y(PI) } else { Quat::IDENTITY } * sway, Vec3::new(0.60, 0.92, 1.3));
     }
     for (n, (x, y)) in [(-0.7, 3.5), (0.15, 3.0), (0.8, 3.7)].into_iter().enumerate() {
         let at = foot + rot * Vec3::new(x, y, -2.9);

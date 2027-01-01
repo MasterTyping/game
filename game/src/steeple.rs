@@ -12,7 +12,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::{Mat3, Quat, Vec3};
 use sim::World;
-use sim::castle::{Floor, Place};
+use sim::castle::Place;
 use sim::level::{Level, Switch};
 use sim::steeple::{AXIS, BOARD, HUSH, RISE, SPANS, STAGE, STAIR, WIND, amber, goal, lamps, polar, spot};
 
@@ -168,18 +168,6 @@ pub fn knock(out: &mut Vec<Instance>, at: Vec3, wide: f32, age: f32, seed: u32) 
         }
         fx::rubble(out, at, age, (4, 0.09), 0x6a5040, seed);
     }
-}
-
-/// 이 방에서 움직이는 바닥: 짝이 놓는 널. 윗면의 가운데와 각도와 (길이, 폭)이다. 굳은 널은 벌에서 풀려 다 온 자리에 있다.
-pub fn moving(floor: &Floor, room: usize, [long, wide]: [f32; 2], t: f32) -> Vec<(Vec3, Quat, [f32; 2])> {
-    let [west, east] = SPANS[room];
-    floor.throne.lanes.iter().flat_map(|l| &l.parts).filter(|p| (west..east).contains(&p.1.x)).map(|&(set, at, turn)| {
-        let half = Vec3::Y * sim::steeple::board::THICK / 2.0;
-        match floor.sets[set].blocks.first() {
-            Some(&(_, middle, rot)) => { let (at, turn) = floor.sets[set].place(t, (middle, rot)); (at + turn * half, turn, [long, wide]) }
-            None => (at, turn, [long, wide]),
-        }
-    }).collect()
 }
 
 // --- 벽과 문 -----------------------------------------------------------------------

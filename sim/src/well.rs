@@ -796,8 +796,7 @@ fn stand(w: &mut World) {
     let [r, a] = STALL;
     let keep = w.party.cleared.contains(&Place::Keep);
     let jangyeo = if keep { (Who::Jangyeo, SEATED, Pose::Sit) } else { (Who::Jangyeo, spot(15.6, -11.0, STOREY), Pose::Rest) };
-    // shortcut: 볕뉘는 국자 없이 서 있다, 국을 푸는 자세(byeotnwi-ladle)가 오면 마지막 `Pose::Rest`를 그것으로 바꾼다.
-    let all = [(Who::Seogi, spot(r, a, 0.0), Pose::Write), jangyeo, (Who::Greng, BOULDER, Pose::Sit), (Who::Byeotnwi, LADLE, Pose::Rest)];
+    let all = [(Who::Seogi, spot(r, a, 0.0), Pose::Write), jangyeo, (Who::Greng, BOULDER, Pose::Sit), (Who::Byeotnwi, LADLE, Pose::Ladle)];
     let steeple = w.party.cleared.contains(&Place::Steeple);
     for (who, feet, rest) in all.into_iter().take(if steeple { 4 } else if keep { 3 } else { 2 }) {
         if rest == Pose::Sit {
@@ -809,7 +808,8 @@ fn stand(w: &mut World) {
             continue;
         }
         let near = w.players.iter().flatten().any(|p| p.pos.distance(feet) < 4.0);
-        let pose = if near { Pose::Look } else { rest };
+        // 국자를 든 볕뉘는 그대로 푸면서 고개만 돌린다.
+        let pose = if near && rest != Pose::Ladle { Pose::Look } else { rest };
         match w.folk.iter_mut().find(|s| s.who == who) {
             None => w.folk.push(Stand { who, feet, facing: inward(feet), pose, since: w.tick }),
             // 밥상의 밤에서 제자리로 돌아온다.

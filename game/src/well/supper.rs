@@ -200,7 +200,16 @@ pub fn draw(out: &mut Vec<Instance>, world: &World, folk: &Folk, time: f32, t: f
         let (stem, head) = spoon(world, 1 - n);
         put(out, WellSpoon, head + stem * SPOON, facing(-stem), Vec3::ONE);
     }
-    if let (Some(k), Some(hand), Some((feet, yaw))) = (world.serving(), folk.pinch("R", t), folk.stands(Who::Jangyeo, t)) {
+    if let (Some(_), Some(hand), Some(palm)) = (world.folk.iter().find(|s| s.pose == Act::Ladle), folk.pinch(Who::Byeotnwi, "R", t), folk.pinch(Who::Byeotnwi, "L", t)) {
+        // 볕뉘가 상머리에서 푸는 국. 왼손에 그릇이 있고 국자의 머리는 그 위에 있다.
+        let bowl = palm + Vec3::Y * 0.03;
+        put(out, WellDish, bowl, Quat::IDENTITY, Vec3::splat(1.2));
+        put(out, WellSoup, bowl - Vec3::Y * 0.02, Quat::IDENTITY, Vec3::splat(0.9));
+        steam(out, time, bowl + Vec3::Y * 0.1, 0.55, 9);
+        let head = bowl + Vec3::Y * 0.16;
+        put(out, WellLadle, hand, facing((head - hand).normalize()), Vec3::ONE.with_z(head.distance(hand) / LONG));
+    }
+    if let (Some(k), Some(hand), Some((feet, yaw))) = (world.serving(), folk.pinch(Who::Jangyeo, "R", t), folk.stands(Who::Jangyeo, t)) {
         let k = (k as f32 - 1.0 + t).max(0.0);
         let head = ladle(k, feet, yaw);
         let tip = POURS.map(|[from, to]| ramp(k, from - 4.0, from + 8.0) * (1.0 - ramp(k, to - 6.0, to + 6.0)));

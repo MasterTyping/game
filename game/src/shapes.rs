@@ -1949,7 +1949,7 @@ pub enum Shape {
     SteQuilt0,
     SteQuilt1,
     SteQuilt2,
-    SteDrape,
+    SteCurtain,
     SteVigil,
     SteSpare,
     SteJige,
