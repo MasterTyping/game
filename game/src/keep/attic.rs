@@ -3,6 +3,7 @@
 //! 구르는 통은 석공의 답차다: 두 닻이 눌리면 감개의 멈춤쇠가 풀리고, 통과 함께 도는 감개가 늘어진 밧줄을 당겨 아랫문의 창살을 문지방 밑으로 끌어 내린다. 밧줄은 처음부터 끝까지 서쪽 벽에 드러나 있다.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::LazyLock;
 
 use glam::{Mat3, Mat4, Quat, Vec3};
 use sim::World;
@@ -16,7 +17,7 @@ use crate::crystal::light::{MOONLIGHT, ray};
 use crate::glass::{along, beam, boards, facing};
 use crate::hall::{Lamp, Mood};
 use crate::models::{hex, instance, random};
-use crate::render::{GLOW, Instance};
+use crate::render::{GLOW, Instance, PLAIN};
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
 use crate::sound::{HISS, IRON, Note, TAIKO, WOOD};
@@ -52,6 +53,7 @@ pub fn decor(out: &mut Vec<Instance>) {
     vaults(out);
     upper(out);
     hole(out);
+    piers(out);
     trusses(out);
     // 가는 데를 알리는 작업등. 통의 윗문 곁과, 통 속에서 보이는 아랫문 곁의 벽에 걸렸다.
     work_lamp(out, west() + Vec3::new(-1.0, HIGH - LOW + 3.4, -4.6), Vec3::NEG_X);
@@ -124,7 +126,7 @@ fn vaults(out: &mut Vec<Instance>) {
     }
 }
 
-/// 본당으로 꺼진 구멍: 층층이 깨진 궁륭의 테와, 그 밑에 비에 젖은 3층의 무대. 반짝과 싸운 그 바닥의 그림을 진짜 자리로 옮겨 온다.
+/// 본당으로 꺼진 구멍의 테. 궁륭이 층층이 깨져 나갔다.
 fn hole(out: &mut Vec<Instance>) {
     let at = spot(ATTIC, HOLE[1], HOLE[0], 0.0);
     for k in 0..12 {
@@ -132,20 +134,42 @@ fn hole(out: &mut Vec<Instance>) {
             put(out, if k % 4 == 1 && size == 1.0 { AttRim1 } else { AttRim0 }, at + Vec3::Y * (HIGH + up), turn(30.0 * k as f32 + 15.0 * (size - 1.0) * 4.0), Vec3::new(size, 1.0, size));
         }
     }
+}
+
+/// 구멍 밑으로 보이는 본당. 반짝과 싸운 그 바닥의 그림을 진짜 자리로 옮겨 온다.
+static NAVE: LazyLock<Vec<Instance>> = LazyLock::new(|| {
+    let at = spot(ATTIC, HOLE[1], HOLE[0], FLOOR);
     let mut hall = vec![];
     crate::crystal::ballroom::decor(&mut hall);
     // 창의 머리가 궁륭의 등을 뚫지 않게 조금 줄인다.
-    let small = Mat4::from_translation(at.with_y(FLOOR)) * Mat4::from_scale(Vec3::splat(0.72)) * Mat4::from_translation(-sim::crystal::ballroom::CENTER);
+    let small = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.72)) * Mat4::from_translation(-sim::crystal::ballroom::CENTER);
     hall.iter_mut().for_each(|i| i.model = small * i.model);
-    hall.retain(|i| { let off = i.model.w_axis.truncate() - at.with_y(FLOOR); off.with_y(0.0).length() < 16.0 && off.y < 6.0 });
-    out.extend(hall);
+    hall.retain(|i| { let off = i.model.w_axis.truncate() - at; off.with_y(0.0).length() < 16.0 && off.y < 6.0 });
+    hall
+});
+
+/// 아랫길 곁의 기둥 숲. 머리 위의 궁륭을 땅에서부터 짊어졌다. 3층 본당의 기둥과 같은 돌이다.
+fn piers(out: &mut Vec<Instance>) {
+    let flat = |a: Vec3, b: Vec3| (a - b).with_y(0.0).length();
+    let hole = spot(ATTIC, HOLE[1], HOLE[0], 0.0);
+    for (n, (r, a)) in [50.0f32, 64.0].into_iter().flat_map(|r| (0..9).map(move |k| (r, 148.0 + 12.0 * k as f32 + if r > 60.0 { 6.0 } else { 0.0 }))).enumerate() {
+        let foot = spot(ATTIC, r, a, GROUND);
+        if flat(foot, hole) < 14.0 || LOWER.iter().any(|p| flat(*p, foot) < 5.2) || foot.x > west().x - 6.0 && foot.z > west().z - 20.0 {
+            continue;
+        }
+        let high = HIGH - 3.4 - GROUND;
+        for (row, k) in (0..4).flat_map(|row| (0..8).map(move |k| (row, k))) {
+            let worn = random((n * 91 + row * 8 + k) as u32) < 0.25;
+            put(out, if worn { RosPier1 } else { RosPier0 }, foot + Vec3::Y * high * row as f32 / 4.0, turn(45.0 * k as f32), Vec3::new(0.32, high / 4.0 / 5.6, 0.32));
+        }
+    }
 }
 
 /// 길을 넘어 선 지붕틀. 궁륭의 등에 세운 두 기둥에 보를 걸고 대공과 버팀목으로 서까래를 받친다.
 fn trusses(out: &mut Vec<Instance>) {
     let hole = spot(ATTIC, HOLE[1], HOLE[0], 0.0);
     // 들머리의 기둥은 이야기하는 화면을 가리므로 세우지 않는다.
-    for (at, _) in along(&UPPER, 8.9).into_iter().skip(1) {
+    for (at, _) in along(&UPPER, 8.9).into_iter().skip(2) {
         let [r, a] = sim::keep::polar(ATTIC, at);
         let tie = at.y + 6.4;
         let ends = [(r - 5.0).max(WALL[1] - 0.2), r + 5.2];
@@ -187,13 +211,22 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let Some(d) = drum(world) else { return };
     let angle = angle(d, t);
     let (axis, rolled) = (west() + Vec3::Y * FACE, Quat::from_rotation_x(angle));
-    // 통 전체를 비추는 눈은 동쪽 벽 밖에 선다.
-    if !(0..2).any(|i| world.players[i].is_some() && world.cameras[i].pose().eye.x > west().x + LONG - 0.3) {
+    let eyes = || (0..2).filter(|&i| world.players[i].is_some()).map(|i| world.cameras[i].pose().eye);
+    // 아랫길에서는 본당의 바깥이 보이지 않게, 위에 있을 때만 그린다.
+    if eyes().any(|e| e.y > HIGH - 5.0) {
+        out.extend_from_slice(&NAVE);
+    }
+    // 통 전체를 비추는 눈은 동쪽 벽 밖에 선다. 그동안은 벽을 걷고, 통을 품은 널벽의 집을 눈까지 늘인다.
+    if eyes().any(|e| e.x > west().x + LONG - 0.3 && e.y < HIGH + 2.0) {
+        for (side, n) in (0..4).flat_map(|side| (0..6).map(move |n| (side, n))) {
+            let rot = Quat::from_rotation_x(FRAC_PI_2 * side as f32);
+            // 도는 통이 도드라지게 집은 어둡다.
+            out.push(instance(AttFace, axis + rot * Vec3::new(5.0 + 10.0 * n as f32, -18.7, 0.0), rot, Vec3::new(1.0, 1.0, 1.5), Vec3::splat(0.22).extend(1.0), PLAIN));
+        }
+    } else {
         put(out, AttEast, west() + Vec3::X * LONG, facing(Vec3::NEG_X), Vec3::ONE);
         // 바람창으로 드는 비 오는 밤의 푸른빛
-        let eye = axis + Vec3::X * (LONG + 0.6);
-        fx::sprite(out, eye, 8.5, (MOONLIGHT, 0.34), (0, 0.0, 0.0));
-        ray(out, eye, west() + Vec3::new(15.0, 0.5, 2.0), 1.5, 0.11, time);
+        fx::sprite(out, axis + Vec3::X * (LONG + 0.6), 8.5, (MOONLIGHT, 0.34), (0, 0.0, 0.0));
     }
     for (face, items) in FURNITURE.into_iter().enumerate() {
         let rot = rolled * lay(face);
@@ -299,6 +332,10 @@ pub fn mood(world: &World, t: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
     }
     let inside = |p: &sim::Player| p.pos.x > west().x - 4.0 && p.pos.z > west().z - 15.0;
     let Some(d) = drum(world).filter(|_| world.players.iter().flatten().any(inside)) else { return };
+    // 모두 통 속이면 바깥 길의 등이 통 속의 등을 밀어내지 않게 뺀다.
+    if world.players.iter().flatten().all(|p| p.pos.x > west().x && inside(p)) {
+        glows.retain(|g| g.at.x > west().x - 0.5 && g.at.y < HIGH);
+    }
     for at in gimbals(angle(d, t)) {
         // 불이 벽에 너무 붙지 않게 통의 안쪽으로 당긴다.
         let axis = at.with_y(west().y + FACE).with_z(west().z);
@@ -310,7 +347,11 @@ pub fn mood(world: &World, t: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
 pub fn beyond(out: &mut Vec<Instance>) {
     // 본당의 바깥벽과, 아성에서 거기로 걸친 지붕틀.
     for k in 0..12 {
-        put(out, [KeeWall0, KeeWall3][k % 2], AXIS[ATTIC] + Vec3::Y * GROUND, turn(66.0 + 20.0 * k as f32), Vec3::new(2.15, 2.15, 2.15));
+        // 통이 구르는 데서는 모서리가 스치지 않게 물러선다.
+        let backs: &[f32] = match k { 9 => &[0.0, 6.0], 10 | 11 => &[6.0], _ => &[0.0] };
+        for &back in backs {
+            put(out, [KeeWall0, KeeWall3][k % 2], AXIS[ATTIC] + Vec3::new(0.0, GROUND, back), turn(66.0 + 20.0 * k as f32), Vec3::new(2.15, 2.15, 2.15));
+        }
     }
     put(out, VilYard, AXIS[ATTIC] + Vec3::Y * GROUND, Quat::IDENTITY, Vec3::new(5.0, 1.0, 5.0));
     let (low, high) = ([73.0, 65.6], [36.6, 88.0]);
