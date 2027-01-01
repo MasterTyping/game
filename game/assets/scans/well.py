@@ -682,9 +682,16 @@ def leaf(k=0):
     return join([m, *iron]).move(-inner, 0, 0)
 
 
+def end():
+    """다섯째로 열리는 마지막 덮개. 바깥이 둥근 벽이라 안쪽의 들보에 돌쩌귀를 달았다. 원점은 그 가운데이고 -x로 뻗는다."""
+    inner = -WALL + LEAF
+    iron = [block(long, 0.03, 0.16, "Iron").move(inner - long / 2 - 0.05, 0.0, z) for z, long in ((-8, 3.6), (-3, 5.6), (3, 5.6), (8, 3.6))]
+    hoop = [v.hoop(0.22, 0.05).move(-WALL + 1.2, -0.36, 0), block(0.10, 0.35, 0.10, "Iron").move(-WALL + 1.2, -0.15, 0)]
+    return join([across(-WALL - 0.02, inner, 971, 0), *iron, *hoop]).move(-inner, 0, 0)
+
+
 def crown():
-    """우물의 테. 덮개 하나는 아직 덮여 있고, 칸마다 걸친 겹들보에 도르래가 매달렸다. +x가 해의 맞은편이다."""
-    out = [across(-WALL + LEAF * k - 0.02, -WALL + LEAF * (k + 1), 971 + k, 0.05) for k in range(1)]
+    """우물의 테. 칸마다 걸친 겹들보에 덮개의 돌쩌귀와 도르래가 매달렸다. +x가 해의 맞은편이다."""
     rest = []
     for k in range(1, 5):
         x = -WALL + LEAF * k
@@ -693,7 +700,7 @@ def crown():
             rest += [beam((x + s * 0.24, -0.52, a - 0.15), (x + s * 0.24, -0.52, b + 0.15), 0.30, 0.52, "Oak", detail=1) for s in (-1, 1)]
         for s in (-1, 1):  # 벽에 박힌 데의 받침돌
             rest.append(stone(1.3, 0.6, 1.2, 60, 0.05, 0.16, 8).move(x, -1.1, s * (far - 0.9)))
-    return join([*out, aged(v.refine(join(rest), 1.4), 976, moss=0.3, far=0.8, rays=10, dark=0.3)])
+    return aged(v.refine(join(rest), 1.4), 976, moss=0.3, far=0.8, rays=10, dark=0.3)
 
 
 # --- 상과 좌판 -------------------------------------------------------------------
@@ -1327,6 +1334,7 @@ MODELS = {
     "WellMendLead": lambda: mended()[0], "WellMendGlass": lambda: mended()[1], "WellTeeth": teeth, "WellGiftLead": lambda: gift()[0], "WellGiftGlass": lambda: gift()[1], "WellTread": tread,
     "WellHolds": lambda: rests(1, False), "WellHoldsB": lambda: rests(-1, False), "WellCoverD": lambda: leaf(3), "WellShut": lambda: hatch(True), "WellAjar": lambda: hatch(False), "WellHood": hood,
     "WellDish": dish, "WellSoup": soup, "WellSpoon": lambda: scoop(0.030, 0.20, 0.013, "Dark"), "WellLadle": lambda: scoop(0.060, 0.56, 0.022, "Dark"),
+    "WellCoverE": end,
 }
 
 

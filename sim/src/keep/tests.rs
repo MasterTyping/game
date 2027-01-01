@@ -439,14 +439,16 @@ fn the_cellar_is_told_once() {
     }
 }
 
-/// 짝이 이정표에 선 동안 문 앞에서 앞만 누르고 있어도 문틀 속으로 빠지지 않는다. 이야기를 덜 들은 사람 앞의 빗장 문도 그렇다.
+/// 짝이 이정표 곁을 서성이는 동안 문 앞에서 앞만 누르고 있어도 문틀 속으로 빠지지 않는다. 이야기를 덜 들은 사람 앞의 빗장 문도 그렇다.
 #[test]
 fn waiting_at_a_door_is_safe() {
     for (camp, wait) in [1, 3, 5, 8, 10].into_iter().flat_map(|c| [(c, 0), (c, 1)]) {
         let mut w = wake(&[0, 1], camp, 0.0);
         let room = w.room();
         for tick in 0..1500 {
-            let input = |i: usize| if i == wait { Input::IDLE } else { forward(&w, i) };
+            // 가만히 선 짝은 데리고 넘어가므로 제자리에서 이리저리 걷는다.
+            let pace = Input { stick: Vec2::X * if (tick + 8) / 16 % 2 == 0 { 1.0 } else { -1.0 }, ..Input::IDLE };
+            let input = |i: usize| if i == wait { pace } else { forward(&w, i) };
             w.step([input(0), input(1)]);
             let p = w.players[1 - wait].as_ref().unwrap();
             assert!(w.room() == room && p.active() && p.hook.is_none(), "{camp} {wait} {tick} {:?}", places(&w));
@@ -666,4 +668,13 @@ fn leaping_off_the_road_gains_nothing() {
     println!("가장 멀리 건너뛴 길 {most:?}, 다음 방으로 넘어가며 건너뛴 길 {skipped:?}");
     assert!(skipped.iter().all(|&s| s < 45.0), "{skipped:?}");
     assert!(bad.is_empty(), "{} {:?}", bad.len(), &bad[..bad.len().min(40)]);
+}
+
+/// 짝이 가만히 있어도 문 앞에 선 사람이 잠깐 뒤에 함께 데리고 넘어간다.
+#[test]
+fn an_idle_partner_holds_no_door() {
+    for (room, idle) in (0..FOOT).flat_map(|room| [(room, 0), (room, 1)]) {
+        let mut w = wake(&[0, 1], FIRST[room], 0.0);
+        assert!(crate::glass::tests::leaves_without(&mut w, room, idle, |_| true), "{room} {idle} {:?}", places(&w));
+    }
 }

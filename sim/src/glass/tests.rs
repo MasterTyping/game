@@ -352,3 +352,33 @@ fn the_stage_is_the_old_one() {
     assert_eq!(own(&of(&old)), own(&of(&new)));
     assert_eq!(new.floor.unwrap().boss.unwrap().name(), "수정 골렘 반짝");
 }
+
+/// 둘이 함께 오다가 한 사람이 `passage`의 문에 닿을 때 `idle`번은 9 m 뒤의 지나온 데에 멎어 있다. 둘이 함께 풀어야 하는 장치가 `solved`된 다음이다. 그래도 그 방을 떠나는지. 2층부터 4층까지의 시험이 함께 쓴다.
+pub(crate) fn leaves_without(w: &mut World, passage: usize, idle: usize, solved: impl Fn(&World) -> bool) -> bool {
+    let (room, end) = (w.room(), w.level.floor_mut().passages[passage].ends[0]);
+    let (mut behind, mut rests) = (Vec3::ZERO, false);
+    for _ in 0..60 * 120 {
+        if w.room() != room {
+            return rests;
+        }
+        let [me, other] = [idle, 1 - idle].map(|i| w.players[i].as_ref().unwrap());
+        if me.ground.is_some() && me.pos.distance(end.0) > 9.0 {
+            behind = me.pos;
+        }
+        if !rests && solved(w) && other.pos.distance(end.0) < 6.5 {
+            rests = true;
+            w.players[idle].as_mut().unwrap().seat(behind, end.1);
+        }
+        w.step([0, 1].map(|i| if i == idle && rests { Input::IDLE } else { w.bot(i) }));
+    }
+    false
+}
+
+/// 짝이 가만히 있어도 문 앞에 선 사람이 잠깐 뒤에 함께 데리고 넘어간다. 둘째 방은 바닥이 꺼져 누구든 떨어지면 함께 가므로 뺀다.
+#[test]
+fn an_idle_partner_holds_no_door() {
+    for (camp, passage, idle) in [(0, GALLERY), (3, FLUME), (5, CASCADE), (7, LOOP), (RETURN, LAST)].into_iter().flat_map(|(c, p)| [(c, p, 0), (c, p, 1)]) {
+        let mut w = wake(&[0, 1], camp, 0.0);
+        assert!(leaves_without(&mut w, passage, idle, |_| true), "{camp} {idle} {:?}", places(&w));
+    }
+}

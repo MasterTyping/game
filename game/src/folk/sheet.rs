@@ -74,7 +74,7 @@ fn frame(level: &Level, who: Who, &(act, turn, near, more): &Shot, late: u32, ce
     instances.push(instance(Shape::Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(7000.0), Vec4::ONE, SKY));
     instances.push(instance(Shape::Box, s.feet - Vec3::Y * 0.5, Quat::IDENTITY, Vec3::new(60.0, 1.0, 60.0), hex(0x5c574e).extend(1.0), PLAIN));
     instances.push(Instance { form: SOFT, ..instance(Shape::Cylinder, s.feet + Vec3::Y * 0.03, Quat::IDENTITY, Vec3::new(kin.shade, 0.02, kin.shade), hex(0x1c1a30).extend(0.5), PLAIN) });
-    actor.draw(who, &mut Stage { out: &mut instances, bones: &mut bones }, 1.0);
+    actor.draw(who, &mut Stage { out: &mut instances, bones: &mut bones }, (1.0, false));
     let names = &kit(who).bones;
     let head = actor.look(who, 1.0);
     let head = head.model.transform_point3(names.place(&actor.now.pose)[names.find("Head")].w_axis.truncate());

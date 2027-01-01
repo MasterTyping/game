@@ -56,7 +56,7 @@ pub enum Place {
     Glass,
     /// 새로 짓는 4층. 3층을 이기면 우물 마당에서, 아니면 실행 인자로 연다.
     Keep,
-    /// 새로 짓는 5층. 마당에 문이 놓일 때까지 실행 인자로만 연다.
+    /// 새로 짓는 5층. 4층을 이기면 우물 마당에서, 아니면 실행 인자로 연다.
     Steeple,
 }
 
@@ -172,6 +172,8 @@ pub struct Floor {
     pub tall: bool,
     /// 배치의 도장. 저장한 층의 상태가 이 배치의 것인지 가려낸다.
     pub(crate) stamp: u64,
+    /// 새 층의 끝에 한 사람이 닿았는데 짝이 가만히 있은 틱.
+    pub(crate) waited: u32,
     /// 서쪽 끝, 방을 나누는 벽들, 동쪽 끝의 x 좌표. 문은 모두 z = 0에 있다.
     pub edges: Vec<f32>,
     /// 아직 줍지 않은 동전.
@@ -368,6 +370,8 @@ pub struct Passage {
     pub group: Option<usize>,
     /// 한 번이라도 지났다.
     pub used: bool,
+    /// 새 층에서 한 사람이 문 앞에 섰는데 짝이 가만히 있은 틱.
+    pub(crate) waited: u32,
 }
 
 /// 높은 곳에서 떨어진 사람을 받는 바람 그물.
@@ -706,7 +710,7 @@ impl Level {
 
     /// 두 방을 잇는 문. 끝마다 바닥 자리와 나오는 쪽을 적는다.
     pub(crate) fn passage(&mut self, ends: [(Vec3, Vec3); 2], skill: Option<Skill>, group: Option<usize>) {
-        self.floor_mut().passages.push(Passage { ends, skill, group, used: false });
+        self.floor_mut().passages.push(Passage { ends, skill, group, used: false, waited: 0 });
     }
 
     /// 윗면이 `top`인 바람 그물.
@@ -771,6 +775,7 @@ impl Level {
             trick: None,
             tall: place == Place::Rooms,
             stamp: 0,
+            waited: 0,
             edges: edges.into(),
             coins: vec![],
             key: None,

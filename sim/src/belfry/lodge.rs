@@ -267,8 +267,8 @@ pub(crate) fn step(w: &mut World) {
     weigh(w);
     let keys = [0, 1].map(|i| calls(w, i));
     w.level.floor_mut().belfry.keys = keys;
-    // 우리 안에 든 사람만 문을 지난다.
-    if w.players.iter().flatten().all(|p| caged(p.pos)) {
+    // 우리 안에 든 사람만 문을 지난다. 쉬는 짝은 함께 데려간다.
+    if w.players.iter().flatten().all(|p| caged(p.pos) || crate::glass::resting(p)) {
         cross(w, LODGE);
     }
 }
@@ -278,7 +278,7 @@ fn works(w: &World) -> &Works {
 }
 
 /// 문 앞의 우리 안인지.
-fn caged(p: Vec3) -> bool {
+pub(super) fn caged(p: Vec3) -> bool {
     let [r, a] = polar(LODGE, p);
     p.y > UP && p.y < ROOF && r > CAGE && between(a, 180.0) < 180.0 - BARS
 }

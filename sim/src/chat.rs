@@ -7,7 +7,7 @@ use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rpg::{Bubble, Event, WEAPONS};
 use crate::shop::{GALES, Gale};
-use crate::story::Speaker::{self, Boss, Gatekeeper, Greng, Keeper, One, Peddler, Princess, Seogi, Two};
+use crate::story::Speaker::{self, Boss, Byeotnwi, Gatekeeper, Greng, Keeper, One, Peddler, Princess, Seogi, Two};
 use crate::story::{Line, Scene, blush, cry, ease, say, shout, smile, tease, wonder};
 
 pub(crate) const CHAT_REACH: f32 = 2.4;
@@ -100,6 +100,7 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         DANGMOK => TALLY,
         Greng => MASON,
         Gatekeeper => TURNED,
+        Byeotnwi => LADLING,
         _ => &[],
     }
 }
@@ -148,7 +149,35 @@ const TURNED: &[Chat] = &[
         when: |t| t.contains(&Scene::Supper),
         lines: &[
             say(Gatekeeper, "떨어진 덮개를 뜯어, 밤새 다 같이 맨 위까지 계단을 놓았습니다."),
-            say(Gatekeeper, "끝의 문은 아직 널로 막혀 있습니다."),
+            say(Gatekeeper, "끝의 문은 볕뉘의 첨탑으로 이어집니다."),
+        ],
+    },
+    Chat {
+        when: |t| won(t, Place::Steeple),
+        lines: &[
+            say(Gatekeeper, "첨탑 옆의 문은 남탑 꼭대기로 갑니다."),
+            say(Gatekeeper, "거중기의 줄이 삭았습니다. 새로 꼴 때까지는 닫아 둡니다."),
+        ],
+    },
+];
+
+/// 첨탑에서 내려와 상머리에 서서 국을 푸는 볕뉘. 첫 이야기는 두 사람이 바닥에 내려서면 먼저 꺼낸다(`well::step`).
+const LADLING: &[Chat] = &[
+    Chat {
+        when: |_| true,
+        lines: &[
+            ease(NEOSAE, "아이고, 볕이 다 드네. 빨래 널어도 되겠다."),
+            say(Byeotnwi, "밥부터 먹어라. 다 먹을 때까지 기다리마."),
+            say(Byeotnwi, "그 도르래는 가져가라. 두레박은 내 것으로 돌리마."),
+        ],
+    },
+    Chat {
+        when: |_| true,
+        lines: &[
+            ease(Byeotnwi, "손이 비니 국을 두 배로 푸게 되는구나."),
+            say(Gatekeeper, "네가 앉아야 다들 앉지."),
+            say(Byeotnwi, "나는 푸는 게 편하다."),
+            say(Greng, "부탁을 너무 오래 맡겨 두었구먼."),
         ],
     },
 ];
