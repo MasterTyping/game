@@ -78,7 +78,7 @@ pub fn door() -> Vec3 {
 }
 
 pub(super) fn view() -> View {
-    View::Chase { way: Way::Road(&ROAD), shot: Shot { back: 5.0, up: 3.2, ahead: 5.0, aim: 0.9, lens: 62.0, solid: true } }
+    View::Chase { way: Way::Road(&ROAD), shot: Shot { back: 5.8, up: 2.8, ahead: 5.0, aim: 0.5, lens: 62.0, solid: true } }
 }
 
 pub(crate) fn level(l: &mut Level) {

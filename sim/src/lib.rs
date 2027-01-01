@@ -1591,8 +1591,13 @@ impl World {
         let input = self.spar(i, input);
         self.step_morph(i);
         // 꼭대기의 계단은 나란히 걸어 내려온다. 뛰지도 구르지도 않는다.
-        let input = summit::pace(self, i).map_or(input, |by| Input { stick: input.stick.clamp_length_max(1.0) * by, jump: false, roll: false, dash: false, ..input });
+        let pace = summit::pace(self, i);
+        let input = pace.map_or(input, |by| Input { stick: input.stick.clamp_length_max(1.0) * by, jump: false, roll: false, dash: false, ..input });
         let Some(p) = &mut self.players[i] else { return };
+        if let Some(by) = pace {
+            // 내리막이 미는 만큼 빨라지지 않는다.
+            p.vel = p.vel.with_y(0.0).clamp_length_max(RUN_SPEED * by).with_y(p.vel.y);
+        }
         p.grind = None;
 
         let pressed = input.jump && !p.held.jump;

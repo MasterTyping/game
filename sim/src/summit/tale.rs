@@ -77,7 +77,7 @@ pub(super) fn again(w: &mut World, scene: Scene) {
 /// 아래 문의 장여와, 창가의 식구들. 길에서 비켜난 턱에 있다.
 fn stands(room: usize, since: u32) -> Vec<Stand> {
     let at = |who: Who, a: f32, pose: Pose| {
-        let feet = spot(DOWN, 11.0, a, stair::fall(a));
+        let feet = spot(DOWN, 11.3, a, stair::fall(a));
         Stand { who, feet, facing: (spot(DOWN, stair::ROUND, a + 20.0, feet.y) - feet).normalize(), pose, since }
     };
     if room != DOWN {

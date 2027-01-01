@@ -499,5 +499,7 @@ fn words_end_before_the_next_window() {
         assert!(w.time() < 60 * 90, "{}", places(&w));
     }
     println!("{heard:?}");
-    assert!(heard.len() >= 6 && w.told.contains(&Scene::Sight(Place::Summit, 1)) || w.told.iter().all(|s| !matches!(s, Scene::Sight(..))), "{heard:?}");
+    // 일곱 해 만의 계단을 걸어 내려온다. 내리막이라고 달리게 되지 않는다.
+    assert!(w.time() > 60 * 15, "{}", w.time());
+    assert!(heard.len() == 6 && w.told.contains(&Scene::Sight(Place::Summit, 1)), "{heard:?}");
 }

@@ -16,11 +16,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 import belfry as b  # noqa: E402
 import gutter as g  # noqa: E402
 import keep as k  # noqa: E402
+import loft  # noqa: E402
 import steeple  # noqa: E402
 import village as v  # noqa: E402
 from gutter import stone  # noqa: E402
 from steeple import stain  # noqa: E402
-from sum_ramp import at  # noqa: E402
+from sum_ramp import HEMP, at  # noqa: E402
 from village import beam, block, join  # noqa: E402
 
 BAY, TALL = 4.56, 5.4  # 벽 한 칸(22.5도). `summit/stair.rs`의 `TIER`다
@@ -41,7 +42,11 @@ def bay(kind):
     """안벽 한 칸. 0 성한 데, 1 창이 난 데, 2 물이 흐른 데."""
     seed, path = 12100 + 60 * kind, k.straight(BAY)
     hole = [(BAY / 2, lambda y: 0.60 if y < 3.0 else math.sqrt(max(0.36 - (y - 3.0) ** 2, 0)), 0.9, 3.6)] if kind == 1 else []
-    m = k.ashlar(path, 0.0, TALL, seed, (0.03, 0.03, 0.10)[kind], hole, (0.38, 0.70), (0.6, 1.5))
+    if kind == 1:  # 창으로 하늘이 보이게 뒤를 막지 않는다
+        m = [loft.clad(path, 0.0, lambda s: TALL, None, hole, (0.38, 0.70), (0.6, 1.5), (-0.02, 0.09))]
+        m += [k.dark(1.7, 0.9, 0.3, 0, 0.42, -0.3, 0.1), k.dark(1.7, TALL - 3.55, 0.3, 0, (TALL + 3.55) / 2, -0.3, 0.1)]
+    else:
+        m = k.ashlar(path, 0.0, TALL, seed, (0.03, 0.03, 0.10)[kind], (), (0.38, 0.70), (0.6, 1.5))
     if kind == 1:
         side = BAY / 2 - 0.85
         m += [k.dark(side, TALL, 0.3, s * (BAY / 2 - side / 2), TALL / 2, -0.3, 0.1) for s in (-1, 1)]
@@ -111,7 +116,7 @@ def net():
         q = np.linspace(0, 2 * math.pi, 26)[:-1]
         m.append(v.rope([(w * math.copysign(abs(math.cos(t)) ** 0.5, math.cos(t)) + 0.02 * math.sin(5 * t + n), 0.03 + 0.05 * n + 0.012 * math.sin(3 * t + n), d * math.copysign(abs(math.sin(t)) ** 0.5, math.sin(t))) for t in q], 0.026, True))
         m += [v.rope([(x, 0.03 + 0.05 * n, -d), (x + 0.05, 0.04 + 0.05 * n, d)], 0.018) for x in np.linspace(-w * 0.8, w * 0.8, 6)]
-    return g.shaded(join(m), far=0.4, rays=8, dark=0.35)
+    return g.shaded(join(m).tint(*HEMP), far=0.4, rays=8, dark=0.35)
 
 
 MODELS = {
