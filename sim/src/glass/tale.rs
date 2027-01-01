@@ -30,7 +30,7 @@ pub(crate) const SIGHTS: [&[Line]; 6] = [
     &[say(One, "열 걸음 맞지."), say(Two, "한 층을 돌았다.")],
 ];
 /// 겹친 그림자를 보는 번호.
-const SHADOWS: usize = 4;
+pub(crate) const SHADOWS: usize = 4;
 
 const GOLEM: crate::story::Speaker = Boss(Place::Crystal);
 
@@ -84,15 +84,16 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
         (Scene::Sight(_, 1), 0) => (spot(PUZZLE, puzzle::GOODS[1].0 - 0.4, puzzle::GOODS[1].1, puzzle::FLOOR + 1.3), Some([4.2, 0.3, 0.12])),
         (Scene::Sight(_, 2), 0) => (flume::afloat(flume::BERTH).0 + Vec3::Y * 0.5, None),
         (Scene::Sight(_, 3), 0) => (cascade::beam(0, 300.0, 0.0), None),
-        // 말없이 그림자를 보고, 등이 둘이라는 말 앞에서 한 번 더 본다.
-        (Scene::Sight(_, SHADOWS), 0 | 2) => (rose::front(4.0, -0.4, rose::PILLARS[2].0.y + 0.1), Some([8.0, 0.35, 0.75])),
+        // 그림자가 누운 쪽에서 창을 마주 보고, 말이 다 끝날 때까지 놓지 않는다.
+        (Scene::Sight(_, SHADOWS), _) => (rose::front(1.3, -0.2, rose::PILLARS[2].0.y + 0.1), Some([8.6, 3.25, 0.55])),
         (Scene::Sight(_, 5), 0) => (spot(GALLERY, 19.0, gallery::BARS, 22.3), None),
         _ => return None,
     })
 }
 
-/// `SIGHTS[n]`을 볼 자리인지. `feet`은 앞선 사람의 발이다.
-fn seen(w: &World, n: usize, feet: Vec3) -> bool {
+/// `SIGHTS[n]`을 볼 자리인지.
+fn seen(w: &World, n: usize, all: &[Vec3]) -> bool {
+    let feet = all[0];
     let room = w.room();
     let Some(works) = w.level.floor.as_ref().map(|f| &f.glass) else { return false };
     let back = w.level.floor.as_ref().is_some_and(|f| f.visited[ROSE]);
@@ -100,7 +101,8 @@ fn seen(w: &World, n: usize, feet: Vec3) -> bool {
     let porch = room == Some(GALLERY) && r > gallery::BALCONY[0] && feet.y > 20.5;
     match n {
         0 => porch && !back && !(20.0..340.0).contains(&a),
-        1 => room == Some(PUZZLE) && !puzzle::open(w),
+        // 계단에 선 사람은 밑에서 말하는 이의 화면에 다리만 걸린다.
+        1 => room == Some(PUZZLE) && !puzzle::open(w) && all.iter().all(|f| f.y < puzzle::FLOOR + 0.2),
         2 => room == Some(FLUME) && works.flume.gone == flume::BERTH && works.flume.laden == 0 && feet.distance(flume::afloat(flume::BERTH).0) < 11.0,
         3 => room == Some(CASCADE) && cascade::runs(w, 0) && cascade::whole(w, 0),
         SHADOWS => room == Some(ROSE) && works.rose.joined.is_some_and(|t| (rose::GATHER + 100..rose::GATHER + rose::TOGETHER - 40).contains(&t)),
@@ -108,10 +110,10 @@ fn seen(w: &World, n: usize, feet: Vec3) -> bool {
     }
 }
 
-/// 모두 땅에 섰을 때 말을 꺼낸다. 말하는 동안 세상이 멈추므로 아무도 공중에 매달지 않는다.
+/// 말을 꺼낸다. 말하는 동안 세상이 멈추므로 뛰던 사람은 디디던 자리에 세운다.
 pub(crate) fn step(w: &mut World) {
     let bodies = || w.players.iter().flatten();
-    let feet: Vec<Vec3> = bodies().filter(|p| p.active() && p.ground.is_some()).map(|p| p.pos - Vec3::Y * RADIUS).collect();
+    let feet: Vec<Vec3> = bodies().filter(|p| p.active() && p.grind.is_none()).map(|p| if p.ground.is_some() { p.pos } else { p.pos.with_y(p.safe.y) } - Vec3::Y * RADIUS).collect();
     if !w.story || w.room() == Some(STAGE) || feet.is_empty() || feet.len() < bodies().count() {
         return;
     }
@@ -119,10 +121,11 @@ pub(crate) fn step(w: &mut World) {
     let scene = if w.room() == Some(GALLERY) && feet[0].distance(gallery::HALL[0]) < 14.0 && new(Scene::Enter(Place::Glass)) {
         Some(Scene::Enter(Place::Glass))
     } else {
-        (0..SIGHTS.len()).find(|&n| seen(w, n, feet[0])).map(|n| Scene::Sight(Place::Glass, n)).filter(|&s| new(s))
+        (0..SIGHTS.len()).find(|&n| seen(w, n, &feet)).map(|n| Scene::Sight(Place::Glass, n)).filter(|&s| new(s))
     };
     // 그림자는 그것을 비추는 화면 속에서 말한다.
     if let Some(scene) = scene.filter(|&s| w.reveal.is_none() || s == Scene::Sight(Place::Glass, SHADOWS)) {
+        w.set_down();
         w.tell(scene);
     }
 }
@@ -156,6 +159,35 @@ mod tests {
                         assert!(w.talk.is_none() || w.players.iter().flatten().all(|p| p.active() && p.ground.is_some()), "{players:?} {:?}", w.told.last());
                     }
                     assert_eq!(&w.told, order, "{players:?}");
+                });
+            }
+        });
+    }
+
+    /// 둘 다 앞만 누르고 장치 앞에서만 봇이 풀어도, 한 사람이 쉬지 않고 뛰어도 길의 말을 하나도 잃지 않는다.
+    #[test]
+    fn running_and_hopping_lose_no_line() {
+        std::thread::scope(|s| {
+            for hopper in [None, Some(0), Some(1)] {
+                s.spawn(move || {
+                    let mut w = world(&[0, 1]);
+                    while w.room() != Some(STAGE) {
+                        assert!(w.time() < 60 * 900, "{hopper:?} {:?} {:?}", w.told, w.room());
+                        let input = |i| {
+                            let bot = w.bot(i);
+                            // 말이 나올 만한 자리를 뛰며 지난다. 장치는 봇이 푼다.
+                            match hopper {
+                                _ if w.talk.is_some() || super::super::waits(&w, i) => bot,
+                                Some(n) => Input { jump: bot.jump || n == i && w.tick % 40 < 8, ..bot },
+                                None => super::super::forward(&w, i),
+                            }
+                        };
+                        let inputs = [input(0), input(1)];
+                        w.step(inputs);
+                        assert!(w.talk.is_none() || w.players.iter().flatten().all(|p| p.ground.is_some()), "{hopper:?} {:?}", w.told.last());
+                    }
+                    let sights: Vec<Scene> = (0..SIGHTS.len()).map(|n| Scene::Sight(Place::Glass, n)).collect();
+                    assert_eq!(w.told.iter().filter(|t| matches!(t, Scene::Sight(..))).copied().collect::<Vec<_>>(), sights, "{hopper:?}");
                 });
             }
         });

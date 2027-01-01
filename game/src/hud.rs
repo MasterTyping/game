@@ -25,25 +25,27 @@ use crate::ui::{Align, Change, Icon, Style, Ui, project};
 
 macro_rules! faces {
     (@ $name:literal $($mood:literal)*) => { [$(include_bytes!(concat!("../assets/portraits/", $name, $mood, ".png")) as &[u8]),*] };
-    ($($hero:literal)*; $($beast:literal)*; $($other:literal)*; $($new:literal)*; $($folk:literal)*) => { [
+    ($($hero:literal)*; $($beast:literal)*; $($other:literal)*; $($new:literal)*; $($folk:literal)*; $last:literal) => { [
         $(&faces!(@ $hero "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased" "_hurt"),)*
         $(&faces!(@ $beast "" "_hurt"),)*
         $(&faces!(@ $other "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased"),)*
         $(&faces!(@ $new "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased" "_hurt"),)*
         $(&faces!(@ $folk "" "_happy" "_sad" "_angry" "_shy" "_sly" "_mad" "_lost" "_eased"),)*
+        &faces!(@ $last ""),
     ] };
 }
 
 /// 머그샷. 앞의 백 장은 사람마다 원소 다섯(없음, 흙, 바람, 불, 물)에 표정 열(`Mood`와 아픔)이고,
 /// 동물 둘은 저마다 보통 얼굴과 아픈 얼굴, 그 뒤로는 사람마다 `Mood`의 차례다.
 /// 끝의 일곱은 새 층의 사람들로, `assets/faces.py`로 모형을 찍은 밑그림에 먹선과 색을 입혔다. 표정은 얼굴 안쪽만 다르다. 앞의 둘은 두 주인공이라 아픈 얼굴도 있다.
-const FACES: [&[&[u8]]; 32] = faces!(
+const FACES: [&[&[u8]]; 33] = faces!(
     "one" "one_earth" "one_wind" "one_fire" "one_water"
     "two" "two_earth" "two_wind" "two_fire" "two_water";
     "cat" "bird";
     "shadow" "princess" "keeper" "palang" "jekkak" "golem" "cloud" "ari" "dallae" "hangyeol" "seori" "geumeum" "maru";
     "one_new" "two_new";
-    "neosae" "seogi" "jangyeo" "dangmok" "greng"
+    "neosae" "seogi" "jangyeo" "dangmok" "greng";
+    "lamps"
 );
 
 pub fn pictures() -> Vec<&'static [u8]> {
@@ -75,6 +77,8 @@ const SEOGI: usize = NEOSAE + MOODS;
 const JANGYEO: usize = SEOGI + MOODS;
 const DANGMOK: usize = JANGYEO + MOODS;
 const GRENG: usize = DANGMOK + MOODS;
+/// 등이 말할 때의 두 허리등. 얼굴이 아니라 표정도 없다.
+const LAMPS: usize = GRENG + MOODS;
 
 /// 감정 색상환. 대화할 때 머그샷 뒤에 깔리는 색이고, 차분하면 그 사람의 색이다.
 fn tint(mood: Mood, own: u32) -> u32 {
@@ -230,33 +234,6 @@ fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<((usize, u3
             ui.face([from, picture], at, Vec2::splat(size), eyes(picture), Change { blink, ..change });
         }
         None => ui.picture(picture, at, Vec2::splat(size), 0.0, Vec4::ONE),
-    }
-    ui.frame(Style::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), unit, Vec4::ONE);
-}
-
-/// 등이 말할 때 초상의 자리에 보이는, 어둠 속에 나란히 켜진 두 허리등의 불빛.
-fn lamps(ui: &mut Ui, at: Vec2, size: f32, unit: f32, time: f32) {
-    let edge = 6.0 * unit;
-    ui.rect(at, Vec2::splat(size), rgba(0x0d0906, 1.0), 0.0);
-    for (n, spot) in [Vec2::new(0.33, 0.56), Vec2::new(0.67, 0.50)].into_iter().enumerate() {
-        let middle = at + spot * size;
-        let breath = 1.0 + 0.05 * (time * 5.3 + n as f32 * 2.1).sin() * (time * 2.9 + n as f32).cos();
-        // 옅은 원을 겹쳐 둘레로 갈수록 스러지게 한다.
-        for ring in 0..20 {
-            let part = ring as f32 / 20.0;
-            let wide = size * 0.27 * (1.0 - part) * breath;
-            ui.rect(middle - wide, Vec2::splat(wide * 2.0), rgba(0xd9762c, 0.008 + 0.07 * part * part), wide);
-        }
-        // 유리 너머의 심지와, 그 앞을 지나는 쇠살.
-        let pane = Vec2::new(0.105, 0.145) * size;
-        ui.rect(middle - pane / 2.0, pane, rgba(0xf2a24c, 0.85), size * 0.02);
-        ui.rect(middle - Vec2::new(0.016, 0.04) * size, Vec2::new(0.032, 0.085) * size, rgba(0xfff0c4, 1.0), size * 0.016);
-        for bar in [-0.5, 0.5] {
-            ui.rect(middle + Vec2::new(pane.x * bar - size * 0.006, -pane.y * 0.56), Vec2::new(size * 0.012, pane.y * 1.12), rgba(0x1c130c, 1.0), 0.0);
-        }
-        for (up, wide) in [(-0.62, 1.35), (0.5, 1.25)] {
-            ui.rect(middle + Vec2::new(-pane.x * wide / 2.0, pane.y * up), Vec2::new(pane.x * wide, size * 0.02), rgba(0x1c130c, 1.0), size * 0.006);
-        }
     }
     ui.frame(Style::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), unit, Vec4::ONE);
 }
@@ -1316,7 +1293,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Gatekeeper => (if world.named() { "장여" } else { "문지기" }, (JANGYEO + mood, 0x9aa88c)),
         Speaker::Greng | Speaker::Boss(Place::Keep) => ("그렝이", (GRENG + mood, 0xb8a888)),
         // 얼굴이 없는 목소리라 그림은 쓰지 않는다. 그 자리에는 `lamps`를 그린다.
-        Speaker::Lamp => ("등", (SHADOW + mood, 0xffb060)),
+        Speaker::Lamp => ("등", (LAMPS, 0xffb060)),
         Speaker::Boss(Place::Roof) => ("너새", (NEOSAE + mood, 0x5fa8a0)),
         Speaker::Boss(Place::Belfry) => ("당목", (DANGMOK + mood, 0xc08a4a)),
         Speaker::Boss(Place::Garden) => ("팔랑", (PALANG + mood, forms::color(Some(Element::Wind)))),
@@ -1357,11 +1334,7 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 20.0 * k);
     ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE);
     // 머그샷은 상자보다 조금 크게 두어 튀어나와 보인다.
-    if line.who == Speaker::Lamp {
-        lamps(ui, at + Vec2::new(36.0, -34.0) * k, 200.0 * k, 1.5 * k, talk.ticks as f32 * DT);
-    } else {
-        portrait(ui, picture, turn, at + Vec2::new(36.0, -34.0) * k, 200.0 * k, 1.5 * k);
-    }
+    portrait(ui, picture, turn, at + Vec2::new(36.0, -34.0) * k, 200.0 * k, 1.5 * k);
     if matches!((line.who, &world.players), (Speaker::One, [None, _]) | (Speaker::Two, [_, None])) {
         // 자리에 없는 짝은 제 얼굴이 아니라 허리의 등에 비친 그림자로 말한다.
         ui.rect(at + Vec2::new(36.0, -34.0) * k, Vec2::splat(200.0 * k), rgba(0x2a1c10, 0.55), 0.0);
@@ -1678,7 +1651,7 @@ mod tests {
                 (0..=HURT).for_each(|mood| assert!(seen.insert(face(Place::Garden, WEAPONS[weapon].bubble.element, i, mood).0)));
             }
         }
-        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), GRENG + MOODS));
+        assert_eq!((seen.len(), seen.iter().max(), pictures().len()), (CAT, Some(&(CAT - 1)), LAMPS + 1));
         for png in pictures() {
             assert_eq!(image::load_from_memory(png).unwrap().into_rgba8().dimensions(), (384, 384));
         }

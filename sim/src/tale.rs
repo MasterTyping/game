@@ -158,8 +158,12 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
     })
 }
 
-/// 비출 것을 그 말이 끝날 때까지 놓지 않는지. 내민 종추와 당목의 얼굴이 한 화면에 든다.
+/// 비출 것을 그 말이 끝날 때까지 놓지 않는지. 내민 종추와 당목의 얼굴이 한 화면에 들고, 겹친 그림자는 말하는 내내 보인다.
 pub(crate) fn stays(scene: Scene, line: usize) -> bool {
+    gives(scene, line) || scene == Scene::Sight(Place::Glass, crate::glass::tale::SHADOWS)
+}
+
+fn gives(scene: Scene, line: usize) -> bool {
     scene == Scene::Won(Place::Belfry) && line == GIVE
 }
 
@@ -224,10 +228,7 @@ pub(crate) fn step(w: &mut World) {
     let dark = 1.0 - gutter::dry(&w.level, gutter::LOW);
     // 등은 잠깐만 꺼져 있다. 뛰던 사람은 화면이 등으로 간 사이에 디디던 자리에 세운다.
     if dark > 0.3 && w.reveal.is_none() && new(w, 0) && w.players.iter().flatten().all(|p| p.active() && p.grind.is_none() && seen(w, 0, p.pos) && seen(w, 0, p.safe)) {
-        for p in w.players.iter_mut().flatten().filter(|p| p.ground.is_none()) {
-            p.seat(p.safe, p.facing);
-            p.ground = Some(Vec3::Y);
-        }
+        w.set_down();
     }
     let feet: Vec<Vec3> = w.players.iter().flatten().filter(|p| p.active() && p.ground.is_some() && p.grind.is_none()).map(|p| p.pos - Vec3::Y * RADIUS).collect();
     let all = feet.len() == w.players.iter().flatten().count();
@@ -247,6 +248,14 @@ pub(crate) fn step(w: &mut World) {
 }
 
 impl World {
+    /// 뛰던 사람을 디디던 자리에 세운다. 화면이 옮겨 가는 사이라 보이지 않는다.
+    pub(crate) fn set_down(&mut self) {
+        for p in self.players.iter_mut().flatten().filter(|p| p.ground.is_none()) {
+            p.seat(p.safe, p.facing);
+            p.ground = Some(Vec3::Y);
+        }
+    }
+
     /// 진 너새의 말을 듣도록, 싸우느라 흩어진 둘을 화면이 쓰러지는 너새를 비추는 사이에 그 앞에 나란히 세운다. 방울에 싸인 사람은 꺼내고, 멈춘 세상에 걸려 있던 탄도 거둔다.
     pub(crate) fn gather(&mut self) {
         let Some(b) = self.level.floor.as_ref().and_then(|f| f.boss.as_ref()) else { return };
@@ -336,7 +345,7 @@ impl World {
 
     /// 당목이 허리의 종추를 떼어 내민다. 말이 넘어가도 손은 내린 적이 없다.
     pub(crate) fn hand_over(&mut self) {
-        let giving = self.talk.as_ref().is_some_and(|t| stays(t.scene, t.at()));
+        let giving = self.talk.as_ref().is_some_and(|t| gives(t.scene, t.at()));
         if let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()).filter(|_| giving) {
             b.ticks = if b.act == HANDS { b.ticks + 1 } else { 0 };
             b.act = HANDS;

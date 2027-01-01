@@ -262,9 +262,27 @@ def mended():
     w, (half, spring) = leadwork(), PANE
     outline = w.arched(half, spring)
     cut = pieces(outline, 0.30)
+    # 맞는 조각을 못 찾은 칸. 둘은 널과 헝겊으로 막고 나머지는 뚫린 채다.
+    holes = ((-0.45, 1.05), (0.55, 3.55), (0.30, 2.15), (-0.75, 4.35), (0.80, 0.55))
+    full = [p for p in cut if all(np.hypot(*(p.mean(0)[:2] - q)) > r for q, r in zip(holes, (0.34, 0.34, 0.17, 0.17, 0.17)))]
     lead = [w.leaded(cut), v.sweep(np.concatenate([outline, outline[:1]])[1:], 0.05, 0.05, "Iron").move(0, 0, -0.025)]
     lead += [g.rod((-half, y, 0.03), (half, y, 0.03), 0.014) for y in (1.5, 3.0, 4.5)]
-    return aged(v.refine(join(lead), 0.8), 1460, moss=0.0, far=0.3, rays=8, dark=0.2), w.glazed(cut, 7, spring + half, patch)
+    # 납땜이 뭉친 자리
+    lead += [skinned(block(0.05, 0.05, 0.035), "Iron", 0.5).spin(float(g.dice.uniform(0, 90)), "z").move(*p[0][:2], 0.012) for p in cut[::3]]
+    lead += [beam((-0.84 + x, 1.05 + y - t, 0.07 + 0.012 * k), (-0.06 + x, 1.05 + y + t, 0.07 + 0.012 * k), 0.17, 0.03, "Oak", detail=0) for k, (t, x, y) in enumerate(((0.04, 0.02, -0.19), (-0.03, -0.03, 0.0), (0.06, 0.0, 0.18)))]
+    lead.append(skinned(v.refine(block(0.74, 0.78, 0.012), 0.2), "Canvas", 1.3).tint(0.62, 0.55, 0.44).spin(-7, "z").move(0.55, 3.55, 0.05))
+    # 남의 창에서 잘라 온 조각은 칸에 맞지 않아 이웃 위로 겹친다.
+    odd = []
+    for x, y in ((-0.62, 2.55), (0.18, 4.55), (0.45, 1.30), (-0.20, 3.35), (-0.35, 0.35), (0.62, 2.75)):
+        turn, count = g.dice.uniform(0, TAU), int(g.dice.integers(3, 6))
+        odd.append(np.array([(x + g.dice.uniform(0.15, 0.25) * math.cos(turn + TAU * k / count), y + g.dice.uniform(0.15, 0.25) * math.sin(turn + TAU * k / count)) for k in range(count)]))
+    lead.append(w.leaded(odd).move(0, 0, 0.022))
+    panes = v.refine(join([w.glazed(full, 7, spring + half, patch), w.glazed(odd, 11, spring + half, patch).move(0, 0, 0.022)]), 0.22)
+    # 비바람에 전 때. 밑과 테 쪽이 짙다.
+    x, y = panes.p[..., 0], panes.p[..., 1]
+    grime = 0.5 + 0.9 * g.solid_noise(panes.p, 2.2, 1463) + 0.8 * ease(0.55, 1.1, np.abs(x)) + 0.9 * (1 - ease(0, 1.6, y))
+    g.blend(panes, np.clip(grime, 0, 1) * 0.75, (0.34, 0.31, 0.24))
+    return aged(v.refine(join(lead), 0.8), 1460, moss=0.0, far=0.3, rays=8, dark=0.2), panes
 
 
 def teeth():
@@ -299,6 +317,24 @@ def gift():
     lead += [g.rod(a, b, 0.004) for a, b in zip(rows[0], rows[0][1:] + rows[0][:1])]
     lead.append(lathed([(0.0, 0.0), (0.0, 0.052), (0.008, 0.052), (0.008, 0.0)], "Iron", 8))
     return join(lead).tint(*w.LEAD), join(glass)
+
+
+def tread():
+    """먼지에 찍힌 돌발 자국. 금을 따라 네 덩이로 갈라진 발바닥이며 +z가 앞이다. 서로 겹치지 않아 비치는 빛깔로 칠할 수 있다."""
+    dice, out = np.random.default_rng(1480), []
+    for block in (
+        [(-0.17, -0.46), (0.02, -0.50), (0.18, -0.43), (0.21, -0.20), (0.24, 0.02), (0.02, 0.07), (-0.24, 0.00), (-0.20, -0.22)],
+        [(-0.26, 0.04), (-0.10, 0.08), (-0.12, 0.26), (-0.13, 0.40), (-0.25, 0.36), (-0.31, 0.20)],
+        [(-0.07, 0.09), (0.02, 0.11), (0.10, 0.09), (0.11, 0.30), (0.10, 0.47), (-0.02, 0.50), (-0.09, 0.43), (-0.08, 0.26)],
+        [(0.14, 0.08), (0.26, 0.05), (0.32, 0.20), (0.27, 0.35), (0.16, 0.41), (0.15, 0.26)],
+    ):
+        # 모서리가 으스러져 테가 반듯하지 않다.
+        edge = [np.array(a) + (np.array(b) - a) * t + dice.normal(0, 0.007, 2) for a, b in zip(block, block[1:] + block[:1]) for t in np.arange(0, 1, 0.2)]
+        middle = np.mean(edge, 0)
+        flat = lambda q: (q[0], 0.0, q[1])
+        out += [[flat(middle), flat(b), flat(a)] for a, b in zip(edge, edge[1:] + edge[:1])]
+    p = np.array(out)
+    return v.Mesh(p, np.broadcast_to((0.0, 1.0, 0.0), p.shape).copy(), np.zeros((len(p), 3, 2)), GLOW, np.ones_like(p))
 
 
 # --- 바닥 ------------------------------------------------------------------------
@@ -1253,7 +1289,7 @@ MODELS = {
     "WellClimb": lambda: climb(1), "WellClimbB": lambda: climb(-1), "WellRests": lambda: rests(1), "WellRestsB": lambda: rests(-1), "WellBalconyC": lambda: balcony(RIM, None, 0), "WellCoverB": lambda: leaf(1), "WellClapper": clapper,
     "WellBalconyD": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 0, (-1, 1), (RIM + 0.45, SHALLOW)),
     "WellReach": lambda: climb(1, 1), "WellReachB": lambda: climb(-1, 1), "WellStays": lambda: stays(1), "WellStaysB": lambda: stays(-1), "WellCoverC": lambda: leaf(2),
-    "WellMendLead": lambda: mended()[0], "WellMendGlass": lambda: mended()[1], "WellTeeth": teeth, "WellGiftLead": lambda: gift()[0], "WellGiftGlass": lambda: gift()[1],
+    "WellMendLead": lambda: mended()[0], "WellMendGlass": lambda: mended()[1], "WellTeeth": teeth, "WellGiftLead": lambda: gift()[0], "WellGiftGlass": lambda: gift()[1], "WellTread": tread,
 }
 
 

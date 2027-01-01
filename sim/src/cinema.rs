@@ -526,7 +526,7 @@ impl World {
         let shoulder = if shoulder.eye[1].z < 2.0 { Take { eye: [Vec3::new(0.0, 0.0, -0.9); 2], ..shoulder } } else { shoulder };
         let Some([close, turn, up]) = near else { return shoulder };
         let look = [thing - Vec3::Y * close * 0.08; 2];
-        let take = Take { pivot: thing, front, eye: [Vec3::new(turn * 1.5, up, close * 1.15), Vec3::new(turn, up, close)], look, lens: [48.0, 45.0], low: body.foot.y + LOW, wait: 0, all: 300 };
+        let take = Take { pivot: thing, front, eye: [Vec3::new(turn + 0.5 * turn.sin(), up, close * 1.15), Vec3::new(turn, up, close)], look, lens: [48.0, 45.0], low: body.foot.y + LOW, wait: 0, all: 300 };
         self.place_eye(take, None, true, &around(take, &[0.0, 0.35, 0.8, 1.4]))
     }
 

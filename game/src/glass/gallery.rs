@@ -255,12 +255,13 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let [from, to] = tale::PRINTS;
     for n in 0..((to - from) / PACE) as usize {
         let (at, go) = tale::print(from + n as f32 * PACE);
-        let (rot, side) = (facing(go), go.cross(Vec3::Y) * if n % 2 == 0 { 0.34 } else { -0.34 });
-        let mut dust = |at: Vec3, wide: f32, long: f32, color| out.push(Instance { form: SOFT, ..instance(Cylinder, at, rot, Vec3::new(wide, 0.02, long), color, PLAIN) });
-        dust(at + Vec3::Y * 0.02, 2.6, 2.9, hex(0x9a9284).extend(0.13));
-        // 짙은 것을 겹쳐 눌린 자리의 가장자리를 세운다.
-        for k in 0..3 {
-            dust(at + side + Vec3::Y * (0.03 + k as f32 * 0.005), 0.66, 1.0, hex(0x0a0806).extend(0.72));
+        let (side, hand) = (go.cross(Vec3::Y), if n % 2 == 0 { 1.0 } else { -1.0 });
+        out.push(Instance { form: SOFT, ..instance(Cylinder, at + Vec3::Y * 0.02, facing(go), Vec3::new(3.0, 0.02, 3.2), hex(0x9a9284).extend(0.34), PLAIN) });
+        // 밀려난 먼지가 둘레에 희끗하게 쌓이고, 눌린 속은 널이 짙게 드러났다.
+        let foot = at + side * (hand * 0.34);
+        out.push(Instance { form: SOFT, ..instance(Cylinder, foot + Vec3::Y * 0.03, facing(go), Vec3::new(1.05, 0.006, 1.5), hex(0xcfc6b4).extend(0.42), PLAIN) });
+        for (k, (size, color)) in [(1.09, hex(0xd6cdbb).extend(0.18)), (1.0, hex(0x18110b).extend(0.72))].into_iter().enumerate() {
+            out.push(instance(WellTread, foot + Vec3::Y * (0.04 + 0.006 * k as f32), facing(go), Vec3::new(hand * size, 1.0, size), color, PLAIN));
         }
     }
     for n in 0..PAIRS.len() {

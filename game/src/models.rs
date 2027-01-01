@@ -1238,9 +1238,9 @@ fn friends(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, troupe: &Troupe, worl
             Speaker::Boss(Place::Crystal) => {
                 let b = Boss { awake: floor.place == Place::Well, ..calm(Place::Crystal, 1.7) };
                 troupe.still(&mut Stage { out, bones }, &b, b.pos, time);
-                // 몸의 빛깔은 어두운 홀에 맞춘 것이라, 마당의 빛에서는 흰 회반죽처럼 날아간다.
+                // 몸의 빛깔은 어두운 홀에 맞춘 것이라, 마당의 노을빛에서는 주황 회반죽처럼 날아간다.
                 if floor.place == Place::Well {
-                    out[first..].iter_mut().for_each(|i| i.color *= Vec3::splat(0.42).extend(1.0));
+                    out[first..].iter_mut().for_each(|i| i.color *= Vec3::new(0.18, 0.25, 0.31).extend(1.0));
                 }
             }
             Speaker::Boss(Place::Roof) => {

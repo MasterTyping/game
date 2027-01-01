@@ -1958,7 +1958,10 @@ impl World {
         // 이미 두 번 뛰는 사람은 새 방에서 몸이 무겁다고 하지 않는다.
         if place == Place::Roof {
             tale::step(self);
-        } else if place != Place::Glass && (place != Place::Rooms || !self.can(Skill::DoubleJump)) {
+        } else if place == Place::Glass {
+            // 사람들이 움직인 다음이라야, 말을 꺼내며 세운 사람이 같은 틱에 도로 뛰지 않는다.
+            glass::tale::step(self);
+        } else if place != Place::Rooms || !self.can(Skill::DoubleJump) {
             self.tell(match place {
                 Place::Garden => Scene::Start,
                 _ => Scene::Enter(place),

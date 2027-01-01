@@ -83,8 +83,9 @@ const PARTS: &[(Shape, &str)] = &[
     (WellTeeth, "WellTeeth"),
     (WellGiftLead, "WellGiftLead"),
     (WellGiftGlass, "WellGiftGlass"),
+    (WellTread, "WellTread"),
 ];
-const _: () = assert!(WellGiftGlass as usize - WellWall0 as usize + 1 == PARTS.len());
+const _: () = assert!(WellTread as usize - WellWall0 as usize + 1 == PARTS.len());
 
 pub const WORKS: Works = Works {
     kits: &[(include_bytes!("../assets/scans/well.glb"), PARTS)],
