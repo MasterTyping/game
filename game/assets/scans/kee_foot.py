@@ -288,6 +288,8 @@ def ring(kind):
             m.append(k.hung(stone(math.radians(7.4) * rr, 0.6, 1.1, 40, 0.05, 0.16, 6), a, -0.82, rr))
     for a in (-22.0, -7.5, 7.5, 22.0):
         m.append(beam(at(6.3, a, -0.78), at(16.6, a, -0.78), 1.3 if abs(a) > 20 else 0.4, 0.46, "Dark", detail=1))
+    # 벌어진 줄눈으로 물이 비치지 않게 밑에 깐 모르타르
+    m += [beam(at(rr, a - 0.2, -0.50), at(rr, a + 11.45, -0.50), 1.12, 0.10, "Rubble", detail=0).tint(0.20, 0.17, 0.13) for rr in np.arange(6.7, 16.6, 1.0) for a in (-22.5, -11.25, 0.0, 11.25)]
     lines = []
     for rr, lo, hi in ((9.75, -22.5, 22.5), (13.5, -22.5, 22.5)) if kind else ((9.75, -22.5, 22.5),):
         q = np.linspace(lo, hi, 24)
