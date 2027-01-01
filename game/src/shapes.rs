@@ -1307,6 +1307,11 @@ pub enum Shape {
     RidgeShaft,
     RidgeLit,
     RidgeTube,
+    // 시작 화면
+    TitleHill,
+    TitleCrane,
+    TitleHook,
+    TitlePane,
     // 너새. 저만의 뼈대를 따른다.
     NeosaeHead,
     Neosae,
@@ -2262,14 +2267,13 @@ const BOSSES: [(Shape, &str); 13] = [
     (Shape::Mole, "Mole"),
 ];
 
-/// 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
+// shortcut: 예전 시작 화면의 그림이다, 이제 아무도 그리지 않으므로 옛 게임을 치울 때 셰이더의 밤과 함께 뺀다
+/// 예전 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
 const PLATES: [&[u8]; 3] = [include_bytes!("../assets/title/moon.png"), include_bytes!("../assets/title/torch.jpg"), include_bytes!("../assets/title/bolt.jpg")];
 const PLATE_LAYER: u32 = 7;
 /// 판의 네 조각. 멀리서 줄여 읽어도 이음매가 없게 이웃과 16픽셀씩 겹친다.
 const TILES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 const TILE_STEP: u32 = TEXTURE_SIZE - 16;
-/// 겹쳐서 쓰지 않는 가장자리를 뺀, 판이 그림에서 차지하는 비율.
-pub const PLATE_PART: f32 = (TEXTURE_SIZE + TILE_STEP) as f32 / (2 * TEXTURE_SIZE) as f32;
 
 /// 층 하나의 소품 파일과, 그 안의 모형 열여섯.
 type Kit = (&'static [u8], [(Shape, &'static str); 16]);

@@ -168,7 +168,10 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
         Page::Common => "설정",
         Page::Graphics => "그래픽",
     };
-    heading(ui, head, Vec2::new(middle, 158.0 * k), 25.0 * k, 1.0);
+    // 영어로 보면 이름과 영어 이름이 같다.
+    if head != tr(TITLE) {
+        heading(ui, head, Vec2::new(middle, 158.0 * k), 25.0 * k, 1.0);
+    }
     ui.frame(Style::Rule, Vec2::new(middle - 190.0 * k, 136.0 * k), Vec2::new(380.0, 12.0) * k, k, Vec4::ONE);
 
     let rows = menu.rows(saved);
