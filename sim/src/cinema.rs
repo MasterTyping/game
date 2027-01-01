@@ -490,7 +490,7 @@ impl World {
             None if over => self.heroes_shot(Body { front: self.apart().unwrap_or(b.front), ..b }, tale::AFTER, |t| Take { eye: [Vec3::new(0.25, 0.06, 4.6), Vec3::new(0.05, 0.04, 4.2)], ..t }),
             // 말이 끊긴 침묵. 주저앉는 둘과 허리의 등을 낮고 가까이서 본다.
             _ if hush => self.heroes_shot(b, tale::BEAT, |t| Take { eye: [Vec3::new(0.75, -0.02, 4.4), Vec3::new(0.55, 0.0, 3.5)], look: [t.pivot - Vec3::Y * 0.25; 2], ..t }),
-            // 불 셋이 함께 가물거리는 동안. 반짝과 둘을 옆에서 한 화면에 담는다.
+            // 불 셋이 함께 가물거리는 동안. 반짝과 둘을 한 화면에 담는다.
             _ if shame && scene == Scene::Won(Place::Glass) => self.three_take(b),
             // 거짓말 뒤의 침묵. 혼자면 고개를 돌릴 짝이 없어, 짝의 등까지 찬 허리에 다가가 가물거리는 불을 본다.
             _ if shame && self.solo() => self.heroes_shot(b, tale::SHAME, |t| Take { eye: [Vec3::new(1.55, 0.05, 1.9), Vec3::new(1.75, 0.02, 1.35)], look: [t.pivot - Vec3::Y * 0.22; 2], ..t }),
@@ -537,12 +537,13 @@ impl World {
         Some(side * 1f32.copysign(side.dot(boss.pos - a.foot)))
     }
 
-    /// 진 반짝의 가슴과 마주 선 둘의 허리를 한 화면에 담아 천천히 다가간다.
+    /// 마주 선 둘의 허리를 등 뒤에서 가까이 담고, 그 사이로 진 반짝의 가슴을 본다.
     fn three_take(&self, body: Body) -> Take {
         let Some(boss) = self.body(Speaker::Boss(Place::Crystal)) else { return self.heroes_take(body, tale::BEAT) };
-        let way = (boss.foot - body.foot).with_y(0.0);
-        let pivot = body.foot + way * 0.45 + Vec3::Y * 1.15;
-        let take = Take { pivot, front: way.cross(Vec3::Y).normalize_or(body.front), eye: [Vec3::new(0.25, 0.12, 6.4), Vec3::new(0.12, 0.08, 5.4)], look: [pivot; 2], lens: [50.0, 48.0], low: body.foot.y + LOW, wait: 0, all: tale::BEAT };
+        let back = (body.foot - boss.foot).with_y(0.0);
+        let pivot = body.foot + Vec3::Y * 1.1;
+        let look = pivot - back * 0.3 + Vec3::Y * 0.15;
+        let take = Take { pivot, front: back.normalize_or(body.front), eye: [Vec3::new(0.34, 0.16, 4.4), Vec3::new(0.24, 0.12, 3.7)], look: [look; 2], lens: [50.0, 48.0], low: body.foot.y + LOW, wait: 0, all: tale::BEAT };
         self.place_eye(take, None, false, &around(take, &[0.0, 0.35, 0.8]))
     }
 
@@ -588,8 +589,8 @@ impl World {
                     }
                     // 떠 있다가 진 골렘과 공주는 바닥으로 내려앉는다.
                     if let Some(g) = self.level.ground_below(b.pos).filter(|_| beaten && matches!(b.kind, Place::Crystal | Place::Throne)) {
-                        // 그림이 둘을 남쪽으로 돌려 앉힌다.
-                        return Some(Body { foot: b.pos - Vec3::Y * g.dist, tall, front: Vec3::Z });
+                        // 그림이 둘을 남쪽으로 돌려 앉힌다. 새 유리홀의 반짝은 마주 선 둘을 본다.
+                        return Some(Body { foot: b.pos - Vec3::Y * g.dist, tall, front: if floor.place.remade() { b.facing } else { Vec3::Z } });
                     }
                     return Some(Body { foot, tall, front: b.facing });
                 }
@@ -644,7 +645,8 @@ impl World {
         let take = |eye: [Vec3; 2], lens: [f32; 2], all| Take { pivot: body.head(), front, eye, look: eye.map(|e| aim(e.z)), lens, low: body.foot.y.min(other.foot.y) + LOW, wait: 0, all };
         // 너새의 무대와 상머리에서는 듣는 이가 화면의 끝에 잘려 걸리지 않게, 그 앞으로 나와 말하는 얼굴을 본다.
         let take = if neosae && !person {
-            let far = body.tall * 1.25;
+            // 주저앉아도 두 팔과 등의 수정은 그대로 넓은 반짝에게서는 더 물러난다.
+            let far = body.tall * if scene == Scene::Won(Place::Glass) { 2.4 } else { 1.25 };
             if first {
                 take([Vec3::new(side * 0.75, -0.05, body.tall * 2.2), Vec3::new(side * 0.42, 0.0, far)], [54.0, 46.0], 170)
             } else {

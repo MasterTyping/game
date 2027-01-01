@@ -234,6 +234,33 @@ fn portrait(ui: &mut Ui, (picture, back): (usize, u32), turn: Option<((usize, u3
     ui.frame(Style::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), unit, Vec4::ONE);
 }
 
+/// 등이 말할 때 초상의 자리에 보이는, 어둠 속에 나란히 켜진 두 허리등의 불빛.
+fn lamps(ui: &mut Ui, at: Vec2, size: f32, unit: f32, time: f32) {
+    let edge = 6.0 * unit;
+    ui.rect(at, Vec2::splat(size), rgba(0x0d0906, 1.0), 0.0);
+    for (n, spot) in [Vec2::new(0.33, 0.56), Vec2::new(0.67, 0.50)].into_iter().enumerate() {
+        let middle = at + spot * size;
+        let breath = 1.0 + 0.05 * (time * 5.3 + n as f32 * 2.1).sin() * (time * 2.9 + n as f32).cos();
+        // 옅은 원을 겹쳐 둘레로 갈수록 스러지게 한다.
+        for ring in 0..20 {
+            let part = ring as f32 / 20.0;
+            let wide = size * 0.27 * (1.0 - part) * breath;
+            ui.rect(middle - wide, Vec2::splat(wide * 2.0), rgba(0xd9762c, 0.008 + 0.07 * part * part), wide);
+        }
+        // 유리 너머의 심지와, 그 앞을 지나는 쇠살.
+        let pane = Vec2::new(0.105, 0.145) * size;
+        ui.rect(middle - pane / 2.0, pane, rgba(0xf2a24c, 0.85), size * 0.02);
+        ui.rect(middle - Vec2::new(0.016, 0.04) * size, Vec2::new(0.032, 0.085) * size, rgba(0xfff0c4, 1.0), size * 0.016);
+        for bar in [-0.5, 0.5] {
+            ui.rect(middle + Vec2::new(pane.x * bar - size * 0.006, -pane.y * 0.56), Vec2::new(size * 0.012, pane.y * 1.12), rgba(0x1c130c, 1.0), 0.0);
+        }
+        for (up, wide) in [(-0.62, 1.35), (0.5, 1.25)] {
+            ui.rect(middle + Vec2::new(-pane.x * wide / 2.0, pane.y * up), Vec2::new(pane.x * wide, size * 0.02), rgba(0x1c130c, 1.0), size * 0.006);
+        }
+    }
+    ui.frame(Style::Slot, at.round() - edge, Vec2::splat(size.round() + edge * 2.0), unit, Vec4::ONE);
+}
+
 /// 연출의 검은 띠 하나가 화면에서 차지하는 높이. 16:9에서 가운데가 2.2:1이 된다.
 const BAR: f32 = 0.095;
 
@@ -1288,7 +1315,7 @@ fn person(world: &World, worn: [Option<Element>; 2], who: Speaker, mood: usize) 
         Speaker::Seogi => ("서기", (SEOGI + mood, 0xc8a878)),
         Speaker::Gatekeeper => (if world.named() { "장여" } else { "문지기" }, (JANGYEO + mood, 0x9aa88c)),
         Speaker::Greng | Speaker::Boss(Place::Keep) => ("그렝이", (GRENG + mood, 0xb8a888)),
-        // shortcut: 그늘진 두건의 초상을 빌린다, `FACES`에 등의 칸이 생기면 그것으로 바꾼다
+        // 얼굴이 없는 목소리라 그림은 쓰지 않는다. 그 자리에는 `lamps`를 그린다.
         Speaker::Lamp => ("등", (SHADOW + mood, 0xffb060)),
         Speaker::Boss(Place::Roof) => ("너새", (NEOSAE + mood, 0x5fa8a0)),
         Speaker::Boss(Place::Belfry) => ("당목", (DANGMOK + mood, 0xc08a4a)),
@@ -1330,7 +1357,11 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
     let at = Vec2::new((ui.size.x - size.x) / 2.0, ui.size.y - size.y - 20.0 * k);
     ui.frame(Style::Slab, at, size, 1.2 * k, Vec4::ONE);
     // 머그샷은 상자보다 조금 크게 두어 튀어나와 보인다.
-    portrait(ui, picture, turn, at + Vec2::new(36.0, -34.0) * k, 200.0 * k, 1.5 * k);
+    if line.who == Speaker::Lamp {
+        lamps(ui, at + Vec2::new(36.0, -34.0) * k, 200.0 * k, 1.5 * k, talk.ticks as f32 * DT);
+    } else {
+        portrait(ui, picture, turn, at + Vec2::new(36.0, -34.0) * k, 200.0 * k, 1.5 * k);
+    }
     if matches!((line.who, &world.players), (Speaker::One, [None, _]) | (Speaker::Two, [_, None])) {
         // 자리에 없는 짝은 제 얼굴이 아니라 허리의 등에 비친 그림자로 말한다.
         ui.rect(at + Vec2::new(36.0, -34.0) * k, Vec2::splat(200.0 * k), rgba(0x2a1c10, 0.55), 0.0);

@@ -41,6 +41,8 @@ const FRONT: [Vec3; 2] = [Vec3::new(-2.87, 0.0, 6.06), Vec3::new(-0.55, 0.0, 6.6
 /// 당목이 지고 나서와 싸우기 전에 둘이 떨어져 서는 거리와, 당목에게서 본 둘의 사이의 반(도).
 const KNELT: f32 = 4.4;
 const MET: f32 = 6.0;
+/// 진 반짝과 떨어져 서는 거리. 큰 몸을 앞에서 다 담는 눈이 둘의 앞에 들어간다.
+const BOWED: f32 = 7.8;
 const SIDE: f32 = 10.0;
 /// 침묵 속에서 두 등이 가물거리는 때. 1초 사이를 두어 눈이 부신 깜박임이 되지 않게 한다.
 const DIPS: [f32; 2] = [46.0, 106.0];
@@ -249,8 +251,9 @@ impl World {
     pub(crate) fn gather(&mut self) {
         let Some(b) = self.level.floor.as_ref().and_then(|f| f.boss.as_ref()) else { return };
         if matches!(b.kind, Place::Belfry | Place::Crystal) {
+            let stone = b.kind == Place::Crystal;
             self.seat_stone();
-            self.face_him(KNELT);
+            self.face_him(if stone { BOWED } else { KNELT });
             self.shots.clear();
             self.notices.retain(|n| !matches!(n.event, Event::Damage(_) | Event::Weak(_)));
             return self.film_fall();
@@ -285,12 +288,12 @@ impl World {
         self.film_fall();
     }
 
-    /// 진 반짝은 남쪽을 보고 앉는다. 그 앞에 둘이 설 만큼 홀의 벽에서 떨어져 앉힌다.
+    /// 진 반짝은 홀의 가운데를 길이로 보고 앉는다. 어깨와 눈이 벽에 걸리지 않게 홀의 벽에서 떨어져 앉힌다.
     fn seat_stone(&mut self) {
         let Some(floor) = self.level.floor.as_mut() else { return };
         let center = floor.stage.center;
         if let (Some(b), Some(c)) = (floor.boss.as_mut().filter(|b| b.kind == Place::Crystal), center) {
-            (b.pos.x, b.pos.z) = (b.pos.x.clamp(c.x - 30.0, c.x + 30.0), b.pos.z.clamp(c.z - 9.0, c.z + 5.0));
+            (b.pos.x, b.pos.z) = (b.pos.x.clamp(c.x - 30.0, c.x + 30.0), b.pos.z.clamp(c.z - 3.0, c.z + 3.0));
             b.prev_pos = b.pos;
         }
     }
@@ -302,7 +305,7 @@ impl World {
         let (at, center) = (b.pos, floor.stage.center.unwrap_or(b.home));
         let near = self.players.iter().flatten().map(|p| p.pos).next().unwrap_or(center);
         let first = match b.kind {
-            Place::Crystal if b.hp <= 0.0 => Vec3::Z * far,
+            Place::Crystal if b.hp <= 0.0 => Vec3::X * far * if at.x < center.x { 1.0 } else { -1.0 },
             Place::Crystal => near - at,
             _ => center - at,
         };
