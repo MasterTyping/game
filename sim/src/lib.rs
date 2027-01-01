@@ -1111,6 +1111,7 @@ impl World {
     fn step_talk(&mut self, inputs: [Input; 2]) -> bool {
         self.hand_over();
         keep::tale::perform(self);
+        keep::supper::perform(self);
         let Some(talk) = &mut self.talk else { return false };
         // 변신하다 말이 시작되면 말이 끝난 뒤까지 묶어 두지 않는다.
         self.players.iter_mut().flatten().for_each(|p| p.morph = 0);
@@ -1155,9 +1156,9 @@ impl World {
         for ((p, input), press) in self.players.iter().zip(inputs).zip(&mut presses) {
             let Some(p) = p else { continue };
             *press = input.jump && !p.held.jump || input.attack && !p.held.attack;
-            // 지하실의 토막은 건너뛰지 못한다. 대시도 다음 말로 넘긴다.
+            // 지하실의 토막과 밥상의 밤은 건너뛰지 못한다. 대시도 다음 말로 넘긴다.
             let dash = input.dash && !p.held.dash;
-            let whole = matches!(talk.scene, Scene::Cellar(_));
+            let whole = matches!(talk.scene, Scene::Cellar(_) | Scene::Supper);
             *press |= dash && whole;
             next |= *press;
             skip |= dash && !whole;

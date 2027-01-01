@@ -160,6 +160,9 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
 
 /// 대사 앞에 말없이 일이 벌어지는 틱: 눈금을 훑고, 장여가 맨 윗눈금 밑에 서고, 천이 흘러내리고, 무릎이 꺾이고, 줄을 보고, 들창을 민다.
 pub(crate) fn beat(scene: Scene, line: usize) -> Option<u32> {
+    if scene == Scene::Supper {
+        return Some(super::supper::beat(line));
+    }
     let Scene::Cellar(n) = scene else { return None };
     Some(match (n, line) {
         (0, 0) => 60,
@@ -589,6 +592,10 @@ impl World {
     pub fn fleshed(&self) -> bool {
         let woken = self.told.contains(&Scene::Cellar(1)) && !self.talk.as_ref().is_some_and(|t| t.scene == Scene::Cellar(1) && t.at() < HANDS);
         let left = self.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Cellar(_)) && !t.alone());
+        if self.place() == Place::Well {
+            // 마당의 상에 앉은 짝은 지하실에서 깨어나 먼저 올라온 그 사람이다.
+            return self.party.cleared.contains(&Place::Keep);
+        }
         self.room() == Some(CELLAR) && (left || woken) && !self.parted()
     }
 

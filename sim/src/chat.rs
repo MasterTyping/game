@@ -7,7 +7,7 @@ use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rpg::{Bubble, Event, WEAPONS};
 use crate::shop::{GALES, Gale};
-use crate::story::Speaker::{self, Boss, Keeper, One, Peddler, Princess, Seogi, Two};
+use crate::story::Speaker::{self, Boss, Gatekeeper, Greng, Keeper, One, Peddler, Princess, Seogi, Two};
 use crate::story::{Line, Scene, blush, cry, ease, say, shout, smile, tease, wonder};
 
 pub(crate) const CHAT_REACH: f32 = 2.4;
@@ -98,6 +98,8 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         MARU => VIGIL,
         NEOSAE => SUPPER,
         DANGMOK => TALLY,
+        Greng => MASON,
+        Gatekeeper => TURNED,
         _ => &[],
     }
 }
@@ -105,7 +107,7 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
 /// 지붕에서 내려와 우물 마당의 상머리에 선 너새.
 const SUPPER: &[Chat] = &[
     Chat {
-        when: |_| true,
+        when: |t| !t.contains(&Scene::Supper),
         lines: &[
             say(NEOSAE, "왔냐. 앉아서 한술 떠."),
             wonder(Two, "이 두 그릇은 아무도 손대지 않았습니다."),
@@ -127,6 +129,26 @@ const SUPPER: &[Chat] = &[
         lines: &[
             say(NEOSAE, "바닥 꺼지면 내가 고친다. 서 있지 말고 먹어."),
             say(Seogi, "그릇이 일곱이네요. 품삯은 그릇 수로 안 셈해요."),
+        ],
+    },
+    Chat { when: |t| t.contains(&Scene::Supper), lines: &[say(NEOSAE, "그물은 안 걷었어. 걷으라고 하지 마.")] },
+];
+
+/// 바닥의 문 곁에 앉은 그렝이. 첫 이야기는 밥상의 밤이 지나고 덮개가 열리면 먼저 꺼낸다(`well::step`).
+const MASON: &[Chat] = &[
+    Chat { when: |t| t.contains(&Scene::Supper), lines: &[ease(Greng, "해가 드는군. 고칠 데가 다 보여서 큰일일세.")] },
+    Chat { when: |t| t.contains(&Scene::Supper), lines: &[ease(Greng, "볕에 좀 탔네. 삼백 년이면 누구나 타지.")] },
+    Chat { when: |t| t.contains(&Scene::Supper), lines: &[say(Greng, "이 상, 다리 하나가 짧네. ...그냥 두지. 오늘은.")] },
+];
+
+/// 처음으로 상에 앉은 장여.
+const TURNED: &[Chat] = &[
+    Chat { when: |t| t.contains(&Scene::Supper), lines: &[ease(Gatekeeper, "이름을 부르셔도 됩니다. 이제 돌아볼 수 있습니다.")] },
+    Chat {
+        when: |t| t.contains(&Scene::Supper),
+        lines: &[
+            say(Gatekeeper, "떨어진 덮개를 뜯어, 밤새 다 같이 맨 위까지 계단을 놓았습니다."),
+            say(Gatekeeper, "끝의 문은 아직 널로 막혀 있습니다."),
         ],
     },
 ];

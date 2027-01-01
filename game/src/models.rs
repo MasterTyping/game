@@ -1550,6 +1550,10 @@ pub fn actors(
     if let Some(weather) = weather::of(world.place()) {
         weather::rain(&mut out, world, weather, alive);
     }
+    if let Some(shells) = world.asking().map(|_| 2).or_else(|| world.covering().map(|_| if world.calm { 2 } else { 4 })) {
+        // 마당에서 창으로 내다볼 때는 벽 안쪽의 두 겹이 내리지 않는다.
+        weather::pour(&mut out, shells);
+    }
     fruits(&mut out, world, time, t);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     folk.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
@@ -1615,6 +1619,9 @@ pub fn actors(
     only(&mut out, &world.level, world.room());
     // 회랑에서 내다보는 홀의 끝은 방보다 멀다.
     glass::gallery::rose(&mut out, world, alive);
+    if world.place() == Place::Well {
+        well::village(&mut out, world, time);
+    }
     (out, bones)
 }
 
@@ -1993,7 +2000,8 @@ fn player(
     body.change(out, pos - Vec3::Y * ground);
     // 동물이거나 두 손을 쓰는 동안에는 무기를 쥐지 않는다. 1P의 검은 그때 칼집에 있다.
     let busy = look.beast || look.palms || p.hook.is_some() || (i == 0 && world.level.crates.iter().any(|c| c.held));
-    let held = (!busy || i == 0 && !look.beast).then(|| model * skeleton.weapon(&look));
+    // 상에 앉으면 무기를 내려놓는다.
+    let held = (!animator.sit && (!busy || i == 0 && !look.beast)).then(|| model * skeleton.weapon(&look));
     // 몸이 도는 동안에는 공격이 무기를 따라 돌지 않게 몸 가운데서 나온다.
     let spinning = p.rolling || p.flip > 0 || p.grind.is_some_and(|g| g.flip != [0.0; 2]);
     let ring = held.filter(|_| !spinning && !busy).map_or(pos, |held| animator.mouth().map_or(held.transform_point3(RING), |at| pos + face * at));

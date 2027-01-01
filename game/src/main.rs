@@ -793,12 +793,20 @@ impl App {
         let passing = lantern::passing(&self.world);
         let rose = keep::cellar::rose(&self.world, &self.folk, 0.0);
         let mate = models::mate(&self.world);
+        let fed = self.world.fed();
         for (i, animator) in self.animators.iter_mut().enumerate() {
             animator.human = self.world.place().remade();
             animator.sag = sag;
+            animator.sit = self.world.supping().is_some() || self.world.shade().is_some_and(|s| s.pose == sim::folk::Pose::Sit) && self.world.players[i].is_none();
             animator.give = passing.map_or([(Vec3::ZERO, 0.0); 2], |p| p.1[i]);
             if let Some((hand, _, much)) = rose.filter(|_| i == 0) {
                 animator.give[0] = (hand, much);
+            }
+            if fed > 0.0 {
+                // 제 앞의 그릇을 두 손으로 감싼다.
+                let at = well::bowls()[1 - i] + Vec3::Y * 0.10;
+                let way = sim::keep::supper::seat(i).1;
+                animator.give = [1.0, -1.0].map(|s| (at + way.cross(Vec3::Y) * 0.15 * s - way * 0.04, fed));
             }
             if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
                 animator.tick(&self.casts[i], p, false, false);
@@ -1565,8 +1573,7 @@ fn main() {
     }
     // 확인용. `--place=Well --won=Belfry`: 그 층을 막 이기고 우물 마당으로 돌아온다. 앞의 층도 이긴 것으로 친다.
     if let Some(n) = asked("--won=").and_then(|p| sim::well::LEAVES.iter().position(|q| *q == p)) {
-        world.party.cleared.extend(&sim::well::LEAVES[..=n]);
-        sim::well::arrive(&mut world.level, sim::well::LEAVES[n], true);
+        sim::well::win(&mut world, n);
     }
     // 확인용. `--wand=6`: 모든 무기를 가지고 그 번호를 든 채로 시작한다.
     let wand = std::env::args().find_map(|a| a.strip_prefix("--wand=")?.parse().ok()).filter(|w| *w < sim::rpg::WEAPONS.len());

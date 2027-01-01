@@ -84,8 +84,8 @@ impl World {
             let last = party.cleared.remove(n);
             party.cleared.push(last);
         }
-        // 지하실의 토막은 끝까지 들어야 들은 것이다. 듣다 끄면 처음부터 다시 듣는다.
-        let unheard = |s: Scene| matches!(s, Scene::Cellar(_)) && self.talk.as_ref().is_some_and(|t| t.scene == s);
+        // 지하실의 토막과 밥상의 밤은 끝까지 들어야 들은 것이다. 듣다 끄면 처음부터 다시 듣는다.
+        let unheard = |s: Scene| matches!(s, Scene::Cellar(_) | Scene::Supper) && self.talk.as_ref().is_some_and(|t| t.scene == s);
         let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told: self.told.iter().copied().filter(|s| !unheard(*s)).collect(), place, floor, away };
         Save { version: VERSION, tick: self.tick, progress }
     }

@@ -63,7 +63,7 @@ pub const PARTS: &[(Shape, &str)] = &[
 ];
 
 /// 들창의 틈으로 내다보는 밤. 불가와 등불 말고는 거의 보이지 않는다.
-static NIGHT: Weather = Weather {
+pub static NIGHT: Weather = Weather {
     tone: Tone { low: [0.022, 0.026, 0.036], high: [0.095, 0.120, 0.165], key: [0.10, 0.13, 0.19], mist: [0.008, 0.011, 0.016], density: 0.0065, wet: 1.0 },
     sun: [0.40, 0.78, -0.48],
     far: 620.0,

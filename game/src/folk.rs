@@ -67,6 +67,7 @@ static CAST: [Kin; 5] = [
             (Act::Bow, include_str!("../assets/folk/jangyeo-bow.txt")),
             (Act::Kneel, include_str!("../assets/folk/jangyeo-kneel.txt")),
             (Act::Pull, include_str!("../assets/folk/jangyeo-lever.txt")),
+            (Act::Sit, include_str!("../assets/folk/jangyeo-sit.txt")),
         ],
     },
     Kin { who: Who::Dangmok, high: 1.4, shade: 2.6, lids: false, gaze: 0.87, sways: DANGMOK, acts: &[(Act::Kneel, include_str!("../assets/folk/dangmok-kneel.txt"))] },
@@ -458,7 +459,7 @@ impl Folk {
             self.wanted[KEEP] = world.place() == Place::Keep;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
             self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
-            self.wanted[Who::Greng as usize] = world.place() == Place::Keep;
+            self.wanted[Who::Greng as usize] = world.place() == Place::Keep || world.place() == Place::Well && world.party.cleared.contains(&Place::Keep);
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {
@@ -493,7 +494,13 @@ impl Folk {
         for (kin, actor) in CAST.iter().zip(&self.actors) {
             if let Some(a) = actor.as_ref().filter(|_| self.ready[kin.who as usize]) {
                 shadow(s.out, world, a.before.feet.lerp(a.now.feet, t) + Vec3::Y * kin.high, kin.shade);
+                let first = s.out.len();
                 a.draw(kin.who, s, t);
+                if world.place() == Place::Well && world.party.cleared.contains(&Place::Keep) {
+                    // 그렝이의 도르래는 두레박에 끼웠고, 장여의 빗장은 바닥의 문 곁에 세워 두었다.
+                    let drawn = s.out.split_off(first);
+                    s.out.extend(drawn.into_iter().filter(|i| ![Shape::GrengPulley as u32, Shape::JangyeoBar as u32].contains(&i.shape)));
+                }
             }
         }
     }
@@ -528,7 +535,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_all, 43);
+        assert_eq!(read_all, 44);
     }
 
     /// 정점마다 (도형, 딛는 발의 뼈를 따르는지, 지금 자리).

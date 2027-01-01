@@ -482,6 +482,21 @@ impl Skeleton {
         self.reach(&pose, "R", Vec3::new(0.13, -0.14, -0.08), Quat::from_rotation_x(-0.6) * Quat::from_rotation_y(0.6))
     }
 
+    /// 걸상에 걸터앉아 두 손을 무릎에 얹은 자세. 걸상의 높이는 0.46이다.
+    fn sitting(&self) -> Pose {
+        let mut pose = self.still(Clip::Idle, 0.0);
+        for (name, turn) in [("Spine", -0.24), ("Chest", -0.20), ("Head", 0.30)] {
+            let i = self.joint(name);
+            pose.turns[i] = Quat::from_rotation_x(turn) * self.joints[i].turn;
+        }
+        pose.hips = Vec3::new(0.0, self.seat(0.05), 0.0);
+        self.step(&mut pose, "L", self.sole(Vec3::new(-0.12, -0.41, -0.40)));
+        self.step(&mut pose, "R", self.sole(Vec3::new(0.11, -0.41, -0.33)));
+        let palm = Quat::from_mat3(&Mat3::from_cols(Vec3::Y, Vec3::NEG_X, Vec3::Z));
+        let pose = self.reach(&pose, "L", Vec3::new(-0.12, 0.10, -0.30), palm);
+        self.reach(&pose, "R", Vec3::new(0.12, 0.10, -0.30), Quat::from_rotation_y(FRAC_PI_2))
+    }
+
     /// 한 다리로 땅을 박차고 몸을 던진 자세. 오른손은 뒤로 끈다.
     fn darting(&self) -> Pose {
         let pose = self.still(Clip::Whirl, 22.0);
@@ -687,6 +702,7 @@ enum State {
     Crash,
     /// 무릎이 꺾여 한 손으로 땅을 짚었다.
     Sag,
+    Sit,
     /// 달리던 쪽을 거슬러 발을 버틴다.
     Skid,
     Dash,
@@ -929,6 +945,8 @@ pub struct Animator {
     pub human: bool,
     /// 등이 가물거려 무릎이 꺾였다.
     pub sag: bool,
+    /// 걸상에 앉아 있다.
+    pub sit: bool,
     /// 오른손과 왼손을 뻗을 자리(세상)와 뻗은 몫. 등을 내밀고 받는다.
     pub give: [(Vec3, f32); 2],
     /// 변신을 유지할 남은 틱.
@@ -999,6 +1017,7 @@ impl Animator {
             ball: Vec3::NEG_Z,
             human: false,
             sag: false,
+            sit: false,
         give: [(Vec3::ZERO, 0.0); 2],
             wild: 0,
             leap: 0.0,
@@ -1123,6 +1142,8 @@ impl Animator {
         } else if p.stun > 0 && p.ground.is_some() && speed > 1.0 {
             // 그물에 끌려간다. 발로 버티며 미끄러진다.
             State::Skid
+        } else if self.sit {
+            State::Sit
         } else if self.sag {
             State::Sag
         } else if speed < 1.0 && landing {
@@ -1171,6 +1192,7 @@ impl Animator {
                 skeleton.kneeling().mix(&skeleton.looped(Clip::Idle, 0.0), up)
             }
             State::Sag => skeleton.sagging(),
+            State::Sit => skeleton.sitting(),
             State::Skid => skeleton.still(Clip::Skid, 1.0 + (self.clock * 14.0).min(3.0)),
             State::Dash => skeleton.darting(),
             // 앞에서 맞으면 뒤로 젖혀지고, 뒤에서 맞으면 앞으로 엎어진다.

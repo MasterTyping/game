@@ -479,8 +479,8 @@ impl World {
     pub(crate) fn frame_talk(&mut self) {
         let Some(talk) = &self.talk else { return self.unfilm() };
         let (scene, waiting) = (talk.scene, talk.wait > 0);
-        if let Some(f) = crate::keep::tale::frame(scene, talk.at(), waiting) {
-            let own = crate::keep::AXIS[crate::keep::CELLAR];
+        let staged = crate::keep::tale::frame(scene, talk.at(), waiting).map(|f| (crate::keep::AXIS[crate::keep::CELLAR], f));
+        if let Some((own, f)) = staged.or_else(|| (scene == Scene::Supper).then(|| (Vec3::ZERO, crate::keep::supper::frame(talk.at(), talk.wait)))) {
             let key = Some((scene, None, Some((own + f.eye[1], Some(f.look[1].to_array())))));
             if self.cinema.framed != key {
                 self.cinema.framed = key;
@@ -601,7 +601,9 @@ impl World {
             Speaker::Two => 1,
             Speaker::Seogi | Speaker::Gatekeeper | Speaker::Greng if who != Speaker::Greng || self.folk.iter().any(|s| s.who == Who::Greng) => {
                 let who = match who { Speaker::Seogi => Who::Seogi, Speaker::Greng => Who::Greng, _ => Who::Jangyeo };
-                return self.folk.iter().find(|s| s.who == who).map(|s| Body { foot: s.feet, tall: 1.7, front: s.facing });
+                // 바위에 앉은 그렝이는 짐까지 지고도 선 사람보다 높다.
+                let tall = if who == Who::Greng && self.place() == Place::Well { 2.9 } else { 1.7 };
+                return self.folk.iter().find(|s| s.who == who).map(|s| Body { foot: s.feet, tall, front: s.facing });
             }
             _ => {
                 // 싸움의 앞뒤에는 식구가 아니라 보스로 서 있다.
