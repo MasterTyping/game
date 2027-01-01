@@ -79,8 +79,22 @@ static CAST: [Kin; 5] = [
         sways: BYEOTNWI,
         acts: &[(Act::Walk, include_str!("../assets/folk/byeotnwi-walk.txt")), (Act::Kneel, include_str!("../assets/folk/byeotnwi-kneel.txt"))],
     },
-    // shortcut: 서 있는 자세뿐이고 옷자락이 흔들리지 않는다, G 갈래가 `folk/greng-*.txt`와 흔들리는 관절을 더한다
-    Kin { who: Who::Greng, high: 1.4, shade: 2.6, lids: false, gaze: 0.87, sways: &[], acts: &[] },
+    Kin {
+        who: Who::Greng,
+        high: 1.4,
+        shade: 2.6,
+        lids: false,
+        gaze: 0.87,
+        sways: GRENG,
+        acts: &[
+            (Act::Walk, include_str!("../assets/folk/greng-walk.txt")),
+            (Act::Kneel, include_str!("../assets/folk/greng-kneel.txt")),
+            (Act::Measure, include_str!("../assets/folk/greng-measure.txt")),
+            (Act::Stamp, include_str!("../assets/folk/greng-stamp.txt")),
+            (Act::Pull, include_str!("../assets/folk/greng-pull.txt")),
+            (Act::Sit, include_str!("../assets/folk/greng-sit.txt")),
+        ],
+    },
 ];
 
 const SEOGI: &[Sway] = &[
@@ -161,6 +175,27 @@ const BYEOTNWI: &[Sway] = &[
     Sway { bone: "TrainL3", tip: [0.0, -0.5, 0.15], stiff: 80.0, damp: 7.0, most: 12.0 },
     Sway { bone: "Lamp", tip: [0.0, -0.25, 0.0], stiff: 60.0, damp: 3.0, most: 18.0 },
 ];
+/// 그렝이의 넝마와 앞치마, 등에 진 돌짐, 짐 끝에 걸린 등과 허리의 도르래.
+pub const GRENG: &[Sway] = &[
+    Sway { bone: "Cape1", tip: [0.0, -0.78, 0.11], stiff: 70.0, damp: 7.0, most: 12.0 },
+    Sway { bone: "Cape2", tip: [0.0, -0.59, 0.0], stiff: 70.0, damp: 7.0, most: 12.0 },
+    Sway { bone: "Cape3", tip: [0.0, -0.5, 0.0], stiff: 70.0, damp: 7.0, most: 12.0 },
+    Sway { bone: "SideR1", tip: [0.04, -0.7, 0.0], stiff: 70.0, damp: 7.0, most: 10.0 },
+    Sway { bone: "SideR2", tip: [0.0, -0.6, 0.0], stiff: 70.0, damp: 7.0, most: 10.0 },
+    Sway { bone: "SideL1", tip: [-0.06, -0.71, 0.0], stiff: 70.0, damp: 7.0, most: 10.0 },
+    Sway { bone: "SideL2", tip: [0.0, -0.6, 0.0], stiff: 70.0, damp: 7.0, most: 10.0 },
+    Sway { bone: "ApronR1", tip: [0.04, -0.69, -0.03], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "ApronR2", tip: [0.0, -0.55, 0.0], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "ApronL1", tip: [-0.04, -0.69, -0.03], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "ApronL2", tip: [0.0, -0.55, 0.0], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "SkirtR", tip: [0.08, -0.78, -0.16], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "Skirt2R", tip: [0.0, -0.6, 0.0], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "SkirtL", tip: [-0.06, -0.78, -0.16], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "Skirt2L", tip: [0.0, -0.6, 0.0], stiff: 90.0, damp: 8.0, most: 8.0 },
+    Sway { bone: "Load", tip: [0.0, 0.5, 0.25], stiff: 260.0, damp: 16.0, most: 3.0 },
+    Sway { bone: "Lamp", tip: [0.0, -0.35, 0.0], stiff: 60.0, damp: 2.5, most: 24.0 },
+    Sway { bone: "Pulley", tip: [0.0, -0.35, 0.0], stiff: 60.0, damp: 3.0, most: 18.0 },
+];
 /// 자세가 바뀔 때 섞는 틱. 허리를 굽히고 무릎을 꿇는 것은 더 천천히 한다.
 const FADE: u32 = 18;
 const SLOW: u32 = 30;
@@ -174,7 +209,7 @@ pub struct Kit {
     pub bones: Bones,
     acts: Vec<(Act, Pose)>,
     /// 왼발과 오른발을 앞에 둔 순간의 윗몸과 옷자락. 다리는 `walk`가 걸음마다 새로 놓는다.
-    gait: Option<[Pose; 2]>,
+    pub gait: Option<[Pose; 2]>,
 }
 
 pub fn kit(who: Who) -> &'static Kit {
@@ -238,7 +273,7 @@ const ROLL: &[Key] = &[k(0.0, 14.0, 0.0, 0.0), k(0.1, 0.0, 0.0, 0.0), k(0.36, 0.
 const LOW: f32 = 0.012;
 
 /// `far`m를 걸은 순간의 자세. 나아간 거리로만 걸음을 넘겨 발이 미끄러지지 않는다.
-fn walk(kit: &Kit, [left, right]: &[Pose; 2], far: f32) -> Pose {
+pub fn walk(kit: &Kit, [left, right]: &[Pose; 2], far: f32) -> Pose {
     let bones = &kit.bones;
     let rest = bones.place(&bones.rest());
     let at = |name: &str| rest[bones.find(name)].w_axis.truncate();
@@ -493,7 +528,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_all, 33);
+        assert_eq!(read_all, 43);
     }
 
     /// 정점마다 (도형, 딛는 발의 뼈를 따르는지, 지금 자리).

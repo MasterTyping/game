@@ -671,6 +671,9 @@ impl World {
         // 옮겨 다니는 무대에서는 그 단계의 자리에서 시작한다.
         if let Some((last, at)) = floor.camps.last_mut().zip(floor.stage.field(phase.max(1) as u32 - 1).filter(|_| phase > 0)) {
             *last = at.start();
+            if let Some(boss) = floor.boss.as_mut().filter(|b| b.kind == Place::Keep) {
+                duel::seat(boss, at);
+            }
         }
         floor.camp = floor.camps.len().checked_sub(1);
     }
@@ -1540,7 +1543,7 @@ pub(crate) mod tests {
     /// 어느 층의 보스든 진 틱부터 `FALL`틱 동안 화면에 남고, 들은 말이든 처음 듣는 말이든 그 뒤에 이어서 끝난다.
     #[test]
     fn every_boss_falls_on_screen() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Keep] {
             for told in [false, true] {
                 let mut w = arena(place, 9, &[0, 1]);
                 let press = Input { attack: true, jump: true, dash: true, ..Input::default() };

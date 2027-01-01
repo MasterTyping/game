@@ -155,7 +155,7 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
 
 /// 비출 것을 그 말이 끝날 때까지 놓지 않는지. 내민 종추와 당목의 얼굴이 한 화면에 든다.
 pub(crate) fn stays(scene: Scene, line: usize) -> bool {
-    scene == Scene::Won(Place::Belfry) && line == GIVE
+    scene == Scene::Won(Place::Belfry) && line == GIVE || scene == Scene::Won(Place::Keep) && line + 1 == crate::keep::tale::WON.len()
 }
 
 /// 대사 앞에 사람을 말없이 비추는 틱.
@@ -241,7 +241,7 @@ impl World {
     /// 진 너새의 말을 듣도록, 싸우느라 흩어진 둘을 화면이 쓰러지는 너새를 비추는 사이에 그 앞에 나란히 세운다. 방울에 싸인 사람은 꺼내고, 멈춘 세상에 걸려 있던 탄도 거둔다.
     pub(crate) fn gather(&mut self) {
         let Some(b) = self.level.floor.as_ref().and_then(|f| f.boss.as_ref()) else { return };
-        if b.kind == Place::Belfry {
+        if matches!(b.kind, Place::Belfry | Place::Keep) {
             self.face_him(KNELT);
             self.shots.clear();
             self.notices.retain(|n| !matches!(n.event, Event::Damage(_) | Event::Weak(_)));
@@ -264,7 +264,7 @@ impl World {
 
     /// 너새가 깨어나 말을 걸면, 층계 위에 겹쳐 선 둘을 그 앞으로 나와 세운다.
     pub(crate) fn meet(&mut self) {
-        if self.place() == Place::Belfry {
+        if matches!(self.place(), Place::Belfry | Place::Keep) {
             self.face_him(MET);
             return self.film_fall();
         }
@@ -277,7 +277,7 @@ impl World {
         self.film_fall();
     }
 
-    /// 당목에게서 `far`만큼 떨어진 판 위에 둘을 나란히 세우고 그가 둘을 보게 한다. 판의 가운데 쪽부터, 발밑이 단단하고 평평한 데를 고른다.
+    /// 당목이나 그렝이에게서 `far`만큼 떨어진 데에 둘을 나란히 세우고 그가 둘을 보게 한다. 판의 가운데 쪽부터, 발밑이 단단하고 평평한 데를 고른다.
     fn face_him(&mut self, far: f32) {
         let Some(floor) = self.level.floor.as_ref() else { return };
         let Some(b) = floor.boss.as_ref() else { return };
@@ -308,7 +308,7 @@ impl World {
         }
     }
 
-    /// 당목이 허리의 종추를 떼어 내민다. 말이 넘어가도 손은 내린 적이 없다.
+    /// 당목은 허리의 종추를, 그렝이는 도르래를 떼어 내민다. 말이 넘어가도 손은 내린 적이 없다.
     pub(crate) fn hand_over(&mut self) {
         let giving = self.talk.as_ref().is_some_and(|t| stays(t.scene, t.at()));
         if let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()).filter(|_| giving) {

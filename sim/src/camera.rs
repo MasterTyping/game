@@ -232,8 +232,10 @@ fn duel(place: Place) -> Shot {
         Place::Clock => Shot { back: 14.0, up: 14.5, ahead: 4.5, aim: 0.0, lens: 58.0, ..shot },
         // 빛줄기와 바닥의 꽃이 어디로 뻗는지 내려다본다.
         Place::Crystal | Place::Glass => Shot { up: 8.5, aim: 0.0, ..shot },
+        // 걸어 다니는 몸이라 높이 뜬 도둑보다 가까이서 본다.
+        Place::Keep => Shot { back: 13.5, up: 7.4, ahead: 6.0, lens: 65.0, ..shot },
         // 도는 섬의 바람기둥과 꽃무늬 뜰의 건너편까지 멀찍이 본다.
-        Place::Heart | Place::Throne | Place::Keep => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
+        Place::Heart | Place::Throne => Shot { back: 16.0, up: 8.0, ahead: 6.0, lens: 66.0, ..shot },
         // 너새의 손과 거기서 늘어진 줄이 위쪽 상태판 밑으로 내려오게 몸보다 위를 비추고, 돌단에 가리지 않게 내려다본다. 둘을 함께 담을 때 적은 높이를 지키는 것은 `ahead`가 0보다 작은 화면뿐이다.
         // 당목도 크고 무거운 몸이 옆모습으로 서야 하므로 같은 화면이다. 짝이 밟을 사슬 발판이 매듭의 자리에 든다.
         Place::Roof | Place::Belfry => Shot { back: 13.2, up: 9.0, ahead: -0.1, aim: 2.5, lens: 66.0, ..shot },
@@ -1093,7 +1095,9 @@ impl World {
             let Some(p) = &self.players[i] else { continue };
             // 옮겨 다니는 무대에서는 자리마다 화면이 다르다. 건너가는 동안에는 가야 할 자리를 보는 보통 화면이다.
             let here = duo.map_or(p.pos, |[a, b]| a.midpoint(b));
-            let field = || floor.filter(|f| !self.calm && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
+            // 그렝이가 걸어서 건너오는 동안은 그 자리의 화면 대신 오는 그를 본다.
+            let coming = floor.is_some_and(|f| f.place == Place::Keep && f.stage.held);
+            let field = || floor.filter(|f| !self.calm && !coming && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
             let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::belfry::porch::lead(self, i, view))).or_else(field);
             // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
@@ -1138,6 +1142,8 @@ impl World {
                         Some(_) if nest && beside.is_some() => Way::Hub(here + beside.unwrap_or_default() * 100.0),
                         // 너새는 사람의 바깥쪽에 서서 당긴다. 화면의 가운데에서 재면 그 등 뒤에서 보게 되므로 사람에게서 잰 쪽을 멀리 적는다.
                         Some(hub) if nest => Way::Hub(rival.map_or(hub, |foe| here + (hub.lerp(foe, NEST_LEAN) - here) * 100.0)),
+                        // 건너가는 사람은 다음 자리를, 먼저 닿은 사람은 다리로 오는 그를 마주 본다.
+                        Some(hub) if coming && f.stage.guide(here).is_none() => Way::Hub(rival.map_or(hub, |foe| here + (foe - here) * 100.0)),
                         // 옛 성에서 다음 자리로 건너는 동안은 길을 따라 본다. 앞만 눌러도 다리목에 닿는다.
                         Some(hub) => match Some(&f.stage).filter(|s| f.place == Place::Keep && self.players.iter().flatten().any(|p| p.active() && s.guide(p.pos).is_some())).and_then(|s| crate::keep::foot::road(s, here)) {
                             // 등지고 있었으면 홱 돌지 않고 조금씩 돌아선다.
@@ -1191,8 +1197,10 @@ impl World {
                     camera.knot = [goal, Vec3::ZERO];
                 }
                 // 너새는 키가 커서 가운데만 담으면 머리나 발이 판에 가린다.
-                let spots = [a, b, foe, middle + camera.knot[0], foe + Vec3::Y * 1.6, foe - Vec3::Y * 1.6];
-                Some(shown.embrace(around(&camera, middle), &spots[..if nest { 6 } else { 3 }]))
+                // 그렝이는 머리 위에 덮개돌까지 매달므로, 위쪽 판 밑으로 내려오게 그만큼 위를 담는다.
+                let keep = floor.is_some_and(|f| f.place == Place::Keep);
+                let spots = [a, b, foe, middle + camera.knot[0], foe + Vec3::Y * if keep { 3.0 } else { 1.6 }, foe - Vec3::Y * 1.6];
+                Some(shown.embrace(around(&camera, middle), &spots[..if nest || keep { 6 } else { 3 }]))
             } else if let ([Some(a), Some(b)], true, View::Chase { .. } | View::Side { .. }) = (pair, joint, shown) {
                 let middle = a.midpoint(b);
                 Some((middle, shown.wide(around(&camera, middle), b - a)))
@@ -1765,7 +1773,7 @@ mod tests {
     /// 보스와 싸우는 동안 사람과 보스가 모두 담기고, 보스가 순간 이동을 해도 화면은 천천히 돈다.
     #[test]
     fn duels_keep_the_boss_in_the_picture() {
-        for place in PLACES.into_iter().filter(|p| *p != Place::Hub) {
+        for place in PLACES.into_iter().filter(|p| *p != Place::Hub).chain([Place::Keep]) {
             for (people, calm) in [(1, false), (1, true), (2, false), (2, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -1773,6 +1781,8 @@ mod tests {
                 let floor = w.level.floor_mut();
                 let start = floor.stage.field(0).map_or(floor.boss.as_ref().unwrap().home.with_y(0.0) * Vec3::X - Vec3::X * 12.0, |f| f.start());
                 (0..people).for_each(|i| put(&mut w, i, start.x, 0.0, start.z + i as f32 * 2.0 - 1.0));
+                // 방에 처음 들어설 때 비추는 화면은 싸움에 앞선 일이다.
+                w.level.floor_mut().visited.fill(true);
                 w.cut_cameras();
                 let (mut all, mut lost, mut far) = (0, [0; 2], 0f32);
                 let on_road = |w: &World| w.players.iter().flatten().any(|p| w.level.floor.as_ref().is_some_and(|f| f.stage.guide(p.pos).is_some()));

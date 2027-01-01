@@ -112,6 +112,10 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
         // 맨 밑의 등이 갱의 속벽과 물을 비춘다. 이 층이 가는 데라 멀리서도 읽혀야 한다.
         glows.push(hall::Lamp { at: AXIS[room] + BOTTOM + Vec3::Y * 4.0, radius: 34.0, color: hex(EMBER) * 95.0, seed: 3.0 });
     }
+    if room == FOOT && let Some(b) = world.level.floor.as_ref().and_then(|f| f.boss.as_ref()) {
+        // 그렝이가 짐 끝에 걸고 다니는 등. 어두운 물 위에서 그의 몸과 발치가 어디서나 읽힌다.
+        glows.push(hall::Lamp { at: b.prev_pos.lerp(b.pos, t) + b.facing * 1.9 + b.facing.cross(Vec3::Y) * -1.2 + Vec3::Y * 2.2, radius: 9.0, color: hex(EMBER).lerp(Vec3::ONE, 0.35) * 9.0, seed: 7.0 });
+    }
     [court::mood, attic::mood, ring::mood, model::mood, cellar::mood, foot::mood][room](world, t, mood, glows);
 }
 

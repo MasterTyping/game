@@ -173,6 +173,10 @@ pub struct Moves {
     pub spin: [f32; 2],
     /// 줄이 끊긴 너새가 넘어졌다 일어나는 동작의 틱. 틈이 짧아지거나 길어져도 끝이 맞는다(`neosae::fall`).
     pub fell: f32,
+    /// 앞으로 걸은 거리(m). 물러나면 준다. 빠르면 보폭이 커지는 만큼 덜 센다.
+    pub far: f32,
+    /// 지고 나서 흐른 초.
+    pub down: f32,
 }
 
 /// 자세를 쌓는 손. 부르는 차례대로 덧돌린다.
@@ -348,7 +352,7 @@ impl Role {
             Role::Ari => ari::SWAYS,
             Role::Neosae => neosae_moves::SWAYS,
             Role::Dangmok => folk::DANGMOK,
-            Role::Greng => &[],
+            Role::Greng => folk::GRENG,
         }
     }
 
@@ -365,7 +369,7 @@ impl Role {
                 dangmok::pose(b, m, h);
                 crate::well::offer(b, h);
             }
-            Role::Greng => greng::pose(b, h),
+            Role::Greng => greng::pose(b, m, h),
         }
     }
 
@@ -546,7 +550,7 @@ impl Puppet {
         };
         let role = Role::of(b);
         let bones = troupe.of(role);
-        let scene = (b.act, b.dazed > 0, b.hp <= 0.0, talk, neosae::way(b));
+        let scene = (if role == Role::Greng { greng::scene(b) } else { b.act }, b.dazed > 0, b.hp <= 0.0, talk, neosae::way(b));
         let mut a = self.acting.take().filter(|a| a.role == role).unwrap_or_else(|| {
             let frame = Frame { pose: bones.rest(), yaw: yaw(b.facing), spin: [0.0; 2], lean: 0.0, slack: 0.0 };
             Acting { role, scene, ticks: b.ticks, from: frame.pose.clone(), fade: 0, hp: b.hp, dazed: b.dazed, at: b.pos, aim: b.facing, tips: vec![], thrown: vec![], moves: Moves::default(), now: frame.clone(), before: frame }
@@ -556,9 +560,11 @@ impl Puppet {
         let fell = neosae::fall(b, a.moves.fell);
         let daze = scene.4 == neosae::Way::Daze;
         let skip = fell > a.moves.fell + 2.0 || daze && b.dazed + 1 < a.dazed;
+        // 그렝이는 크고 느려 더 천천히 몸을 고쳐 잡는다.
+        let fade = if role == Role::Greng { greng::FADE } else { FADE };
         let fresh = scene != a.scene || b.ticks < a.ticks || daze && b.dazed > a.dazed;
         if fresh || skip {
-            (a.scene, a.from, a.fade) = (scene, a.now.pose.clone(), FADE);
+            (a.scene, a.from, a.fade) = (scene, a.now.pose.clone(), fade);
         }
         if fresh {
             a.moves.since = 0.0;
@@ -593,6 +599,9 @@ impl Puppet {
         let go = Quat::from_rotation_y(-heading) * if far || talk { Vec3::ZERO } else { moved / DT };
         m.go += (go - m.go) * 0.2;
         m.turn += (turn / DT - m.turn) * 0.3;
+        // 걷는 것보다 빠르면 보폭도 커진다. 그러지 않으면 큰 몸이 종종걸음을 친다.
+        m.far -= go.z * DT / (go.z.abs() / 3.0).sqrt().max(1.0);
+        m.down = if b.hp > 0.0 { 0.0 } else { m.down + DT };
         // 번쩍임은 눈을 위해 드물게 하지만, 몸은 맞을 때마다 움찔한다. 지키는 동안에는 버틴다.
         let hit = if b.guard { 0.0 } else { ((a.hp - b.hp) / HEAVY).clamp(0.0, 1.0).sqrt() };
         let hit = if burst || b.dazed > a.dazed { 1.0 } else { hit };
@@ -608,7 +617,7 @@ impl Puppet {
         }
         if a.fade > 0 {
             a.fade -= 1;
-            let t = 1.0 - a.fade as f32 / FADE as f32;
+            let t = 1.0 - a.fade as f32 / fade as f32;
             let t = t * t * (3.0 - 2.0 * t);
             let mixed = a.from.mix(&pose, t);
             // 무릎을 굽힌 자세끼리 각도로 섞으면 디딘 발이 지붕에 묻힌다. 묻힌 만큼 몸을 든다.
@@ -786,6 +795,12 @@ mod tests {
     fn dangmok_moves_smoothly() {
         // 긴 망치의 끝이 멀리 간다.
         smooth(Place::Belfry, 0..12, 1.3);
+    }
+
+    #[test]
+    fn greng_moves_smoothly() {
+        // 긴 곱자의 끝과 등의 짐이 멀리 간다.
+        smooth(Place::Keep, 0..20, 0.9);
     }
 
     #[test]
