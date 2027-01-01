@@ -746,8 +746,8 @@ fn stature(kind: Place, beaten: bool) -> (f32, f32) {
         Place::Roof => (3.6, 1.8),
         // 당목은 1.4 위다.
         Place::Belfry => (if beaten { 2.8 } else { 3.9 }, 1.4),
-        // 그렝이의 원점은 땅에서 몸의 반지름만큼 위다.
-        Place::Keep => (2.6, crate::keep::foot::STANCE),
+        // 그렝이의 원점은 땅에서 몸의 반지름만큼 위다. 지고 나면 무릎을 꿇는다.
+        Place::Keep => (if beaten { 2.6 } else { 3.6 }, crate::keep::foot::STANCE),
         _ if beaten => (3.2, 1.6),
         _ => (4.6, 2.3),
     }

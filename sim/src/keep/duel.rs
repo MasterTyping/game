@@ -3,16 +3,17 @@
 
 use glam::{Quat, Vec3};
 
-use crate::boss::{Arena, Beat, Boss, HazardKind, Prop, PropKind, Touch};
+use crate::boss::{Arena, Beat, Boss, Hazard, HazardKind, Prop, PropKind, Touch};
 use crate::castle::Floor;
 use super::{FOOT, tale};
+use crate::tale::HANDS;
 use crate::heart;
 use crate::heart::act::{BOLT as LINE, FEINT, FLOOD, GEARS as ROLL, HAIL, LOCK, MEDLEY, PAIR, RETREAT, RUSH, SOB as NAILS, SPIRAL, STOMP as TAMP, SWEEP as CHIP, THROW, WIND_UP};
 use crate::heart::{MARBLE, MARBLES, NOTICE, perform as played, toss, turned};
 use crate::arena::{Field, Stage};
 use crate::level::{Level, Look};
 use crate::rpg::{Element, Event};
-use crate::{DT, RADIUS, World, clock, crystal, garden};
+use crate::{DT, RADIUS, World, clock, crystal};
 
 /// 자리를 옮기는 중과 숨을 고르며 걷는 중. 단계와 상관없이 같은 번호다.
 pub const CHANGE: u32 = heart::act::CHANGE;
@@ -36,7 +37,7 @@ const TRIP: u32 = 170;
 /// 한 틱에 걷는 거리: 싸우며 다가갈 때, 다음 자리로 건너갈 때, 지게를 앞세워 밀 때.
 const WALK: f32 = 0.05;
 const STRIDE: f32 = 0.085;
-pub(crate) const CHARGE: f32 = 0.30;
+pub(crate) const CHARGE: f32 = 0.25;
 /// 자리를 옮기기 전에 바닥을 두드리고 다리가 다 내려올 때까지 기다리는 틱.
 const BRIDGED: u32 = 130;
 /// 곱자의 발이 몸의 앞으로 나간 거리.
@@ -55,7 +56,7 @@ const PATIENT: u32 = 180;
 /// 덮개돌을 끌어 올리는 틱, 아무도 풀지 못하면 내려놓는 틱, 줄에 묶인 틱.
 pub const HAULED: u32 = 45;
 const TIRED: u32 = 900;
-const BOUND: u32 = 240;
+pub const BOUND: u32 = 240;
 /// 돌림 추가 도는 말뚝은 발치에 박혀 있어, 사람에게 떨어진 돌보다 이만큼 낮다.
 const STAKE: f32 = 0.95;
 /// 땅에 묻혀 있는 자리.
@@ -120,6 +121,9 @@ pub struct Works {
     held: [u32; 2],
 }
 
+/// 도르래를 내주고 난 뒤.
+pub const GIVEN: u32 = HANDS + 1;
+
 /// 몸으로 하는 일. 규칙은 그동안 그를 세워 두고, 그림은 여기서 자세를 고른다.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Move {
@@ -180,8 +184,14 @@ pub fn shoving(b: &Boss) -> Option<(f32, bool)> {
 }
 
 /// 지게에서 빠져 날아오른 돌인지. 아니면 갱의 비계에서 떨어지는 것이다.
-pub fn thrown(h: &crate::boss::Hazard, b: &Boss) -> bool {
-    h.kind == HazardKind::Rock && h.size != 0.95 && (h.size != crystal::SEED || b.act == MEDLEY || b.over.iter().any(|o| o.act == MEDLEY))
+pub fn thrown(h: &Hazard) -> bool {
+    h.kind == HazardKind::Rock && h.size != 0.95 && h.size != crystal::SEED
+}
+
+/// 돌림 추가 돈 각도(라디안). 추가 가리키는 쪽과 그 맞은쪽으로 돌조각이 튄다.
+pub fn whirled(b: &Boss, n: usize) -> f32 {
+    let acts = [(b.act, b.ticks)].into_iter().chain(b.over.iter().map(|o| (o.act, o.ticks)));
+    acts.filter(|a| a.0 == SPIRAL).map(|a| a.1).next().unwrap_or(0) as f32 * if n.is_multiple_of(2) { 0.023 } else { -0.023 }
 }
 
 /// 줄 끝의 추가 도는 말뚝인지. 아니면 지게에서 떨어진 돌이다.
@@ -194,6 +204,9 @@ pub(crate) fn level(l: &mut Level) {
     let blocks = (0..MOST * 2).map(|_| l.wall(Vec3::Y * SUNK - size, Vec3::Y * SUNK + size, Look::Stage)).collect();
     let floor = l.floor_mut();
     floor.fort.duel.blocks = blocks;
+    // 옛 섬에 열리던 과일은 이 물 위에 어울리지 않는다.
+    l.fruits.clear();
+    let floor = l.floor_mut();
     let Some((b, field)) = floor.boss.as_mut().zip(floor.stage.field(0)) else { return };
     seat(b, field);
 }
@@ -214,6 +227,10 @@ pub(crate) fn step(w: &mut World) {
     let Some(b) = &mut floor.boss else { return };
     let phase = b.phase;
     let alive = b.hp > 0.0;
+    if b.act == HANDS {
+        // 말이 끝나면 도르래는 받은 사람의 것이다.
+        b.act = GIVEN;
+    }
     let (fighting, moving) = (b.awake && alive, b.act == CHANGE && b.phase > 0);
     if fighting && moving {
         b.mark = road(&floor.stage, b.pos);
@@ -377,7 +394,6 @@ pub(crate) fn slump(b: &mut Boss) {
 }
 
 pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
-    a.land(PropKind::Bale, 2, 720);
     crystal::land(a);
     clock::machines(a);
     stones(a);
@@ -579,8 +595,8 @@ fn perform(b: &Boss, a: &mut Arena, act: u32, level: u32, t: u32) -> bool {
             // 하나씩 걸러 남아 쳐 보낼 돌이 되고 나머지는 부서진다. 사람마다 돌아가며 머리 위로 던진다.
             if let Some(n) = hurled(t, level) {
                 let at = a.stage.land(a.prey[n as usize % a.prey.len()], 1.5);
-                let whole = [garden::LAST_SEED, clock::BOMB_SEED, crystal::SEED][(n / 2) as usize % 3];
-                let size = if n % 2 == 1 { 0.9 } else if act == MEDLEY { whole } else { MARBLES[b.form().min(2) as usize].0 };
+                let kind = if act == MEDLEY { n / 2 % 3 } else { b.form().min(2) };
+                let size = if n % 2 == 1 { 0.9 } else { MARBLES[kind as usize].0 };
                 a.rock(at, size, 55);
             }
             t > 24 + 68 * level + 20

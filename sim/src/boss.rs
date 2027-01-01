@@ -1539,7 +1539,7 @@ pub(crate) mod tests {
     /// 어느 층의 보스든 진 틱부터 `FALL`틱 동안 화면에 남고, 들은 말이든 처음 듣는 말이든 그 뒤에 이어서 끝난다.
     #[test]
     fn every_boss_falls_on_screen() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Keep] {
             for told in [false, true] {
                 let mut w = arena(place, 9, &[0, 1]);
                 let press = Input { attack: true, jump: true, dash: true, ..Input::default() };

@@ -763,7 +763,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             Place::Garden if boss.hp > 0.0 => garden::omen(out, boss, at),
             Place::Clock => clock::omen(out, boss, &floor.stage, at),
             Place::Crystal => crystal::omen(out, boss, at, time),
-            Place::Heart | Place::Keep => heart::omen(out, boss, &floor.stage, at, time),
+            Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
+            Place::Keep => crate::greng::omen(out, boss, floor, at, time),
             Place::Throne => throne::omen(out, boss, &floor.stage, at, time),
             Place::Belfry => crate::dangmok::omen(out, boss, &floor.stage, at),
             _ => {}
@@ -772,6 +773,10 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     let low = |h: &&Hazard| matches!(h.kind, HazardKind::Ring | HazardKind::Wave);
     for h in floor.hazards.iter().filter(low).chain(floor.hazards.iter().filter(|h| !low(h))) {
         let at = h.prev_pos.lerp(h.pos, t);
+        // 석공이 다루는 돌과 쇠못과 먹줄.
+        if floor.place == Place::Keep && crate::greng::hazard(out, h, at, (floor, time, t)) {
+            continue;
+        }
         // 노래의 음표는 어느 모습에서나 음표이고, 오는 줄마다 빛깔이 다르다.
         let song = floor.place == Place::Throne && h.kind == HazardKind::Orb && h.wait > 0;
         let look = if song { Danger::Note } else { look };
@@ -847,6 +852,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         } else if sim::garden::nest::net(prop) && let Some(boss) = &floor.boss {
             let hand = puppet.hand(troupe, boss, t).unwrap_or(boss.pos);
             garden::nest::bundle(out, prop, at, (boss, hand), &floor.stage, t);
+        } else if floor.place == Place::Keep {
+            crate::greng::prop(out, prop, at, floor, time);
         } else if floor.place != Place::Belfry || !belfry::dial::prop(out, prop, at, time, floor.boss.as_ref().is_some_and(|b| b.dazed > 0)) {
             made(out, prop, at, time, middle);
         }
@@ -871,7 +878,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         } else {
             puppet.draw(troupe, &mut Stage { out, bones }, boss, t, time);
         }
-        if boss.guard && boss.hp > 0.0 {
+        if boss.guard && boss.hp > 0.0 && floor.place != Place::Keep {
             // 지키는 동안 도는 두 겹의 고리
             // 당목이 조인 것은 청동판이라 놋쇠빛이다.
             let color = hex(if floor.place == Place::Belfry { 0xd8903a } else { 0xcdb8ff });
@@ -902,7 +909,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
 
 /// 층마다 다른 위험한 것의 생김새. 맞는 크기는 같다.
 #[derive(Clone, Copy, PartialEq)]
-enum Danger {
+pub enum Danger {
     Leaf,
     Cog,
     Shard,
@@ -1108,7 +1115,7 @@ fn shards(rig: &mut Rig, at: Vec3, seed: u32) {
 }
 
 /// 바닥을 한쪽으로 쓸고 가는 물결. 맞는 폭 그대로다.
-fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32) {
+pub fn swell(out: &mut Vec<Instance>, h: &Hazard, at: Vec3, look: Danger, color: u32) {
     let long = h.way.length() * 2.0;
     // 앞(+x)이 나아가는 쪽이다.
     let ahead = Quat::from_rotation_y((-h.vel.z).atan2(h.vel.x));

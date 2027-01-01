@@ -155,7 +155,7 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
 
 /// 비출 것을 그 말이 끝날 때까지 놓지 않는지. 내민 종추와 당목의 얼굴이 한 화면에 든다.
 pub(crate) fn stays(scene: Scene, line: usize) -> bool {
-    scene == Scene::Won(Place::Belfry) && line == GIVE
+    scene == Scene::Won(Place::Belfry) && line == GIVE || scene == Scene::Won(Place::Keep) && line + 1 == crate::keep::tale::WON.len()
 }
 
 /// 대사 앞에 사람을 말없이 비추는 틱.
@@ -308,7 +308,7 @@ impl World {
         }
     }
 
-    /// 당목이 허리의 종추를 떼어 내민다. 말이 넘어가도 손은 내린 적이 없다.
+    /// 당목은 허리의 종추를, 그렝이는 도르래를 떼어 내민다. 말이 넘어가도 손은 내린 적이 없다.
     pub(crate) fn hand_over(&mut self) {
         let giving = self.talk.as_ref().is_some_and(|t| stays(t.scene, t.at()));
         if let Some(b) = self.level.floor.as_mut().and_then(|f| f.boss.as_mut()).filter(|_| giving) {

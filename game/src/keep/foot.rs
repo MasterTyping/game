@@ -1,7 +1,9 @@
 //! 방5 "밑둥"의 모습. 자리와 규칙은 `sim::keep::foot`과 옛 `heart::isles`, 모형은 `assets/scans/kee_foot.py`가 정한다. 싸움이 세우는 턱도 여기서 그린다.
 // shortcut: 네 자리 모두 기둥 위의 돌판이고 저수조의 벽은 아성의 벽을 키운 것이다, F 갈래가 `kee_foot`의 모형으로 바꾼다
 
-use glam::Vec3;
+use std::f32::consts::TAU;
+
+use glam::{Quat, Vec3};
 use sim::World;
 use sim::heart::isles::{SHORE, WIND};
 use sim::keep::duel::LINED;
@@ -11,9 +13,11 @@ use sim::level::Switch;
 use super::paved;
 use crate::glass::{along, facing, pillar};
 use crate::hall::{Lamp, Mood};
-use crate::models::instance;
+use crate::fx;
+use crate::models::{hex, instance, random};
 use crate::render::{Instance, PLAIN};
 use crate::roof::put;
+use crate::sound::{BELL, IRON, Note, TAIKO, WIND as HISS, WOOD};
 use crate::shapes::Shape::{self, *};
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
@@ -90,9 +94,53 @@ pub const SOUNDS: [super::Sound; 8] = [super::QUIET; 8];
 pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
 
 /// 그렝이와의 싸움이 알리는 일(`Event::Cue(48 + n)`)의 소리와 빛. G 갈래의 것이다.
-pub const DUEL: [super::Sound; 8] = [super::QUIET; 8];
+pub const DUEL: [super::Sound; 8] = [
+    // 곱자의 쇠 발이 돌을 내리친다.
+    (0.6, &[Note::new(&TAIKO, 0.0, 0.5, 78.0, 44.0, 0.8), Note::new(&IRON, 0.0, 0.5, 620.0, 590.0, 0.5), Note::new(&WOOD, 0.02, 0.2, 140.0, 90.0, 0.5)]),
+    // 쇠가 돌 위를 긁는다.
+    (0.4, &[Note::new(&HISS, 0.0, 0.35, 1500.0, 2100.0, 0.5), Note::new(&HISS, 0.3, 0.35, 2000.0, 1400.0, 0.5), Note::new(&IRON, 0.0, 0.3, 940.0, 1010.0, 0.2), Note::new(&IRON, 0.3, 0.3, 1000.0, 920.0, 0.2)]),
+    // 먹줄이 퉁겨진다. 팽.
+    (0.5, &[Note::new(&WOOD, 0.0, 0.12, 420.0, 300.0, 0.6), Note::new(&BELL, 0.0, 0.5, 196.0, 185.0, 0.6), Note::new(&HISS, 0.0, 0.2, 1800.0, 700.0, 0.3)]),
+    // 돌턱이 물을 머금고 밀려 올라온다.
+    (0.5, &[Note::new(&TAIKO, 0.0, 0.7, 42.0, 58.0, 0.7), Note::new(&HISS, 0.0, 0.7, 220.0, 420.0, 0.5), Note::new(&WOOD, 0.45, 0.25, 96.0, 70.0, 0.5)]),
+    // 온몸으로 턱을 들이받는다.
+    (0.65, &[Note::new(&TAIKO, 0.0, 0.9, 66.0, 34.0, 1.0), Note::new(&WOOD, 0.02, 0.35, 120.0, 64.0, 0.7), Note::new(&IRON, 0.05, 0.4, 310.0, 280.0, 0.4), Note::new(&WOOD, 0.24, 0.3, 90.0, 58.0, 0.4)]),
+    // 물림쇠가 떨어져 도르래가 멎는다.
+    (0.5, &[Note::new(&IRON, 0.0, 0.18, 480.0, 450.0, 0.6), Note::new(&IRON, 0.11, 0.3, 360.0, 340.0, 0.6), Note::new(&WOOD, 0.12, 0.25, 130.0, 92.0, 0.5)]),
+    // 덮개돌이 내려앉는다.
+    (0.7, &[Note::new(&HISS, 0.0, 0.3, 900.0, 300.0, 0.3), Note::new(&TAIKO, 0.16, 1.2, 52.0, 28.0, 1.0), Note::new(&WOOD, 0.18, 0.5, 84.0, 48.0, 0.7), Note::new(&HISS, 0.3, 0.9, 260.0, 120.0, 0.3)]),
+    // 짐에서 돌 하나가 풀려 나간다.
+    (0.35, &[Note::new(&WOOD, 0.0, 0.2, 170.0, 120.0, 0.6), Note::new(&HISS, 0.03, 0.35, 380.0, 760.0, 0.4)]),
+];
 
-pub fn struck(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
+/// 그 일이 난 자리에서 튀는 돌조각과 먼지. 60틱 안에 걷힌다.
+pub fn struck(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
+    use crate::greng::DUST;
+    if age >= 50.0 {
+        return;
+    }
+    // (먼지의 수, 퍼지는 거리, 먼지의 크기, 돌조각의 수와 크기, 불티의 수와 빠르기)
+    let (puffs, far, size, chips, sparks) = match n {
+        0 => (10, 2.4, 1.3, (9, 0.20), (14, 5.0)),
+        1 => (5, 1.0, 0.9, (0, 0.0), (10, 3.5)),
+        3 => (9, 1.6, 1.3, (6, 0.18), (0, 0.0)),
+        4 => (14, 3.0, 1.9, (18, 0.30), (8, 5.0)),
+        5 => (6, 1.0, 1.0, (4, 0.14), (12, 4.0)),
+        6 => (20, 4.6, 2.4, (16, 0.32), (0, 0.0)),
+        7 => (4, 0.8, 1.0, (4, 0.14), (0, 0.0)),
+        // 먹줄의 먹가루는 줄을 따라 `greng::line`이 그린다.
+        _ => return,
+    };
+    let p = age / 50.0;
+    for k in 0..puffs {
+        let luck = random(seed.wrapping_add(k * 13));
+        let way = Quat::from_rotation_y((k as f32 + luck) * TAU / puffs as f32) * Vec3::X;
+        let spot = at + way * far * (0.25 + 0.75 * luck) * (1.0 - (1.0 - p).powi(3)) + Vec3::Y * (0.2 + 0.9 * p * luck);
+        fx::puff(out, spot, size * (0.8 + 0.4 * luck), hex(DUST), (seed.wrapping_add(k), p));
+    }
+    fx::rubble(out, at, age, chips, 0x8a7a64, seed);
+    fx::sparks(out, at, age, sparks, seed);
+}
 
 /// 사람이 디디는 이 방의 모형. 발밑에 그림이 있는지 재는 시험이 읽는다.
 #[cfg(test)]
