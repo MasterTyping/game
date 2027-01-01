@@ -317,13 +317,16 @@ pub fn floorboards(out: &mut Vec<Instance>, c: Vec3, [hole, r]: [f32; 2]) {
     out.push(instance(Cylinder, c - Vec3::Y * 0.16, Quat::IDENTITY, Vec3::new(2.0 * r, 0.06, 2.0 * r), hex(0x2a221b).extend(1.0), PLAIN));
     for row in 0..(2.0 * r / wide) as u32 {
         let z = -r + wide * (row as f32 + 0.5);
-        let half = (r * r - z * z).max(0.0).sqrt();
-        let mut x = -half + long * random(row * 7 + 3) * 0.5;
-        while x < half {
-            if x.hypot(z) > hole {
-                put(out, SteBoard, c + Vec3::new(x, -0.03 * random(row * 13 + x.abs() as u32), z), Quat::IDENTITY, Vec3::splat(SIZE).with_x(SIZE * 0.995));
+        let half = (r * r - z * z).max(0.0).sqrt() + 0.15;
+        let mut from = -half - long * random(row * 7 + 3) * 0.8;
+        while from < half {
+            // 줄의 두 끝에서는 둥근 가장자리에 맞추어 자른다.
+            let [a, b] = [from.max(-half), (from + long).min(half)];
+            let x = (a + b) / 2.0;
+            if x.hypot(z) > hole - (b - a) / 2.0 {
+                put(out, SteBoard, c + Vec3::new(x, -0.03 * random(row * 13 + x.abs() as u32), z), Quat::IDENTITY, Vec3::splat(SIZE).with_x(SIZE * 0.995 * (b - a) / long));
             }
-            x += long;
+            from += long;
         }
     }
 }
