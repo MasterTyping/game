@@ -1706,6 +1706,26 @@ pub enum Shape {
     // 방0 먹줄 마당 (Cou)
     // 방1 천장 위 (Att)
     // 방2 갈라진 고리 (Rin)
+    RinLeaf,
+    RinTread,
+    RinFrame,
+    RinPost0,
+    RinPost1,
+    RinWinch0,
+    RinWinch1,
+    RinDrum,
+    RinPawl,
+    RinChain,
+    RinNiche,
+    RinPier,
+    RinSeat,
+    RinPane,
+    RinBent,
+    RinRoof,
+    RinSide0,
+    RinSide1,
+    RinHouse,
+    RinLights,
     // 방3 모형 성 (Mod)
     // 방4 지하실 (Cel)
     // 방5 밑둥 (Foo)

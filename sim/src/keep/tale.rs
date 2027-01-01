@@ -134,6 +134,7 @@ pub const MARKS: Vec3 = Vec3::new(-101.6, 1.7, -18.15);
 pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
     match (scene, line) {
         (Scene::Sight(Place::Keep, 0), 0) => Some((super::spot(ATTIC, super::attic::HOLE[1], super::attic::HOLE[0], super::attic::FLOOR + 6.0), Some([17.0, 0.3, 0.95]))),
+        (Scene::Sight(Place::Keep, 1), 0) => Some((super::ring::CASTLE + Vec3::Y * 12.0, None)),
         (Scene::Cellar(0), 0) => Some((AXIS[CELLAR] + MARKS - Vec3::Z * 0.5, Some([2.0, 0.25, 0.04]))),
         _ => None,
     }
@@ -177,7 +178,7 @@ fn seen(w: &World, n: usize, feet: Vec3) -> bool {
     let (r, a) = polar(room, feet).into();
     match n {
         0 => room == ATTIC && off.y > 60.0 && (186.0..198.0).contains(&a),
-        1 => room == RING && r > 48.0 && off.z < -28.0,
+        1 => room == RING && r > 48.0 && off.z < -35.0,
         2 | 4 => room == MODEL && (72.0..80.0).contains(&off.x) && off.z > -2.0,
         _ => room == CELLAR && off.y < 0.5 && off.x > -52.0 && !w.level.floor.as_ref().is_some_and(|f| f.fort.cellar.back),
     }

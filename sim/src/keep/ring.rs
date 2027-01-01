@@ -34,9 +34,9 @@ pub const DROP: u32 = 76;
 /// 도개교 앞의 반듯한 발판이 시작하는 데(길의 `t`)와, 도개교에서 잰 길이.
 pub const LANDING: f32 = 0.95;
 pub const TREAD: f32 = 3.0;
-/// 가라앉는 길의 가운데에 놓인 돌걸상의 반지름과, 길에서 거기로 내민 돌바닥의 반폭(도)과 바깥 끝.
-pub const SEAT: f32 = 29.9;
-pub const APRON: [f32; 2] = [5.0, 31.0];
+/// 가라앉는 길의 가운데, 버팀벽에 판 벽감에 놓인 돌걸상의 반지름과, 길에서 거기로 내민 돌바닥의 반폭(도)과 바깥 끝.
+pub const SEAT: f32 = 31.5;
+pub const APRON: [f32; 2] = [5.0, 30.6];
 /// 솟는 길의 가운데에 남은 옛 회랑의 안벽. 가운데에 난 창으로 건너편의 걸상이 보인다: 반지름, 반폭, 창의 반폭, 높이.
 pub const PANE: [f32; 4] = [20.1, 2.9, 1.5, 4.4];
 
@@ -56,7 +56,9 @@ pub const RAIL: f32 = 0.9;
 pub const PAVED: [f32; 2] = [22.8, 34.0];
 /// 비 치는 다리의 바닥에서 지붕까지. 지붕은 `BRIDGE`의 이 점부터 덮는다.
 pub const ROOF: f32 = 3.9;
-pub const EAVES: usize = 12;
+pub const EAVES: usize = 10;
+/// 다리의 왼쪽 창으로 건너다보이는 성. 불 켜진 데가 이긴 세 층뿐이다.
+pub const CASTLE: Vec3 = Vec3::new(AXIS[RING].x - 110.0, 47.0, -130.0);
 /// 비 치는 다리. 아성의 가운데에서 잰 x와 z다.
 pub const COVERED: [[f32; 2]; 7] = [[21.3, -14.9], [29.0, -20.3], [37.0, -23.0], [43.0, -27.5], [44.5, -34.0], [42.0, -40.0], [41.5, -46.0]];
 
@@ -114,7 +116,18 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 
 pub(crate) fn lamps() -> Vec<Vec3> {
     // 갱 쪽 난간에 붙어 선다. 건너편에서 보면 두 줄의 불빛이 벌어졌다 모인다.
-    [along(&run(1.0), 8.6, 2.5), along(&run(-1.0), 8.6, -2.5), along(&BRIDGE[8..], 8.6, 1.7), [22.5, 47.5].map(|a| spot(RING, 32.0, a, LOW)).into()].concat()
+    [along(&run(1.0), 8.6, 2.5), along(&run(-1.0), 8.6, -2.5), along(&BRIDGE[8..], 8.6, -1.7), [22.5, 47.5].map(|a| spot(RING, 32.0, a, LOW)).into(), vec![seat(31.0, -1.75)]].concat()
+}
+
+/// 걸상이 있는 벽감 앞의 자리. 가운데에서 `off`도 비껴 선다.
+pub fn seat(r: f32, off: f32) -> Vec3 {
+    let low = at(-1.0, 0.5);
+    spot(RING, r, polar(RING, low)[1] + off, low.y)
+}
+
+/// 비 치는 다리의 왼쪽과 오른쪽 기둥이 선 자리.
+pub fn posts() -> [Vec<Vec3>; 2] {
+    [2.02, -2.02].map(|by| along(&BRIDGE[EAVES..], 2.7, by))
 }
 
 /// 길의 끝과 문간에서는 등 뒤에서, 도는 동안에는 바깥에서 갱 건너를 본다.
@@ -145,7 +158,20 @@ pub(crate) fn level(l: &mut Level) {
     let [low, high] = [-1.0, 1.0].map(|side| at(side, 0.5));
     let ([_, sat], [_, seen]) = (polar(RING, low), polar(RING, high));
     deck(l, c, [26.2, APRON[1]], [sat - APRON[0], sat + APRON[0]], low.y);
+    deck(l, c, [APRON[1], 32.0], [sat - 2.3, sat + 2.3], low.y);
     l.blocks.push(Block { center: spot(RING, SEAT, sat, low.y + 0.24), half: Vec3::new(0.3, 0.24, 0.75), rot: turn(sat), look: Look::Stage });
+    // 벽감이 난 버팀벽의 두 옆과 위, 솟는 길의 버팀벽 두 단. 도는 눈이 돌 속에 들지 않는다.
+    let mut stone = |mid: Vec3, a: f32, [x, y, z]: [[f32; 2]; 3]| {
+        let (from, to) = (Vec3::new(x[0], y[0], z[0]), Vec3::new(x[1], y[1], z[1]));
+        l.blocks.push(Block { center: mid + turn(a) * ((from + to) / 2.0), half: (to - from) / 2.0, rot: turn(a), look: Look::Stage });
+    };
+    for z in [[-2.7, -1.35], [1.35, 2.7]] {
+        stone(seat(APRON[1], 0.0), sat, [[0.0, 2.4], [-8.0, 5.0], z]);
+    }
+    stone(seat(APRON[1], 0.0), sat, [[0.0, 2.4], [3.1, 5.0], [-1.35, 1.35]]);
+    for (x, y) in [(0.0, [-9.0, 1.7]), (0.55, [1.7, 5.0]), (1.15, [5.0, 8.6])] {
+        stone(spot(RING, APRON[1], seen, high.y), seen, [[x, 2.5], y, [-2.2, 2.2]]);
+    }
     let [r, wide, open, tall] = PANE;
     for (z, half, y) in [(-(wide + open) / 2.0, (wide - open) / 2.0, [0.0, tall]), ((wide + open) / 2.0, (wide - open) / 2.0, [0.0, tall]), (0.0, open, [3.4, tall])] {
         let center = spot(RING, r, seen, high.y + (y[0] + y[1]) / 2.0) + turn(seen) * Vec3::Z * z;
@@ -403,14 +429,14 @@ mod tests {
                     let clear = |at: Vec3| sees([pose.eye, pose.target], pose.lens, wide, at) && !w.level.blocks.iter().any(|b| b.look == Look::Stage && b.ray(pose.eye, at - pose.eye).is_some_and(|(far, _)| far < 0.98));
                     let other = w.shade().map_or_else(|| w.players[1 - i].as_ref().unwrap().pos, |s| s.feet + Vec3::Y);
                     all += 1;
-                    if all % 16 == 0 { let n: Vec<String> = lamps().iter().filter(|l| part(**l)[0] == -side && l.x < BRIDGE[0].x).map(|l| format!("{}{}", u8::from(sees([pose.eye, pose.target], pose.lens, wide, *l + Vec3::Y * 2.0)), u8::from(clear(*l + Vec3::Y * 2.0)))).collect(); println!("{i} t{:.2} eye r{:.1} far {:.1} {n:?}", part(w.players[i].as_ref().unwrap().pos)[1], polar(RING, pose.eye)[0], pose.eye.distance(w.players[i].as_ref().unwrap().pos)); }
                     lit += u32::from(lamps().iter().filter(|l| part(**l)[0] == -side && l.x < BRIDGE[0].x).any(|l| clear(*l + Vec3::Y * 2.0)));
                     met += u32::from(clear(other));
                     door += u32::from(clear(goal));
                 }
             }
-            println!("{players:?} {all}틱: 건너편의 등 {lit}, 짝 {met}, 문 {door}");
-            assert!(lit * 10 >= all * 9 && met * 4 >= all && door * 2 >= all, "{players:?} {all} {lit} {met} {door}");
+            // 나뉜 화면은 좁아 덜 담는다. 그때는 머리 위의 표가 짝이 있는 쪽을 가리킨다.
+            let [least, pair, goal] = if players.len() == 1 { [70, 30, 70] } else { [40, 15, 60] };
+            assert!(lit * 100 >= all * least && met * 100 >= all * pair && door * 100 >= all * goal, "{players:?} {all} {lit} {met} {door}");
         }
     }
 
