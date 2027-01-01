@@ -67,8 +67,9 @@ fn the_village_goes_dark_last() {
         w.level.floor.as_mut().unwrap().summit.hoist.set = set;
         let mut out = vec![];
         super::windows(&mut out, &w);
-        out.len()
+        // 연기는 남는다.
+        out.iter().filter(|i| i.color.z < i.color.x * 0.5).count()
     };
     let all = count(0);
-    assert!(all > 60 && count(LIGHTS_OUT) == all && count(hoist::FAR + hoist::DIM - 20) == 0, "{all}");
+    assert!(all > 60 && count(vale::LIGHTS_OUT) == all && count(hoist::FAR + hoist::DIM - 20) == 0, "{all}");
 }

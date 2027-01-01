@@ -6,27 +6,26 @@
 pub mod crane;
 pub mod ramp;
 pub mod stair;
+pub mod vale;
 
-use std::sync::LazyLock;
-
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use sim::World;
 use sim::camera::Pose;
 use sim::castle::Place;
 use sim::level::Level;
-use sim::summit::{AXIS, CRANE, DECK, RISE, hoist, spot};
+use sim::summit::{CRANE, DECK, hoist, spot};
 
 use crate::hall::{Lamp, Mood};
 use crate::render::Instance;
 use crate::shapes::Shape;
 use crate::sound::Note;
-use crate::steeple;
 use crate::works::Works;
 
 /// `shapes::PACKS`에 드는 이 층의 묶음. 맨 앞의 종탑의 재질을 나머지가 이름으로 빌린다. 차례는 `Shape`의 칸과 같다.
 pub const FILES: &[(&[u8], &[(Shape, &str)])] = &[
     (include_bytes!("../assets/scans/belfry.glb"), &[]),
     (include_bytes!("../assets/scans/sum_ramp.glb"), ramp::PARTS),
+    (include_bytes!("../assets/scans/sum_vale.glb"), vale::PARTS),
     (include_bytes!("../assets/scans/sum_crane.glb"), crane::PARTS),
     (include_bytes!("../assets/scans/sum_stair.glb"), stair::PARTS),
 ];
@@ -99,45 +98,15 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     if room == CRANE { crane::scene(out, world, time, t) } else { stair::scene(out, world, time, t) }
 }
 
-/// 바깥에서 보이는 성과 마을. 이웃한 첨탑에서 보던 것과 같은 골짜기를 그만큼 더 높은 데서 본다.
-/// shortcut: 첨탑의 자리에서 본 그대로다, 북탑과 본당의 쪽이 남탑에서 잰 것(`f6/PLAN.md` 1장)과 달라 거슬리면 따로 놓는다.
-static VALLEY: LazyLock<[Vec<Instance>; 2]> = LazyLock::new(|| {
-    let mut all = vec![];
-    steeple::surround(&mut all, sim::steeple::WIND);
-    // 창의 불빛은 마감돌이 놓이면 꺼지므로 따로 그린다.
-    let (mut lights, rest): (Vec<_>, _) = all.into_iter().partition(|i: &Instance| i.material == crate::render::SPRITE && i.color.z < i.color.x * 0.5);
-    lights.sort_by_key(|i| i.model.w_axis.truncate().distance(sim::steeple::AXIS[sim::steeple::WIND]) as u32);
-    [lights, rest]
-});
-
-fn moved(i: &Instance, room: usize) -> Instance {
-    let shift = AXIS[room] - sim::steeple::AXIS[sim::steeple::WIND] - Vec3::Y * (RISE - sim::steeple::RISE[sim::steeple::WIND]);
-    let mut i = *i;
-    i.model.w_axis += shift.extend(0.0);
-    i
-}
-
 pub fn surround(out: &mut Vec<Instance>, room: usize) {
-    out.extend(VALLEY[1].iter().map(|i| moved(i, room)));
+    vale::surround(out, room);
 }
 
-/// 성과 마을의 불빛. 마루의 등이 다 꺼진 다음 가까운 데부터 하나씩 꺼진다. 방에서 멀어 `models::only`가 거른 다음에 부른다.
+/// 성과 마을의 불빛과 연기. 방에서 멀어 `models::only`가 거른 다음에 부른다.
 pub fn windows(out: &mut Vec<Instance>, world: &World) {
     let Some(room) = shown(world).filter(|_| world.place() == Place::Summit) else { return };
-    let gone = works(world).set.saturating_sub(LIGHTS_OUT) as usize;
-    // 백 미터 밑이라 처마에 가리고 점보다 작다. 꼭대기 쪽으로 처마만큼 당기고 키워 그린다.
-    let eye = spot(room, 0.0, 0.0, DECK);
-    out.extend(VALLEY[0].iter().skip(gone).map(|i| {
-        let mut i = moved(i, room);
-        let at = i.model.w_axis.truncate();
-        i.model = Mat4::from_translation(at + (eye - at).normalize() * 9.0) * Mat4::from_scale(Vec3::splat(3.0 * i.model.x_axis.truncate().length()));
-        i.color = (i.color.truncate() * 2.0).extend(i.color.w);
-        i
-    }));
+    vale::windows(out, world, room, works(world));
 }
-
-/// 마을의 불이 꺼지기 시작하는 틱.
-const LIGHTS_OUT: u32 = 130;
 
 #[cfg(test)]
 mod tests;
