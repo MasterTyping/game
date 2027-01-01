@@ -1911,6 +1911,13 @@ pub enum Shape {
     SteSpare,
     SteJige,
     // 바깥 나선: `ste_wind.py`
+    SteSkin0,
+    SteSkin1,
+    SteSkin2,
+    SteSpire,
+    SteCap,
+    StePost,
+    SteVale,
     // 무대: `ste_stage.py`
 }
 

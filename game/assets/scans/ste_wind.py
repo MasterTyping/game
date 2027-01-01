@@ -1,17 +1,191 @@
-"""첨탑의 방3 "바깥 나선"에만 있는 것. 아직 모형이 없다. 이 방을 짓는 사람이 채운다.
+"""첨탑의 방3 "바깥 나선"에만 있는 것. 탑의 바깥 낯 세 칸, 뾰족지붕의 슬레이트, 길이 가닿는 곁탑의 지붕, 까치발, 내려다보이는 골짜기의 땅이다.
 
 blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/scans/ste_wind.py -- game/assets/scans/ste_wind.glb [이름,이름]
 
-- 연장은 `steeple.py`의 것이고 그림은 `steeple.glb`의 것을 함께 쓴다. 이름은 `SteWalk`처럼 계약서(CONTRACT.md)에 적힌 것을 쓴다.
+- 연장은 `steeple.py`의 것이고 그림은 `steeple.glb`의 것을 함께 쓴다.
+- 벽은 밑의 가운데가 원점이고 낯이 +z다. 지붕 조각은 +x가 바깥이다. 땅은 탑의 축이 원점이다.
 """
 
+import math
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
-import steeple  # noqa: E402
+import numpy as np
 
-MODELS = {}
+sys.path.insert(0, str(Path(__file__).parent))
+import belfry as b  # noqa: E402
+import gutter as g  # noqa: E402
+import keep as k  # noqa: E402
+import steeple  # noqa: E402
+import village as v  # noqa: E402
+from gutter import stone  # noqa: E402
+from steeple import TALL, WIDE, coat, stain  # noqa: E402
+from village import beam, block, ease, join  # noqa: E402
+
+RUST = (0.62, 0.36, 0.20)
+
+
+def skin(kind):
+    """탑의 바깥 낯 한 칸. 누런 석회석을 단으로 쌓고 석회를 발랐던 자국이 처마 밑에만 남았다. 0 비계를 박던 구멍, 1 널로 막은 창, 2 갈라져 쇠와 나무로 동여맨 데."""
+    seed, path = 9700 + 60 * kind, k.straight(WIDE)
+    m = k.ashlar(path, 0.0, TALL, seed, (0.02, 0.03, 0.10)[kind], (), (0.42, 0.78), (0.7, 1.7))
+    m.append(k.dark(WIDE, TALL, 0.4, 0, TALL / 2, -0.32, 0.1))
+    # 이음마다 선 돌 버팀벽과, 단을 두른 띠돌.
+    y = 0.0
+    while y < TALL - 0.02:
+        h = min(g.dice.uniform(0.55, 0.95), TALL - y)
+        m.append(stone(g.dice.uniform(0.86, 1.02), h - 0.015, 0.62, 40, 0.03, 0.09, 4).move(-WIDE / 2, y + h / 2, 0.16))
+        y += h
+    m += k.ledge(path, TALL - 0.46, 0.40, 0.30)
+    m += [coat(5.2, 8.5, seed + 6, (0.10, -0.05, 0.16)[kind])]
+    if kind == 0:
+        for x in (-2.2, 0.3, 2.5):
+            for y in (2.3, 6.3):
+                m += [block(0.34, 0.36, 0.06, "Rubble").tint(0.05).move(x, y, 0.13), stone(0.74, 0.20, 0.26, 24, 0.03, 0.08, 3).move(x, y + 0.30, 0.07)]
+                if (x > 0) == (y > 5):  # 뽑지 못하고 잘라 낸 비계목
+                    m.append(beam((x, y, -0.1), (x + 0.05, y - 0.03, 0.55), 0.24, 0.24, "Dark", detail=1))
+    if kind == 1:
+        m += [block(1.7, 3.1, 0.06, "Rubble").tint(0.05).move(0, 4.1, 0.13)]
+        m += [stone(0.44, h, 0.42, 40, 0.03, 0.10, 4).move(s * 1.05, y, 0.16) for s in (-1, 1) for y, h in ((2.9, 0.72), (3.6, 0.66), (4.3, 0.70), (5.05, 0.76))]
+        m += [stone(2.9, 0.30, 0.60, 60, 0.03, 0.10, 5).move(0, 2.38, 0.22)]
+        for n in range(7):  # 홍예돌
+            a = math.radians(18 + 24 * n)
+            m.append(stone(0.48, 0.50, 0.46, 34, 0.03, 0.09, 4).spin(math.degrees(a) - 90, "z").move(1.08 * math.cos(a), 5.35 + 0.92 * math.sin(a), 0.18))
+        for n, (y, tilt) in enumerate(((2.85, 3), (3.35, -5), (3.95, 2), (4.6, -3), (5.25, 7))):
+            m.append(beam((-0.98, y, 0.24), (0.98, y + math.tan(math.radians(tilt)) * 1.9, 0.27), 0.36, 0.06, "Oak", (0, 0, 1), 1).tint(g.dice.uniform(0.6, 1)))
+    if kind == 2:
+        crack = [(-0.6, 8.3), (-0.1, 7.2), (-0.5, 6.1), (0.3, 4.9), (0.0, 3.7), (0.8, 2.6), (0.6, 1.5)]
+        m += [beam((*p, 0.07), (*q, 0.07), 0.17 - 0.012 * n, 0.10, "Rubble").tint(0.06) for n, (p, q) in enumerate(zip(crack, crack[1:]))]
+        for y in (2.1, 4.4, 6.9):
+            m += [beam((-2.9, y, 0.24), (2.9, y + 0.08, 0.24), 0.30, 0.26, "Oak", (0, 1, 0), 2)]
+            for x in (-2.5, 2.5):  # 벽 속의 쇠막대를 문 가위표 쇠
+                m += [block(0.95, 0.13, 0.05, "Iron").spin(s * 45, "z").move(x, y, 0.41) for s in (-1, 1)] + [block(0.16, 0.16, 0.10, "Iron").move(x, y, 0.43)]
+        m += [beam((x, 1.2, 0.46), (x + 0.1, 7.8, 0.46), 0.26, 0.20, "Oak", (0, 0, 1), 1) for x in (-1.3, 1.5)]
+    m = steeple.done(join(m), seed + 21)
+    if kind == 2:
+        for x in (-2.5, 2.5):
+            stain(m, x, 6.8, 3.2, 0.42, RUST, seed + int(x * 10) + 60)
+    for x, top, long in ((-2.9, 8.4, 5.0), (1.9, 8.4, 3.6)):
+        stain(m, x, top, long, 0.6, (0.50, 0.52, 0.42), seed + int(10 * x) + 80)
+    warm = g.solid_noise(m.p, 0.20, seed + 31)
+    g.blend(m, ease(-0.2, 0.7, warm) * 0.5, (1.25, 1.02, 0.74))
+    g.blend(m, ease(0.3, 0.85, g.solid_noise(m.p * (1, 0.3, 1), 0.5, seed + 33)) * 0.55, (0.58, 0.64, 0.38))  # 비 맞는 낯의 이끼
+    m.c = np.clip(m.c, 0, 1)
+    return m
+
+
+def slates(half, foot, head, seed, gone, rows=0.62, bare=0.0):
+    """+x로 놓인 지붕 낯 한 쪽(양쪽 `half`도). (반지름, 높이) `foot`에서 `head`까지 슬레이트를 겹쳐 얹었다. `gone`은 빠진 몫이고 `bare`부터 위는 살만 남았다(0이면 다 덮였다)."""
+    (r0, y0), (r1, y1) = foot, head
+    long, t = math.hypot(r0 - r1, y1 - y0), math.tan(math.radians(half))
+    up, out = np.array(((r1 - r0) / long, (y1 - y0) / long, 0)), np.array(((y1 - y0) / long, (r0 - r1) / long, 0))
+    p = lambda s, z, d: np.array((r0, y0, 0)) + up * s + out * d + np.array((0, 0, z))
+    m, n = [], 0
+    while n * rows < long - 0.1:
+        s = n * rows
+        edge = (r0 + up[0] * s) * t
+        cut = np.arange(-edge - 0.5 * (n % 2), edge, 0.52)
+        for z in cut:
+            a, c = max(z, -edge), min(z + 0.52, edge)
+            lost = bare and s + 1.6 * g.solid_noise(np.array((z * 0.4, s * 0.1, 3.0)), 0.8, seed) > bare * long
+            if c - a < 0.08 or lost or g.dice.random() < gone:
+                continue
+            lift, drop = g.dice.uniform(0.07, 0.11), g.dice.uniform(-0.05, 0.05)
+            q = [p(s + drop, a + 0.01, lift), p(s + drop, c - 0.01, lift), p(s + rows * 1.35, c - 0.01, 0.02), p(s + rows * 1.35, a + 0.01, 0.02), p(s + drop, a + 0.01, lift - 0.06), p(s + drop, c - 0.01, lift - 0.06)]
+            tone = g.dice.uniform(0.55, 1.0) * np.array((1.0, 0.95, 0.90) if g.dice.random() < 0.8 else (1.0, 0.82, 0.62))
+            uv = [(z, -s), (z + 0.5, -s), (z + 0.5, -s - 0.8), (z, -s - 0.8), (z, -s + 0.06), (z + 0.5, -s + 0.06)]
+            face = v.quads(q, [(0, 3, 2, 1), (4, 0, 1, 5)], "Slate", uv)
+            if (face.n[0, 0] @ out) < 0:
+                face = v.Mesh(face.p[:, ::-1], -face.n[:, ::-1], face.u[:, ::-1], face.m, face.c[:, ::-1])
+            m.append(face.tint(*tone))
+        n += 1
+    # 밑에 깐 널.
+    top = bare or 1.0
+    e0, e1 = r0 * t, (r0 + up[0] * long * top) * t
+    for d, way in ((0.0, (0, 1, 2, 3)), (-0.05, (3, 2, 1, 0))):
+        m.append(v.quads([p(0, -e0, d), p(0, e0, d), p(long * top * 0.93, e1, d), p(long * top * 0.93, -e1, d)], [way], "Dark", [(0, 0), (e0, 0), (e0, long / 2), (0, long / 2)]).tint(0.5))
+    return m
+
+
+def spire():
+    """첨탑의 뾰족지붕 한 낯(20도). 처마 쪽에만 슬레이트가 남고 위는 살이 드러났다."""
+    m = slates(10, (22.9, 0.0), (0.6, 15.9), 9910, 0.10, 0.70, 0.42)
+    for s in (0.50, 0.62, 0.74):
+        r = 22.9 + (0.6 - 22.9) * s
+        m.append(beam((r, 15.9 * s - 0.1, -r * math.tan(math.radians(10.2))), (r, 15.9 * s - 0.1, r * math.tan(math.radians(10.2))), 0.24, 0.24, "Oak", (0, 1, 0), 1))
+    return g.aged(join(m), 9915, moss=0.5, far=0.5, rays=6, dark=0.3, streak=0.3)
+
+
+def cap():
+    """곁탑의 팔각 지붕. 처마가 벽보다 나왔고 서까래 끝과 까치발이 보인다. 꼭대기에 쇠 바람개비가 기울었다. 처마의 벽 위가 원점이다."""
+    m = []
+    for n in range(8):
+        face = slates(22.5, (10.9, -0.7), (0.35, 12.5), 9930 + n, (0.03, 0.12, 0.05, 0.03, 0.16, 0.04, 0.06, 0.09)[n], 0.62)
+        face += [beam((9.1, -1.5, z), (10.95, -0.85, z), 0.22, 0.26, "Oak", (0, 1, 0), 1) for z in np.linspace(-3.4, 3.4, 6)]
+        face += [beam((10.85, -0.86, -4.5), (10.85, -0.86, 4.5), 0.20, 0.30, "Oak", (0, 1, 0), 1)]
+        t = math.tan(math.radians(22.5))
+        face += [beam((10.9, -0.6, 10.9 * t), (0.35, 12.6, 0.35 * t), 0.34, 0.20, "Slate", (0, 1, 0))]  # 모서리를 덮은 납
+        m.append(join(face).spin(45 * n))
+    m += [b.turned([(12.2, 0.0), (12.2, 0.55), (12.5, 0.5), (12.8, 0.18), (13.3, 0.26), (13.5, 0.05), (16.0, 0.03), (16.0, 0.0)], "Iron", 14)]
+    m += [block(1.9, 0.9, 0.04, "Iron").spin(6, "z").move(0.7, 15.1, 0).spin(35), block(0.9, 0.06, 0.06, "Iron").spin(6, "z").move(-0.7, 15.0, 0).spin(35)]
+    return g.aged(join(m), 9940, moss=0.6, far=0.6, rays=6, dark=0.3, streak=0.35)
+
+
+def bracket():
+    """길을 진 까치발 하나. 벽(x 0)에 세운 기둥과 내민 팔, 비스듬한 버팀목 둘을 나무못과 쇠띠로 물렸다. 팔의 윗면 끝이 (1, 0)이고 게임이 x로 늘인다."""
+    m = [beam((0.0, -4.6, 0), (0.0, 0.5, 0), 0.42, 0.40, "Oak", (1, 0, 0), 2)]
+    return g.aged(join(m), 9950, moss=0.3, far=0.5, rays=8, dark=0.3, streak=0.3)
+
+
+def vale():
+    """탑에서 내려다보이는 골짜기의 땅. 밭과 묵은 밭, 밭둑, 마을로 가는 길과 내가 있고 가장자리는 산기슭으로 오른다. 반지름 330."""
+    step = 5.0
+    c = np.arange(-330, 330 + step, step)
+    x, z = np.meshgrid(c, c, indexing="ij")
+    far = np.hypot(x, z)
+    flat = lambda f, s: g.solid_noise(np.stack([x, x * 0, z], -1), f, s)
+    y = 0.5 + 0.35 * flat(0.05, 31) + ease(205, 330, far) * (3 + 5 * flat(0.021, 32))
+    # 밭: 큰 덩어리마다 이랑의 쪽이 다르다.
+    turn = np.round(1.5 * flat(0.009, 33) + 0.5) * 0.6 + 0.25
+    u, w = (x * np.cos(turn) + z * np.sin(turn)) / 46 + 0.3 * flat(0.01, 34), (-x * np.sin(turn) + z * np.cos(turn)) / 27
+    iu, iw = np.floor(u).astype(int), np.floor(w).astype(int)
+    pick = np.random.default_rng(35).integers(0, 7, (64, 64))[iu % 64, iw % 64]
+    crops = np.array(((1.0, 0.80, 0.36), (0.50, 0.36, 0.22), (0.46, 0.54, 0.22), (0.80, 0.62, 0.30), (0.58, 0.58, 0.28), (0.40, 0.46, 0.20), (0.68, 0.52, 0.30)))
+    tone = crops[pick] * (0.92 + 0.12 * flat(0.3, 36))[..., None]
+    near = np.minimum(np.abs(u - np.round(u)) * 46, np.abs(w - np.round(w)) * 27)
+    mix = lambda a, color: tone * (1 - a[..., None]) + np.array(color) * a[..., None]
+    tone = mix(ease(4.0, 1.5, near) * 0.8, (0.26, 0.32, 0.14))
+    tone = mix(ease(0.05, 0.45, flat(0.02, 37)) * 0.45, (0.44, 0.46, 0.22))  # 묵어 풀이 덮은 데
+    tone = mix(ease(90, 55, np.hypot(x + 20, z + 50)), (0.52, 0.47, 0.34))  # 성의 마당과 비탈
+    tone = mix(ease(225, 275, far), (0.34, 0.38, 0.22))
+    def along(line):
+        d = np.full(x.shape, 1e9)
+        for (ax, az), (bx, bz) in zip(line, line[1:]):
+            t = np.clip(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
+            d = np.minimum(d, np.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)))
+        return d
+    way = along([(-45, -30), (-80, -8), (-120, 6), (-165, -4), (-200, -30), (-250, -38), (-300, -20)])
+    tone = mix(ease(6.5, 3.0, way), (0.86, 0.72, 0.50))
+    brook = along([(-130, -300), (-142, -220), (-118, -150), (-150, -80), (-146, -20), (-176, 50), (-160, 130), (-190, 210), (-180, 300)])
+    tone = mix(ease(11.0, 6.0, brook), (0.30, 0.36, 0.18))
+    tone = mix(ease(5.0, 3.0, brook), (0.46, 0.58, 0.66))
+    y = y - 1.2 * ease(7.0, 3.0, brook)
+    k_ = len(c)
+    idx = lambda i, j: i * k_ + j
+    faces = [(idx(i, j), idx(i, j + 1), idx(i + 1, j + 1), idx(i + 1, j)) for i in range(k_ - 1) for j in range(k_ - 1) if far[i, j] < 328]
+    m = v.smooth(v.quads(np.stack([x, y, z], -1).reshape(-1, 3), faces, "Mossy", np.stack([x, z], -1).reshape(-1, 2) / 11.0), 80)
+    i, j = (np.clip(np.round((m.p[..., a] + 330) / step).astype(int), 0, k_ - 1) for a in (0, 2))
+    # 본이 되풀이되는 그림 대신 제 빛깔만 갖는다. 백 미터 밑이라 결은 보이지 않는다.
+    m.m = np.full(len(m.p), k.BARE)
+    grain = np.random.default_rng(38).uniform(0.84, 1.12, x.shape)[i, j]
+    m.c = (np.clip(tone[i, j] * grain[..., None], 0, 1) ** 1.8).astype(m.c.dtype)
+    return m
+
+
+MODELS = {
+    **{f"SteSkin{n}": (lambda n=n: skin(n)) for n in range(3)},
+    "SteSpire": spire, "SteCap": cap, "StePost": bracket, "SteVale": vale,
+}
 
 if __name__ == "__main__":
     steeple.build(sys.argv[sys.argv.index("--") + 1], MODELS, *sys.argv[sys.argv.index("--") + 2:][:1], own=False)
