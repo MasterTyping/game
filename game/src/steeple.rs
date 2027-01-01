@@ -59,11 +59,15 @@ pub const QUIET: Sound = (0.0, &[]);
 const STEPS: usize = 41;
 const CUES: usize = 80;
 
-// shortcut: 걸음의 소리는 옛 만찬장의 것이다, 밥상을 짓는 갈래가 제 `SOUNDS`로 바꾼다
 static SOUNDS: [Sound; CUES] = {
     let (mut all, mut n) = ([QUIET; CUES], 0);
     while n < STEPS {
         all[n] = if n < 5 { throne::works::WORKS.sounds[n] } else { stair::SOUNDS[n - 5] };
+        n += 1;
+    }
+    n = 0;
+    while n < 5 {
+        all[n] = board::SOUNDS[n];
         n += 1;
     }
     n = 0;
@@ -108,7 +112,7 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
         mood.density *= 0.3;
         mood.far = 2200.0;
     }
-    if let Some(at) = goal(&world.level, room) {
+    if let Some(at) = goal(&world.level, room).map(|at| at + Vec3::Y * board::wound(world, room)) {
         // 볕뉘의 등은 방의 어디서나 읽히는 하나뿐인 흰 빛이다.
         glows.push(hall::Lamp { at, radius: 22.0, color: hex(WHITE) * 34.0, seed: 3.0 });
     }
@@ -140,7 +144,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let (foot, ahead) = frame(room, sill, inward);
         worn::fire(out, foot + ahead.cross(Vec3::Y) * 2.95 + Vec3::Y * 3.35 + ahead * 0.4 + facing(ahead) * (WICK - Vec3::Y * 0.1), 0.24, 1.0, time, 3);
     }
-    if let Some(at) = goal(&world.level, room) {
+    if let Some(at) = goal(&world.level, room).map(|at| at + Vec3::Y * board::wound(world, room)) {
         white(out, at, time);
     }
     doors(out, world, room);

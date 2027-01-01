@@ -1109,7 +1109,7 @@ impl World {
             // 그렝이가 걸어서 건너오는 동안은 그 자리의 화면 대신 오는 그를 본다.
             let coming = floor.is_some_and(|f| f.place == Place::Keep && f.stage.held);
             let field = || floor.filter(|f| !self.calm && !coming && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
-            let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::belfry::porch::lead(self, i, view))).or_else(field);
+            let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::steeple::board::lead(self, i, crate::belfry::porch::lead(self, i, view)))).or_else(field);
             // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
             let mut camera = self.cameras[i];

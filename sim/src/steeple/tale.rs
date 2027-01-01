@@ -97,7 +97,7 @@ pub(crate) fn step(w: &mut World) {
     match room {
         BOARD => {
             // 두 그릇 앞에 모이면 그 이야기다.
-            if board::fed(w) && any(&|f| f.x > board::BOWLS[0].x - 4.0) {
+            if board::served(w) {
                 w.tell(Scene::Sight(Place::Steeple, 0));
             }
             let far = |f: Vec3| (0..2).map(|side| board::measure(side, f)).filter(|m| m.1.abs() < board::WIDE / 2.0).map(|m| m.0).fold(0.0, f32::max);

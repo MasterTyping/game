@@ -1,5 +1,5 @@
 //! 방 0 "긴 밥상"(y 0). 일꾼 수백이 먹던 밥집이다. 벽가의 둥근 화덕 둘을 하나씩 돌아 놓인 두 상이 어둠 위로 나란히 휘어 간다.
-//! 첫 칸만 성하고, 그 뒤의 널은 짝이 제 상을 걸은 만큼 온다. 1P의 걸음은 짝의 널을 밑에서 끌어 올리고, 2P의 걸음은 세워 둔 널을 눕힌다.
+//! 첫 칸만 성하고, 그 뒤의 널은 짝이 제 상을 걸은 만큼 온다. 두 사람의 널은 모두 바깥 가장자리의 돌쩌귀에 달렸다. 1P의 걸음은 늘어진 널을 밑에서 당겨 올리고, 2P의 걸음은 세워 둔 널을 눕힌다.
 //! 끝의 두 골은 짝을 판에 태워 건넨다. 판은 둘 다 탈 사람의 발 앞에서 떠나, 거꾸로 걷는 일이 없다.
 //!
 //! 걸음과 판의 규칙은 `throne::steps`와 `throne::ferry`의 것이고, 여기에는 자리와 길과 봇만 있다.
@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use glam::{Quat, Vec3};
 
-use super::{AXIS, BOARD, GATE, Lines, SPANS, along, beside, cross, curve, line};
+use super::{AXIS, BOARD, GATE, Lines, SPANS, beside, cross, curve, line};
 use crate::camera::{Shot, View, Way};
 use crate::level::{Block, Level, Look, SwitchKind};
 use crate::rooms::Bot;
@@ -33,17 +33,18 @@ pub const HUBS: [Vec3; 2] = [Vec3::new(31.3568, 0.0, 13.5182), Vec3::new(66.0704
 pub const OVEN: f32 = 8.0;
 /// 가마의 어깨 높이. 굽이의 안쪽으로 도는 카메라가 그 위로 넘어다본다.
 pub const SHOULDER: f32 = 4.6;
-/// 벽까지의 z와 밑의 바닥과 지붕.
+/// 벽까지의 z와, 벽가에 남은 마루의 폭. 거기로는 뛰어내리지 못한다. 그다음은 밑의 바닥과 지붕.
 pub const WALL: f32 = 21.5;
+pub const SHELF: f32 = 2.8;
 pub const DEEP: f32 = -6.0;
 pub const TALL: f32 = 16.0;
 /// 두 골이 시작하는 거리. 앞의 것은 2P의 상에 있어 1P가 태우고, 뒤의 것은 그 반대다. 건너는 동안 짝의 상은 성하다.
 pub const GULFS: [f32; 2] = [CELL * 7.0, CELL * 8.5];
 pub const GULF: f32 = CELL * 1.5;
 pub const RAFT: f32 = PART * 2.0;
-/// 놓이기 전의 널: 밑에 매달린 깊이와 세워 둔 각. 널의 두께.
-pub const SUNK: f32 = 4.6;
-pub const RAISED: f32 = 1.45;
+/// 놓이기 전의 널이 돌쩌귀에서 늘어진 각과 세워 둔 각. 널의 두께.
+const HUNG: f32 = 1.1;
+const RAISED: f32 = 1.45;
 pub const THICK: f32 = 0.45;
 /// 상의 끝을 막은 줄의 높이.
 const ROPE: f32 = 1.1;
@@ -51,9 +52,10 @@ const ROPE: f32 = 1.1;
 const SUNKEN: f32 = -200.0;
 /// 들어서는 문과 나가는 문.
 pub const DOOR: [Vec3; 2] = [Vec3::new(2.4, 0.0, 0.0), Vec3::new(95.0, 0.0, 0.0)];
-/// 동쪽 둑의 두 그릇과, 그 위에 매달린 볕뉘의 등.
-pub const BOWLS: [Vec3; 2] = [Vec3::new(91.6, 0.0, -4.2), Vec3::new(91.6, 0.0, 4.2)];
-pub const LAMP: Vec3 = Vec3::new(91.6, 4.6, 0.0);
+/// 동쪽 둑의 작은 상에 나란히 놓인 두 그릇과, 그 위에 매달린 볕뉘의 등. 상은 두 사람의 길 사이에 있다. 등은 세워 둔 널(5.2)보다 높아 문에서부터 보인다.
+pub const SERVE: Vec3 = Vec3::new(90.4, 0.0, -1.7);
+pub const BOWLS: [Vec3; 2] = [Vec3::new(90.4, 0.87, -1.98), Vec3::new(90.4, 0.87, -1.42)];
+pub const LAMP: Vec3 = Vec3::new(90.4, 6.5, -1.7);
 
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
@@ -63,6 +65,8 @@ pub struct Works {
     pub edge: [Option<f32>; 2],
     /// 덜 놓인 널에 올라앉은 틱.
     perched: [u32; 2],
+    /// 두 그릇 앞에 닿은 뒤의 틱. 말하는 동안은 멎는다. 그림이 등을 감아 올린다.
+    pub eaten: u32,
 }
 
 /// 가운데 선에서 잰 거리 `s`에서, `side`(0이면 1P, 1이면 2P)의 상 위의 자리. `by`는 상의 가운데에서 가는 쪽의 왼손으로 비킨 만큼이다.
@@ -136,11 +140,15 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
     vec![Vec3::new(4.6, 0.0, -5.6), at(0, REST, WIDE / 2.0 - 0.4)]
 }
 
-/// 상의 등은 널이 오가지 않는 바깥 가장자리의 받침다리에 매단다.
+/// 상의 등은 널이 오가지 않는 바깥 가장자리의 상다리마다 내민 팔에 선다. 상다리는 4 m마다 있다.
 pub(crate) fn lamps() -> Vec<Vec3> {
     let quays = [Vec3::new(6.0, 0.0, 6.8), Vec3::new(91.0, 0.0, -6.8), Vec3::new(13.4, 0.0, 8.6), Vec3::new(13.4, 0.0, -8.6)];
-    let tables = along(&LINES[0][0][16..], 13.0, WIDE / 2.0 + 0.5).into_iter().chain(along(&LINES[1][0][32..], 13.0, -WIDE / 2.0 - 0.5));
-    quays.into_iter().chain(tables).collect()
+    quays.into_iter().chain(arms()).collect()
+}
+
+/// 상의 등이 선 팔의 끝.
+pub fn arms() -> impl Iterator<Item = Vec3> {
+    (0..2).flat_map(|side| (0..7).map(move |k| at(side, 4.0 + 12.0 * k as f32, [1.0, -1.0][side] * (WIDE / 2.0 + 0.9))))
 }
 
 /// 윗면의 가운데가 `s`인 널 한 장. 굽이의 바깥에서도 이웃과 틈이 없게 맞춘다.
@@ -153,22 +161,19 @@ fn slab(l: &mut Level, side: usize, s: f32) -> usize {
     l.blocks.len() - 1
 }
 
-/// `owner`의 걸음이 짝의 상에 놓는 널. 1P의 것은 밑에서 끌려 올라오고 2P의 것은 세워 둔 데서 눕는다. 골을 메우는 널은 판의 밑에서 올라온다.
+/// `owner`의 걸음이 짝의 상에 놓는 널. 1P의 것은 늘어진 데서 당겨 올라오고 2P의 것은 세워 둔 데서 눕는다. 골을 메우는 널은 판에 걸리지 않게 모두 밑에 늘어져 있다.
 fn part(l: &mut Level, owner: usize, s: f32, gulf: bool) -> (usize, Vec3, Quat) {
     let side = 1 - owner;
     let (at, rot) = place(side, s);
     let n = slab(l, side, s);
     let block = &mut l.blocks[n];
-    let motion = if owner == 0 || gulf {
-        block.center.y -= SUNK;
-        Motion::Slide(Vec3::Y * SUNK)
-    } else {
-        // 짝의 상에서 먼 가장자리에 세워 둔다. +z는 가는 쪽의 오른손이고, 1P의 상은 왼쪽이다.
-        let (pivot, axis) = (at - rot * Vec3::Z * WIDE / 2.0, rot * Vec3::X);
-        let away = Quat::from_axis_angle(axis, -RAISED);
-        (block.center, block.rot) = (pivot + away * (block.center - pivot), away * rot);
-        Motion::Turn { at: pivot, axis, angle: RAISED }
-    };
+    // 돌쩌귀는 짝의 상에서 먼 가장자리에 있다. +z는 가는 쪽의 오른손이고, 1P의 상은 왼쪽이다.
+    let (out, hung) = ([-1.0, 1.0][side], owner == 0 || gulf);
+    let (pivot, axis) = (at + rot * Vec3::Z * out * WIDE / 2.0 - Vec3::Y * if hung { THICK } else { 0.0 }, rot * Vec3::X);
+    let angle = out * if hung { HUNG } else { -RAISED };
+    let away = Quat::from_axis_angle(axis, -angle);
+    (block.center, block.rot) = (pivot + away * (block.center - pivot), away * rot);
+    let motion = Motion::Turn { at: pivot, axis, angle };
     // 받아 올릴 자리는 바로 앞의 칸이다. 이 널이 움직일 때는 이미 놓여 있다.
     let refuge = self::at(side, (s / CELL).floor() * CELL - 1.5, 0.0);
     let set = l.turning(&[n], motion, refuge);
@@ -192,8 +197,13 @@ pub(crate) fn level(l: &mut Level) {
         l.blocks.push(Block { center: flip(v(4.0, -0.5, 0.0)), half: v(4.0, 0.5, 9.0), rot: Quat::IDENTITY, look: Look::Stage });
     }
     l.wall(v(west, DEEP - 1.0, -WALL), v(east, DEEP, WALL), Look::Stage);
-    for (from, to) in [(v(west - 1.0, DEEP, -WALL), v(west, TALL, WALL)), (v(east, DEEP, -WALL), v(east + 1.0, TALL, WALL)), (v(west, DEEP, -WALL - 1.0), v(east, TALL, -WALL)), (v(west, DEEP, WALL), v(east, TALL, WALL + 1.0))] {
+    for (from, to) in [(v(west - 1.0, DEEP, -WALL), v(west, TALL, WALL)), (v(west, DEEP, -WALL - 1.0), v(east, TALL, SHELF - WALL)), (v(west, DEEP, WALL - SHELF), v(east, TALL, WALL + 1.0)), (SERVE - v(0.45, 0.0, 0.9), SERVE + v(0.45, 0.8, 0.9))] {
         l.wall(from, to, Look::Unseen);
+    }
+    // 보이지 않는 벽은 눈을 막지 않는다. 그려진 두 긴 벽과 동쪽 벽은 눈도 넘지 못한다.
+    l.wall(v(east, DEEP, -WALL), v(east + 1.0, TALL, WALL), Look::Stage);
+    for side in [-1.0, 1.0] {
+        l.wall(v(west, DEEP, side * (WALL + 0.5) - 0.5), v(east, TALL, side * (WALL + 0.5) + 0.5), Look::Stage);
     }
     for hub in HUBS {
         l.disc(hub + Vec3::Y * SHOULDER, OVEN, 0.0, SHOULDER - DEEP);
@@ -230,12 +240,12 @@ pub(crate) fn level(l: &mut Level) {
         l.floor_mut().throne.lanes.push(Lane { parts, ferry: Some(Ferry { set, rope, far: 0.0, aboard: false }), ..lane });
     }
     let ropes = [0, 1].map(|_| l.wall(v(-0.1, SUNKEN, -WIDE / 2.0), v(0.1, SUNKEN + ROPE, WIDE / 2.0), Look::Unseen));
-    l.floor_mut().steeple.board = Works { ropes, edge: [None; 2], perched: [0; 2] };
+    l.floor_mut().steeple.board = Works { ropes, edge: [None; 2], ..Works::default() };
     // 두 사람과 두 상이 늘 한 화면에 있어야 내 걸음이 무엇을 움직이는지 안다.
-    let shot = Shot { back: 11.5, up: 6.6, ahead: 6.5, aim: 0.4, lens: 60.0, solid: false };
+    let shot = Shot { back: 11.5, up: 5.0, ahead: 9.0, aim: 4.1, lens: 60.0, solid: true };
     l.both(v(west - 1.0, DEEP, -WALL), v(east + 1.0, 60.0, WALL), View::Chase { way: Way::Road(&CENTER), shot });
     // 두 그릇에서 물러나 두 사람의 등 뒤로 온다.
-    l.floor_mut().reveals.push((BOARD, View::Rail { run: [Vec3::ZERO; 2], eye: [v(78.0, 4.4, 3.0), v(-5.0, 7.4, 0.0)], look: [LAMP - Vec3::Y * 1.6, v(20.0, 1.2, 0.0)], lens: 58.0 }));
+    l.floor_mut().reveals.push((BOARD, View::Rail { run: [Vec3::ZERO; 2], eye: [v(78.0, 4.4, 3.0), v(-5.0, 7.4, 0.0)], look: [LAMP - Vec3::Y * 2.6, v(20.0, 1.2, 0.0)], lens: 58.0 }));
 }
 
 /// `owner`가 제 상에서 `s`부터 `long`만큼 걷는 길.
@@ -267,6 +277,7 @@ pub(crate) fn step(w: &mut World) {
     crate::throne::steps::step(w);
     fence(w);
     fetch(w);
+    eat(w);
     if w.solo() && let Some(p) = w.players.iter().position(Option::is_some) {
         let side = w.players[p].as_ref().map_or(p, |q| table(p, q.pos));
         let floor = w.level.floor.as_ref().expect("첨탑이다");
@@ -278,11 +289,45 @@ pub(crate) fn step(w: &mut World) {
                 (at, rot * Vec3::X)
             }
             Some(l) => { let (at, rot) = l.at(l.lit); (at, rot * Vec3::X) }
-            None => (BOWLS[1 - side] - Vec3::X * 1.6, Vec3::X),
+            None => (SERVE + Vec3::new(-1.5, 0.0, [-0.8, 0.8][1 - side]), Vec3::X),
         };
         super::shade(w, feet, dir);
     }
     cross(w, BOARD);
+}
+
+/// 두 그릇 앞에 닿아 말을 마치면 둘 다 마신다. 체력이 차고, 볕뉘의 등이 감겨 오른다.
+fn eat(w: &mut World) {
+    if !served(w) {
+        return;
+    }
+    let eaten = &mut w.level.floor_mut().steeple.board.eaten;
+    *eaten += 1;
+    // 첫 틱에 말이 시작되고, 말하는 동안은 이 셈이 멎는다.
+    if *eaten == 2 {
+        for hero in &mut w.heroes {
+            hero.heal(hero.max_hp());
+        }
+    }
+}
+
+/// 길을 모두 걸은 사람들이 두 그릇 앞에 닿았는지. 한 번 닿았으면 그대로다.
+pub(super) fn served(w: &World) -> bool {
+    let people = || w.players.iter().flatten();
+    let past = |x: f32| people().filter(|p| p.pos.x > x).count();
+    // 둘이 나란히 설 때까지 기다리되, 먼저 문까지 간 사람은 붙들지 않는다.
+    let here = people().all(|p| p.active() && p.ground.is_some()) && past(SERVE.x - 4.0) > 0 && (past(SERVE.x - 7.0) == people().count() || past(DOOR[1].x - 3.0) > 0);
+    fed(w) && (here || w.level.floor.as_ref().is_some_and(|f| f.steeple.board.eaten > 0))
+}
+
+/// 혼자면 화면이 두 상의 가운데가 아니라 제가 선 상을 따라간다.
+pub(crate) fn lead(w: &World, i: usize, view: View) -> View {
+    let (View::Chase { way: Way::Road(road), shot }, true, Some(p)) = (view, w.solo(), &w.players[i]) else { return view };
+    if !std::ptr::eq(road.as_ptr(), CENTER.as_ptr()) {
+        return view;
+    }
+    // 사람을 조금 위에 두어 밑에 뜨는 외침이 발치를 덮지 않는다.
+    View::Chase { way: Way::Road(&LINES[table(i, p.pos)][0]), shot: Shot { aim: 2.6, ..shot } }
 }
 
 /// 널이 끊긴 데마다 줄 하나가 걸려 있다. 앞만 누르는 사람이 허공으로 걸어 나가지 않고, 눕는 널에 깔리지도 않는다. 뛰어넘을 수는 있다.
@@ -432,6 +477,22 @@ mod tests {
         }
     }
 
+    /// 혼자여도 둘이어도 눈이 두 긴 벽을 넘지 않는다. 넘으면 벽의 등짝이 화면을 덮는다.
+    #[test]
+    fn the_eye_stays_in_the_hall() {
+        for who in ALL {
+            let mut w = wake(who, 0, 0.0);
+            while !over(&w) {
+                w.step([w.bot(0), w.bot(1)]);
+                for (i, _) in w.players.iter().enumerate().filter(|p| p.1.is_some()) {
+                    let eye = w.cameras[i].pose().eye;
+                    assert!(w.fade.is_some() || eye.z.abs() < WALL, "{who:?} {eye} {:?}", places(&w));
+                }
+                assert!(w.tick < 60 * 120, "{who:?} {:?}", places(&w));
+            }
+        }
+    }
+
     /// 짝이 어디에서 손을 놓아도 잠깐 뒤에 그의 그림자가 마저 걸어 길이 끝난다.
     #[test]
     fn an_idle_partner_holds_nobody() {
@@ -504,5 +565,37 @@ mod tests {
             assert!(!fed(&w));
             assert!(run(&mut w, 60 * 40, |w, i| if i == leaper { Input::IDLE } else { w.bot(i) }, fed), "{leaper} {:?} {:?}", places(&w), lanes(&w));
         }
+    }
+
+    /// 판의 길을 걷다 말고 짝의 상으로 건너간 사람에게 판이 돌아온다. 혼자여도, 걷던 짝이 멎었어도 앞만 누르면 건넌다.
+    #[test]
+    fn the_raft_comes_back_for_whoever_waits() {
+        for (owner, both) in [(0, false), (1, false), (0, true), (1, true)] {
+            for me in if both { vec![1 - owner] } else { vec![0, 1] } {
+                let mut w = wake(if both { &[0, 1] } else if me == 0 { &[0] } else { &[1] }, 1, 0.0);
+                w.reveal = None;
+                let n = w.level.floor.as_ref().unwrap().throne.lanes.iter().position(|l| l.ferry.is_some() && l.owner == owner).unwrap();
+                if owner == 1 {
+                    let first = w.level.floor.as_ref().unwrap().throne.lanes[n - 1].switch;
+                    w.level.switches[first].on_until = u32::MAX;
+                }
+                let f = w.level.floor_mut().throne.lanes[n].ferry.as_mut().unwrap();
+                f.far = 4.0;
+                w.level.floor_mut().throne.lanes[n].lit = 4.0;
+                let rides = 1 - owner;
+                w.players[me].as_mut().unwrap().seat(at(rides, GULFS[owner] - 2.0, 0.0) + Vec3::Y * RADIUS, Vec3::X);
+                let done = run(&mut w, 60 * 40, |_, i| if i == me { super::super::forward() } else { Input::IDLE }, fed);
+                assert!(done, "{owner} {both} {me} {:?} {:?}", places(&w), lanes(&w));
+            }
+        }
+    }
+
+    /// 두 그릇 앞에 닿으면 둘 다 체력이 차고 등이 감기기 시작한다.
+    #[test]
+    fn the_soup_mends_both() {
+        let mut w = wake(&[0, 1], 1, 0.0);
+        w.heroes.iter_mut().for_each(|h| h.hp = 20.0);
+        assert!(run(&mut w, 60 * 40, |w, i| w.bot(i), |w| w.level.floor.as_ref().unwrap().steeple.board.eaten > 2));
+        assert!(w.heroes.iter().all(|h| h.hp > h.max_hp() * 0.95));
     }
 }
