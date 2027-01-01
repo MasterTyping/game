@@ -300,9 +300,9 @@ def shaft(kind):
             h = g.dice.uniform(0.20, 0.36)
             reach = half if y < spring else math.sqrt(max(half**2 - (y + h / 2 - spring) ** 2, 0.02))
             tone = np.array(NEW) if g.dice.random() < 0.18 else np.array((1.15, 0.92, 0.68)) * g.dice.uniform(0.6, 1.1)
-            wood.append(beam((-reach - 0.06, y + h / 2, 0.14), (reach + 0.06, y + h / 2 + g.dice.normal(0, 0.035), 0.14), h * 0.95, 0.06, "Oak", (0, 0, 1), 1).tint(*tone))
+            wood.append(beam((-reach - 0.06, y + h / 2, 0.14), (reach + 0.06, y + h / 2 + g.dice.normal(0, 0.035), 0.14), h * 0.95, 0.06, "Oak", (0, 0, 1)).tint(*tone))
             y += h
-        wood += [beam((-1.0, low + 0.2, 0.21), (1.05, spring + 0.6, 0.21), 0.20, 0.07, "Oak", (0, 0, 1), 1).tint(*NEW)]
+        wood += [beam((-1.0, low + 0.2, 0.21), (1.05, spring + 0.6, 0.21), 0.20, 0.07, "Oak", (0, 0, 1)).tint(*NEW)]
         rain = [(-1.5, low - 0.2, 2.1), (1.4, low - 0.2, 1.6)]
     elif kind == 1:
         m = [k.weathered([k.dark(wide, high, 0.3, 0, high / 2, -0.20, 0.12)], seed, -1)]
@@ -314,10 +314,10 @@ def shaft(kind):
                 tone = np.array(NEW) * g.dice.uniform(0.8, 1.0) if g.dice.random() < 0.10 else np.array((1.15, 0.92, 0.68)) * g.dice.uniform(0.55, 1.15)
                 if g.dice.random() < 0.06:
                     hi = lo + (hi - lo) * 0.7
-                wood.append(beam((x + w / 2, lo, 0.02 + 0.02 * (n % 2)), (x + w / 2 + g.dice.normal(0, 0.012), hi, 0.02 + 0.02 * (n % 2)), w * 0.98, 0.06, "Oak", (0, 0, 1), 1).tint(*tone))
+                wood.append(beam((x + w / 2, lo, 0.02 + 0.02 * (n % 2)), (x + w / 2 + g.dice.normal(0, 0.012), hi, 0.02 + 0.02 * (n % 2)), w * 0.98, 0.06, "Oak", (0, 0, 1)).tint(*tone))
             x += w
         for y in (0.9, 4.1, 7.3):
-            wood.append(beam((-wide / 2 - 0.02, y, 0.12), (wide / 2 + 0.02, y + g.dice.normal(0, 0.03), 0.12), 0.24, 0.13, "Oak", (0, 0, 1), 1).tint(1.0, 0.82, 0.62))
+            wood.append(beam((-wide / 2 - 0.02, y, 0.12), (wide / 2 + 0.02, y + g.dice.normal(0, 0.03), 0.12), 0.24, 0.13, "Oak", (0, 0, 1)).tint(1.0, 0.82, 0.62))
         rain = []
     else:
         m = k.ashlar(path, 0.0, high, seed, 0.05, (), (0.34, 0.66), (0.5, 1.4)) + [steeple.coat(0.4, high - 0.05, seed + 3, 0.95)]
