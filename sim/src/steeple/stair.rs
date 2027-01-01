@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 
-use super::{AXIS, IN, Lines, SPANS, STAIR, along, around, cross, curve, lane, line, shell, spot};
+use super::{AXIS, IN, Lines, SPANS, STAIR, along, around, cross, curve, lane, line, polar, shell, spot};
 use crate::camera::{Shot, View, Way};
 use crate::level::{Level, Look};
 use crate::throne::organ::{BRIDGE, self, stair_at};
@@ -28,6 +28,9 @@ pub const LAMP: Vec3 = Vec3::new(AXIS[STAIR].x, CROWN + 8.0, 0.0);
 /// 한 바퀴의 길이와, 한 사람이 계단에서 걷는 거리.
 const LAP: f32 = CELL * 8.0;
 pub const LONG: f32 = LAP * 2.0 + CELL * 2.0;
+
+/// 계단의 바깥과 벽 사이로 도는 반지름.
+const OUTSIDE: f32 = 17.0;
 
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
@@ -152,6 +155,22 @@ pub(crate) fn step(w: &mut World) {
         super::shade(w, at, dir);
     }
     cross(w, STAIR);
+}
+
+/// 계단 밖의 마루에 내려선 사람이 첫 단의 발치로 돌아가는 쪽. 오르는 계단의 옆구리를 밀지 않게 계단 밖으로 돌아간다.
+pub(super) fn back(road: &[Vec3], feet: Vec3) -> Option<Vec3> {
+    let flat = road.iter().take_while(|p| p.y < 0.05).count();
+    let (_, near) = crate::camera::nearest(&road[..flat], feet);
+    if feet.y > 0.3 || flat == road.len() || near.distance(feet) < 1.5 || crate::glass::on_level(road, feet).0 < 1.2 {
+        return None;
+    }
+    let ([r, a], [_, b]) = (polar(STAIR, feet), polar(STAIR, near));
+    let turn = (b - a + 180.0).rem_euclid(360.0) - 180.0;
+    if turn.abs() < 12.0 {
+        return (near - feet).with_y(0.0).try_normalize();
+    }
+    let out = around(1.0, a, 0.0);
+    (Vec3::Y.cross(out) * turn.signum() + out * ((OUTSIDE - r) * 0.5).clamp(-1.0, 1.0)).try_normalize()
 }
 
 /// 길을 `s`만큼 간 자리와 가는 쪽.

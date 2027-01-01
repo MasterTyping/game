@@ -3,7 +3,7 @@
 
 use glam::{Quat, Vec3};
 
-use super::{AXIS, HUSH, IN, Lines, SPANS, along, cross, curve, east, line, shell, spot};
+use super::{AXIS, HUSH, IN, Lines, SPANS, along, cross, curve, east, line, polar, shell, spot};
 use crate::camera::{Shot, View, Way};
 use crate::level::{Block, Level, Look};
 use crate::throne::listen::{self, LOW, PIT, TREAD, UPPER};
@@ -19,8 +19,8 @@ pub const LAMP: Vec3 = Vec3::new(AXIS[HUSH].x, 1.2, AXIS[HUSH].z);
 /// 천장에서 하늘빛이 드는 구멍의 반지름.
 pub const EYE: f32 = 3.0;
 
-/// 아랫길에서 층계에 걸리지 않는 반지름과, 아랫길에 선 발의 높이.
-pub(super) const FOOT: [f32; 2] = [12.2, LOW + 0.2];
+/// 층계에 걸리지 않고 아랫길을 도는 반지름.
+const FOOT: f32 = 12.2;
 
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
@@ -89,6 +89,18 @@ pub(crate) fn level(l: &mut Level) {
     l.shot(Vec3::new(west - 1.0, -12.0, -15.0), Vec3::new(east + 1.0, 60.0, 33.0), View::Chase { way: Way::Stairs(&VIEWS), shot });
     // 가운데의 덮지 않은 등에서 물러나 문 안에 선다.
     l.floor_mut().reveals.push((HUSH, View::Rail { run: [Vec3::ZERO; 2], eye: [c + super::around(7.0, 140.0, 2.6), c + super::around(20.0, 150.0, 4.4)], look: [LAMP, c + super::around(6.0, 75.0, 0.0)], lens: 62.0 }));
+}
+
+/// 올라갈 층계의 옆 구석에 선 사람이 그 발치로 돌아가는 쪽. 층계의 옆구리를 밀지 않는다.
+pub(super) fn back(road: &[Vec3], feet: Vec3) -> Option<Vec3> {
+    let [r, a] = polar(HUSH, feet);
+    if feet.y > LOW + 0.2 || r < FOOT {
+        return None;
+    }
+    let near = crate::camera::nearest(road, feet).0;
+    let up = polar(HUSH, *road[near..].iter().find(|p| p.y > feet.y + 0.3)?)[1];
+    let aside = r * (up - a).to_radians().sin().abs();
+    (1.2..4.0).contains(&aside).then(|| (spot(HUSH, FOOT - 0.8, up, LOW) - feet).with_y(0.0).normalize_or_zero())
 }
 
 pub(crate) fn step(w: &mut World) {

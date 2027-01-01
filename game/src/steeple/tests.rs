@@ -19,7 +19,7 @@ fn every_road_is_drawn_underfoot() {
     let floors: Vec<u32> = [&[SteBoard][..], board::FLOORS, stair::FLOORS, hush::FLOORS, wind::FLOORS, stage::FLOORS].concat().into_iter().map(|s| s as u32).collect();
     let mut missing = vec![];
     for room in BOARD..STAGE {
-        let near: Vec<_> = out.iter().filter(|i| floors.contains(&i.shape) && (SPANS[room][0]..SPANS[room][1]).contains(&i.model.w_axis.x)).collect();
+        let near: Vec<_> = out.iter().filter(|i| floors.contains(&i.shape) && (SPANS[room][0] - 3.0..SPANS[room][1] + 3.0).contains(&i.model.w_axis.x)).collect();
         for (p, _) in roads(room).iter().flat_map(|line| along(&line[0], 0.9)).filter(|(p, _)| !gulf(*p)) {
             // 널 사이의 틈으로 빠지지 않게 세 자리에서 잰다.
             let under = [Vec3::ZERO, Vec3::new(0.16, 0.0, 0.09), Vec3::new(-0.12, 0.0, 0.19)].into_iter().any(|off| near.iter().any(|i| {

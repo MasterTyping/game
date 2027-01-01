@@ -104,6 +104,7 @@ def wall(kind):
     """벽 한 칸. 0 회칠이 거의 남은 데와 빗줄기 자국, 1 회칠이 크게 떨어져 욋가지가 드러난 데, 2 막돌이 드러나고 들보 구멍에서 녹물이 흐른 데."""
     seed, path = 9000 + 60 * kind, k.straight(WIDE)
     m = k.ashlar(path, 0.0, TALL, seed, (0.10, 0.16, 0.34)[kind], (), (0.34, 0.66), (0.5, 1.4))
+    m.append(k.dark(WIDE, TALL, 0.4, 0, TALL / 2, -0.32, 0.1))  # 줄눈으로 바깥의 볕이 새지 않는다
     m += girts() + post(-WIDE / 2)
     if kind == 0:
         m += [coat(0.55, 4.45, seed + 3, 0.28), coat(4.7, 8.7, seed + 6, 0.62)]
@@ -140,6 +141,8 @@ def door():
     round_ = lambda more: lambda y: half + more if y < spring else math.sqrt(max((half + more) ** 2 - (y - spring) ** 2, 0))
     m = k.ashlar(path, -0.4, TALL, seed, 0.16, [(mid, round_(0.42), 0.0, high + 0.46)], (0.34, 0.66), (0.5, 1.3))
     m[0] = k.backing(path, -0.4, TALL, [(mid, round_(0.0), 0.0, high + 0.2)], (np.arange(mid - 2.8, mid + 2.81, 0.2), np.arange(0.0, high + 0.5, 0.2))).tint(2.0)
+    side = mid - half - 0.5
+    m += [k.dark(side, TALL + 0.4, 0.4, s * (mid - side / 2), TALL / 2 - 0.2, -0.32, 0.1) for s in (-1, 1)] + [k.dark(WIDE, TALL - high - 0.5, 0.4, 0, (TALL + high + 0.5) / 2, -0.34, 0.1)]
     near = lambda x, y: np.hypot(x, np.maximum(y - spring, 0)) - half - 0.62
     m += [coat(4.95, 8.7, seed + 6, 0.46, near), coat(0.5, 4.45, seed + 3, 0.20, near)]
     m += girts(half + 0.55) + post(-WIDE / 2) + [brace(s * (WIDE / 2 - 0.3), 6.7, s * (WIDE / 2 - 2.0), 8.7) for s in (-1, 1)]
@@ -148,7 +151,9 @@ def door():
     # 문짝의 밑은 비에 젖어 검고, 문지방은 가운데가 닳았다.
     m.append(k.finish(k.leaves(half, high - 1.0, 14) + [stone(1.5, 0.24, 1.1, 90, 0.05, 0.16, 7).move(x, -0.11, 0.02) for x in (-1.55, 0.0, 1.55)]
         + [beam((s * (half - 0.06), 0, -0.50), (s * (half - 0.06), high - 0.9, -0.50), 0.20, 0.22, "Oak", (0, 0, 1), 1) for s in (-1, 1)], seed + 30, 0.7))
-    m += [k.dark(2 * half + 0.9, high + 1.2, 0.3, 0, high / 2, -3.5, 0.05), k.dark(2 * half + 0.6, 0.4, 3.3, 0, high + 0.2, -1.9, 0.2), k.dark(2 * half + 0.4, 0.4, 3.4, 0, -0.22, -1.85, 0.5)]
+    back = k.dark(2 * half + 0.9, high + 1.2, 0.3, 0, high / 2, -3.5, 0.02)
+    back.m = np.full_like(back.m, v.SLOTS.index("Canvas"))  # 돌결은 어둠 속에서도 번들거린다
+    m += [back, k.dark(2 * half + 0.6, 0.4, 3.3, 0, high + 0.2, -1.9, 0.2), k.dark(2 * half + 0.4, 0.4, 3.4, 0, -0.22, -1.85, 0.5)]
     m += [k.dark(0.4, high + 0.5, 3.3, s * (half + 0.24), high / 2, -1.9, 0.33) for s in (-1, 1)]
     return join(m)
 

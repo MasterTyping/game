@@ -1,6 +1,6 @@
 //! 모든 방에 도는 시험과, 방 하나만 도는 틀. 방의 장치를 재는 시험은 저마다의 파일에 있다.
 
-use glam::Vec2;
+use glam::{Quat, Vec2};
 
 use super::*;
 use crate::level::Look;
@@ -317,21 +317,32 @@ fn rooms_are_counted() {
     }
 }
 
+/// 길의 어디서 어느 쪽으로 두 번 뛰고 대시해도 내려서고, 거기서 제 길을 찾아 다음 방까지 간다. 밥상의 방은 널이 놓이기 전이라 뺀다.
 #[test]
-fn dbg() {
-    let camp = 2;
-        let mut w = wake(&[0, 1], camp, 0.0);
-        let mut seed = camp as u32 * 7919 + 1;
-        let mut next = move || { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); seed >> 16 };
-        let mut now = [Input::IDLE; 2];
-        let mut old = Vec3::ZERO;
-        for t in 0..1200 {
-            if t % 14 == 0 {
-                now = [0, 1].map(|_| { let n = next(); Input { stick: Vec2::from_angle(n as f32), jump: n & 1 > 0, special: n & 2 > 0, dash: n & 4 > 0, roll: n & 8 > 0, ..Input::IDLE } });
+fn leaping_off_the_road_strands_nobody() {
+    let mut most = [0f32; 5];
+    for (room, camp) in [HUSH, WIND, STAIR].map(|n| (n, FIRST[n])) {
+        for (i, line) in roads(room).iter().map(|l| &l[0]).enumerate() {
+            let far = |p: Vec3| { let (n, at) = nearest(line, p); line[..=n].windows(2).map(|s| s[0].distance(s[1])).sum::<f32>() + line[n].distance(at) };
+            for (from, k) in line.iter().step_by(47).flat_map(|p| (0..8).map(move |k| (*p, k))) {
+                let mut w = wake(&[i], camp, 0.0);
+                let way = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X;
+                w.players[i].as_mut().unwrap().seat(from + Vec3::Y * 0.6, way);
+                w.cut_cameras();
+                for t in 0..80u32 {
+                    let p = w.players[i].as_ref().unwrap();
+                    let mut input = Bot::new(&w, i, p).walk(p.pos + way * 8.0);
+                    (input.jump, input.dash) = ((4..16).contains(&t) || (26..38).contains(&t), t == 48);
+                    w.step([input; 2]);
+                }
+                run(&mut w, 300, |_, _| Input::IDLE, |w| w.players[i].as_ref().unwrap().ground.is_some());
+                if w.room() == Some(room) {
+                    most[room] = most[room].max(far(w.players[i].as_ref().unwrap().pos - Vec3::Y * RADIUS) - far(from));
+                    let landed = places(&w);
+                    assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.room() == Some(room + 1)), "{room} {i} {from} {k} {landed:?} -> {:?}", places(&w));
+                }
             }
-            w.step(now);
-            let p = places(&w)[1].2;
-            if p.x < -19.8 && p.distance(old) > 0.2 || p.distance(old) > 1.0 { println!("{t} {p} {old} {:?}", w.players[1].as_ref().unwrap().state); }
-            old = p;
         }
+    }
+    println!("가장 멀리 건너뛴 거리 {most:?}");
 }

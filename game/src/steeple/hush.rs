@@ -3,17 +3,16 @@
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::level::{Level, Switch};
-use sim::steeple::hush::{DOORS, EYE, TALL, WALL, rows};
+use sim::steeple::hush::{DOORS, EYE, TALL, WALL};
 use sim::steeple::{AXIS, HUSH, spot};
 use sim::throne::listen::{GAPS, HALF, LOW, RISE, STAIRS, TIER as LEDGE, UPPER};
 use sim::throne::steps::PART;
 
 use super::{Hole, QUIET, Sound, deck, floorboards, leaf, moving, ring, slab};
-use crate::devices::cord;
 use crate::glass::{beam, pillar};
 use crate::hall::{Lamp, Mood};
 use crate::render::Instance;
-use crate::shapes::Shape::{self, *};
+use crate::shapes::Shape;
 
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
@@ -63,10 +62,6 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
     }
     // 볕뉘의 등이 놓인 가운데의 받침.
     pillar(out, c + Vec3::Y * (LOW + 1.0), 1.5, 1.0);
-    // 등을 걸 줄만 먼저 늘였다.
-    for row in rows() {
-        row.windows(2).for_each(|p| cord(out, CordRope, p[0] + Vec3::Y * 1.9, p[1] + Vec3::Y * 1.9, 1.0));
-    }
 }
 
 /// 매 프레임 그리는 장치: 짝이 놓는 윗길의 널.

@@ -311,7 +311,8 @@ pub fn deck(out: &mut Vec<Instance>, road: &[Vec3], half: f32) {
 /// 둥근 마루. 가운데 `c`에서 `r`까지이고 `hole` 안은 비운다.
 pub fn floorboards(out: &mut Vec<Instance>, c: Vec3, [hole, r]: [f32; 2]) {
     const SIZE: f32 = 1.6;
-    let (long, wide) = (PLANK[0] * SIZE, PLANK[1] * SIZE);
+    // 이웃 널과 조금 겹쳐 틈이 나지 않는다.
+    let (long, wide) = (PLANK[0] * SIZE, PLANK[1] * SIZE * 0.95);
     // 널의 틈으로 하늘이 비치지 않게 밑에 어두운 널빤지를 댄다.
     out.push(instance(Cylinder, c - Vec3::Y * 0.16, Quat::IDENTITY, Vec3::new(2.0 * r, 0.06, 2.0 * r), hex(0x2a221b).extend(1.0), PLAIN));
     for row in 0..(2.0 * r / wide) as u32 {
