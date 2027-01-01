@@ -159,8 +159,7 @@ fn barred(works: &Works, p: Vec3) -> bool {
 
 /// 모두 돌 앞에 섰는지.
 pub fn gathered(w: &World) -> bool {
-    let mut who = w.players.iter().flatten().peekable();
-    who.peek().is_some() && who.all(|p| p.active() && fore(p.pos))
+    w.met(|p| p.active() && fore(p.pos))
 }
 fn fore(p: Vec3) -> bool {
     let [r, a] = polar(DRUM, p);
@@ -304,7 +303,7 @@ fn tell(w: &mut World, n: u8, at: Vec3) {
 pub(crate) fn step(w: &mut World) {
     let [west, east] = super::SPANS[DRUM];
     let hands = arbor::hands(w, [Vec3::new(west, 0.0, -WALL), Vec3::new(east, 40.0, WALL)]);
-    let (solo, up, wide) = (w.solo(), gathered(w), open(w));
+    let (solo, up, wide) = (w.lone(), gathered(w), open(w));
     let was = works(w).expect("방 안이다").turn;
     // 첫 이를 넘어선 사람의 무게에 걸쇠가 풀린다. 낮은 마루에 선 사람은 짝을 기다릴 수 있다.
     let climbs = w.players.iter().flatten().any(|p| p.active() && polar(DRUM, p.pos)[0] < REACH[1] + RADIUS && if p.ground.is_some() { tooth(was, p.pos).is_some_and(|n| n > 0) } else { p.stood > LOW + 0.3 && p.stood < FLOOR - 0.3 });
@@ -400,14 +399,14 @@ fn good(hits: &[Option<bool>; 12], rest: [bool; 12]) -> usize {
 
 /// 돌 앞의 열두 박. 제 쪽의 등이 밝아질 때 태엽을 치면 제 메가 정을 때린다. 짝이 없으면 짝의 메는 물레가 친다.
 fn beats(w: &mut World, hands: [Option<Input>; 2], up: bool) {
-    let (split, solo, tick) = (open(w), w.solo(), w.tick);
-    let rest = NOTES.map(|i| solo && w.players[i].is_none());
+    let (split, solo, tick) = (open(w), w.lone(), w.tick);
+    let rest = NOTES.map(|i| w.absent(i));
     let drum = &mut w.level.floor_mut().belfry.drum;
     let down = hands.map(|h| h.is_some_and(|h| h.spell));
     let struck: [bool; 2] = std::array::from_fn(|i| down[i] && !drum.held[i]);
     drum.held = down;
     if solo && !drum.solo {
-        // 나간 짝이 놓친 박은 남은 사람이 쉬는 박을 두드린 것이 아니다.
+        // 나갔거나 쉬는 짝이 놓친 박은 남은 사람이 쉬는 박을 두드린 것이 아니다.
         drum.hits.iter_mut().zip(rest).for_each(|(h, r)| if r { *h = None });
     }
     drum.solo = solo;
@@ -417,6 +416,11 @@ fn beats(w: &mut World, hands: [Option<Input>; 2], up: bool) {
     }
     let mut cues = vec![];
     drum.beat += 1;
+    if drum.beat == 1 {
+        // 먼저 와서 기다리던 사람은 쉬던 것이 아니다. 첫 박부터 다시 센다.
+        (0..2).filter(|&i| w.players[i].as_ref().is_some_and(|p| fore(p.pos))).for_each(|i| w.rest[i] = 0);
+    }
+    let drum = &mut w.level.floor_mut().belfry.drum;
     let (n, left) = due(drum.beat);
     (0..2).filter(|&i| struck[i]).for_each(|i| drum.struck[i] = tick);
     let tap = if rest[n] { struck.contains(&true) } else { struck[NOTES[n]] };
@@ -736,13 +740,15 @@ mod tests {
         assert!(w.cameras[0].eye().distance(w.players[0].as_ref().unwrap().pos) < 12.0);
     }
 
-    /// 짝이 밑에 있으면 메가 치지 않는다.
+    /// 짝이 밑에 있으면 메가 치지 않는다. 짝이 밑에서 쉬면 먼저 온 사람과 시작한다.
     #[test]
     fn the_beat_waits_for_both() {
         let mut w = wake(&[0, 1], 4, 0.0);
         seat(&mut w, 1, spot(DRUM, 16.6, 180.0, 14.0));
-        (0..300).for_each(|_| w.step([Input::IDLE; 2]));
+        (0..300).for_each(|t| w.step([Input::IDLE, Input { jump: t % 60 == 0, ..Input::IDLE }]));
         assert_eq!(drum(&w).beat, 0);
+        (0..300).for_each(|_| w.step([Input::IDLE; 2]));
+        assert!(drum(&w).beat > 0);
     }
 
     /// 오르는 동안 눈은 숙소 마루의 구멍 안이나 그 밑에 있어 마루를 뚫고 보지 않는다.

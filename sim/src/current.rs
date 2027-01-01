@@ -276,7 +276,7 @@ impl World {
     /// 지금 흐르는 `c`가 `i`를 싣는지. 이어달리기의 물길은 짝이 이어 준 것만 싣는다.
     pub fn carries(&self, c: &Current, i: usize) -> bool {
         let turned = || c.turn.into_iter().chain(c.relay.map(|r| r.0)).any(|g| self.level.group_on(g, self.tick));
-        c.relay.is_none() || self.solo() || match c.line {
+        c.relay.is_none() || self.absent(1 - i) || match c.line {
             0 => true,
             1 => i == 1,
             _ => i == 0 || turned(),

@@ -361,7 +361,7 @@ impl World {
 
     /// 혼자면 길고 둘이면 짧다.
     fn lasts(&self, ticks: [u32; 2]) -> u32 {
-        self.tick + ticks[usize::from(!self.solo())]
+        self.tick + ticks[usize::from(!self.lone())]
     }
 
     /// 원소를 고르고 스킬을 쓴다. `before`는 지난 틱에 누르고 있던 것이다.
@@ -389,7 +389,7 @@ impl World {
                 p.dress = None;
             }
         }
-        let other = input.other && self.solo();
+        let other = input.other && self.absent(1 - i);
         let fresh = input.spell && !before.spell || other && !before.other;
         if let Some(element) = self.element(i) {
             let spell = Spell::of(element, if other { 1 - i } else { i });

@@ -744,6 +744,8 @@ pub struct Shot {
 pub struct World {
     pub level: Level,
     pub players: [Option<Player>; 2],
+    /// 1층과 2층에서 둘 가운데 아무것도 누르지 않고 쉬는 틱. 3층부터는 방의 장치가 저마다 센다.
+    rest: [u32; 2],
     pub cameras: [Camera; 2],
     pub prev_cameras: [Camera; 2],
     /// 두 사람이 한 화면을 보는지. 거리가 아니라 방과 구역이 정한다.
@@ -805,6 +807,7 @@ impl World {
         Self {
             level,
             players: [None, None],
+            rest: [0; 2],
             cameras: [camera; 2],
             prev_cameras: [camera; 2],
             one_screen: false,
@@ -847,6 +850,35 @@ impl World {
 
     pub fn solo(&self) -> bool {
         self.players.iter().flatten().count() < 2
+    }
+
+    /// `i`가 없거나, 1층이나 2층에서 오래 쉬어 짝이 그 몫까지 하는지.
+    pub fn absent(&self, i: usize) -> bool {
+        self.players[i].is_none() || self.rest[i] > glass::PATIENCE
+    }
+
+    /// 한 사람이 두 사람의 몫을 하는지.
+    pub fn lone(&self) -> bool {
+        (0..2).any(|i| self.absent(i))
+    }
+
+    /// 모두 `there`에 왔는지. 오래 쉬는 짝은 기다리지 않는다.
+    pub(crate) fn met(&self, there: impl Fn(&Player) -> bool) -> bool {
+        let here = |i: usize| self.players[i].as_ref().is_some_and(&there);
+        (0..2).any(here) && (0..2).all(|i| here(i) || self.absent(i))
+    }
+
+    /// 쉬는 틱을 센다. 누가 쉬거나 깨어나면 층의 판도 그 수에 맞춘다.
+    fn step_rest(&mut self, inputs: [Input; 2]) {
+        let counts = !self.solo() && matches!(self.place(), Place::Roof | Place::Belfry);
+        let was = self.lone();
+        for (i, h) in inputs.into_iter().enumerate() {
+            let still = h.stick.length() < 0.1 && ![h.jump, h.roll, h.attack, h.special, h.dash, h.spell, h.other].contains(&true);
+            self.rest[i] = if counts && still && self.players[i].as_ref().is_some_and(Player::active) { self.rest[i] + 1 } else { 0 };
+        }
+        if self.lone() != was {
+            self.recrew();
+        }
     }
 
     /// 동료가 있으면 동료 옆길에서, 없으면 출발점에서 시작한다.
@@ -906,7 +938,7 @@ impl World {
 
     /// 사람 수에 맞는 판으로 바꾼다. 상점에 있으면 멈춰 있는 바깥도 바꾼다.
     fn recrew(&mut self) {
-        let solo = self.solo();
+        let solo = self.lone();
         self.level.recrew(solo);
         if let Some(outside) = &mut self.outside {
             outside.level.recrew(solo);
@@ -1031,6 +1063,7 @@ impl World {
         self.fly_home();
         self.notices.retain(|n| self.tick - n.tick < n.event.ticks());
         self.level.spring = if self.party.has(Ware::Boots) { 1.2 } else { 1.0 };
+        self.step_rest(inputs);
         self.step_devices();
         for (i, input) in inputs.into_iter().enumerate() {
             self.step_player(i, input);
@@ -1434,12 +1467,14 @@ impl World {
     fn step_devices(&mut self) {
         self.step_spells();
         let solo = self.solo();
+        let alone = [0, 1].map(|i| self.absent(1 - i));
         let post = self.level.floor.as_ref().and_then(|f| f.spells.pillar.as_ref()).map(|p| p.foot + Vec3::Y * 0.5);
         let hold = if solo { SOLO_PLATE_TICKS } else { PLATE_TICKS };
         for switch in self.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Plate) {
-            let pressed = spots(switch, solo).any(|at| {
-                self.players.iter().flatten().any(|p| p.ground.is_some() && on_plate(p.pos, at))
-                    || post.is_some_and(|p| on_plate(p, at))
+            // 쉬는 짝의 곁에 있는 사람에게만 혼자 밟는 자리가 하나 더 듣는다.
+            let steps = |(p, alone): (&Option<Player>, bool)| p.as_ref().is_some_and(|p| p.ground.is_some() && spots(switch, alone).any(|at| on_plate(p.pos, at)));
+            let pressed = self.players.iter().zip(alone).any(steps) || spots(switch, solo).any(|at| {
+                post.is_some_and(|p| on_plate(p, at))
                     || self.level.crates.iter().any(|c| !c.held && on_plate(c.pos, at))
                     // 굴러 지나가는 공은 무게가 실리지 않는다. 짝이 멈춰 세워야 한다.
                     || self.level.enemies.iter().any(|e| e.ball.as_ref().is_some_and(|b| b.grounded && b.roll.is_none()) && on_plate(e.pos, at))

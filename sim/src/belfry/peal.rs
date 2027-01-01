@@ -281,7 +281,7 @@ pub(crate) fn step(w: &mut World) {
     }
     let (hands, alone) = (arbor::hands(w, area()), arbor::alone(w, area()));
     let tolled = w.level.group_on(TOLL, w.tick);
-    let all = !tolled && w.players.iter().flatten().all(before);
+    let all = !tolled && w.met(before);
     let works = &mut w.level.floor_mut().belfry.peal;
     let turned = works.arbor.read(hands, alone.then_some(Lone { slack: -BACK, cock: all }), SWING);
     let (sets, was, keys, drawn) = (works.sets, works.swing, works.arbor.keys, works.drawn);
@@ -339,7 +339,7 @@ pub const CREAK: u8 = 34;
 
 /// 아직 마당에 못 오른 사람 가운데 가장 낮은 이가 바라는 축의 끝. 모두 올랐으면 없다.
 fn wish(w: &World) -> Option<f32> {
-    let low = w.players.iter().enumerate().filter_map(|(i, p)| Some((p.as_ref()?, i))).filter(|(p, _)| p.stood < CROWN - 0.2 && slope::outside(p.pos).is_none());
+    let low = w.players.iter().enumerate().filter(|(i, _)| !w.absent(*i)).filter_map(|(i, p)| Some((p.as_ref()?, i))).filter(|(p, _)| p.stood < CROWN - 0.2 && slope::outside(p.pos).is_none());
     let on = |i: usize| aboard(w, i).or(w.level.floor.as_ref()?.belfry.peal.seats[i]);
     // 다리에 남은 사람이 첫 종에 탄 사람보다 먼저다.
     let (_, i) = low.min_by(|a, b| (on(a.1), a.0.stood).partial_cmp(&(on(b.1), b.0.stood)).expect("수다"))?;
@@ -356,7 +356,7 @@ fn calls(w: &World, i: usize) -> bool {
     if !p.active() || slope::outside(p.pos).is_some() {
         return false;
     }
-    if !w.level.group_on(TOLL, w.tick) && w.players.iter().flatten().all(before) {
+    if !w.level.group_on(TOLL, w.tick) && w.met(before) {
         return works.drawn < DRAWN;
     }
     // 혼자면 쥐어 감고 놓아 푼다. 둘이면 1P가 감고 2P가 푼다.

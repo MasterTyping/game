@@ -752,7 +752,7 @@ fn status(ui: &mut Ui, world: &World, i: usize, worn: Option<Element>, beast: bo
     const WIDE: f32 = 236.0;
     let (face_at, left) = (place(34.0, 32.0, 76.0), place(126.0, 11.0, WIDE));
     let element = world.element(i);
-    let more = world.solo() || world.elements(i).count() > 1;
+    let more = world.absent(1 - i) || world.elements(i).count() > 1;
     let high = if element.is_none() { 122.0 } else if more { 186.0 } else { 160.0 };
     ui.frame(Style::Slab, place(8.0, 8.0, 380.0), Vec2::new(380.0, high) * k, k, Vec4::ONE);
     let part = hero.hp / hero.max_hp();
@@ -825,7 +825,7 @@ fn arts(ui: &mut Ui, world: &World, i: usize, element: Element, b: &Buttons, at:
     prompts(ui, &[(&b.spell, "")], end + Vec2::Y * 4.0 * k, 14.0 * k, end.x - name.x - used - 8.0 * k, rgba(FADED, 1.0), Align::Right);
     let partner = spell_name(world, Spell::of(element, 1 - i));
     let mut more: Vec<(&str, &str)> = vec![];
-    if world.solo() {
+    if world.absent(1 - i) {
         more.push((&b.other, partner));
     }
     if known.len() > 1 {

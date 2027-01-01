@@ -415,7 +415,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let [r, a] = polar(LODGE, p.pos);
     let up = |p: &crate::Player| p.stood > UP - 0.5;
     let here = usize::from(a > 180.0);
-    let mate = w.players[1 - i].as_ref();
+    let mate = w.players[1 - i].as_ref().filter(|_| !w.absent(1 - i));
     // 제자리에서 쥐었다 놓는다.
     let leave = |at: Vec3| {
         let near = (at - b.feet()).with_y(0.0).length() < 0.5 && p.ground.is_some();

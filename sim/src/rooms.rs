@@ -1002,7 +1002,7 @@ impl<'a> Bot<'a> {
 
     /// 이 스킬을 쓸 사람인지. 혼자면 짝의 것도 쓴다.
     pub(crate) fn casts(&self, spell: Spell) -> bool {
-        self.w.solo() || Spell::of(spell.element(), self.i) == spell
+        self.w.absent(1 - self.i) || Spell::of(spell.element(), self.i) == spell
     }
 
     /// 이 스킬의 원소로 바꾸는 버튼. 배우기 전에 눌렀으면 놓았다가 다시 누른다.

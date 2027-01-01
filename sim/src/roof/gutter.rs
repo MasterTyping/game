@@ -288,7 +288,7 @@ pub(super) fn step(w: &mut World) {
         w.party.learn(Skill::Wind);
         w.notify(Event::Learned(Skill::Wind), at);
     }
-    if w.players.iter().flatten().all(|p| p.active() && here(p.pos) && p.pos.z > 6.5 && p.pos.y > 29.0) {
+    if w.met(|p| p.active() && here(p.pos) && p.pos.z > 6.5 && p.pos.y > 29.0) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
         w.go(crate::shop::Way::Passage(1, 1), Vec3::INFINITY, Vec3::Z);
     }
@@ -303,7 +303,7 @@ pub(super) fn spells(w: &World, i: usize) -> Input {
     let below = |foot: Vec3, reach: f32| (at - foot).with_y(0.0).length() < reach;
     let sluice = shut(HIGH) && at.z > 0.8 && (at.x + 14.0).abs() < 3.0;
     let ledge = at.y < 25.0 && below(steps()[1].0 - AXIS, 2.6);
-    let mate = w.players[1 - i].as_ref().is_none_or(|m| (m.pos - p.pos).with_y(0.0).length() < 1.4 || m.pos.y > p.pos.y + 3.0);
+    let mate = w.absent(1 - i) || w.players[1 - i].as_ref().is_none_or(|m| (m.pos - p.pos).with_y(0.0).length() < 1.4 || m.pos.y > p.pos.y + 3.0);
     if b.casts(Spell::Whirl) && p.ground.is_some() && mate && p.pos.distance(p.prev_pos) < 0.05 && (sluice || ledge) && b.whirl(b.feet()).is_none() {
         return b.cast(Spell::Whirl, true);
     }

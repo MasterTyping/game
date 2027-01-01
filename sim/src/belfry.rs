@@ -377,7 +377,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let b = Bot::new(w, i, p);
     let lines = roads(floor, floor.room(p.pos));
     // 짝이 나가 혼자가 되었어도 이미 든 나선으로 마저 오른다.
-    let own = if w.solo() { 0 } else { i % lines.len() };
+    let own = if w.solo() { 0 } else if w.absent(1 - i) && lines.as_ptr() == porch::LINES.as_ptr() { porch::side(w, i) } else { i % lines.len() };
     let near = |n: usize| on_level(&lines[n][0], b.feet());
     let road = (0..lines.len()).find(|&n| near(n).0 + 1.0 < near(own).0).unwrap_or(own);
     // 아래로 떨어져 길을 벗어났으면 같은 높이에서 가장 가까운 데로 돌아간다.

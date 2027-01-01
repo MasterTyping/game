@@ -259,18 +259,18 @@ impl World {
 /// `n`번 접시에 탈 사람. 둘이 서로 바꿔 탔으면 탄 대로다.
 fn rider(w: &World, n: usize) -> usize {
     let on = |k: usize| w.weighs(0, k) || w.weighs(1, 1 - k);
-    if w.solo() { usize::from(w.players[0].is_none()) } else if on(1) && !on(0) { 1 - n } else { n }
+    if w.lone() { usize::from(w.absent(0)) } else if on(1) && !on(0) { 1 - n } else { n }
 }
 
 /// `i`의 태엽이 올리는 접시. 혼자면 딛고 선 것, 둘이면 짝의 것이다.
 fn hauled(w: &World, i: usize) -> Option<usize> {
-    (0..2).find(|&n| if w.solo() { w.weighs(n, i) } else { rider(w, n) != i })
+    (0..2).find(|&n| if w.lone() { w.weighs(n, i) } else { rider(w, n) != i })
 }
 
 /// `n`번 접시가 지금 오를 수 있는 가장 높은 데. 둘이면 둘 다 올라야 하고 짝의 접시보다 `LEAD`만 앞선다.
 fn most(w: &World, n: usize) -> f32 {
     let pans = w.scales();
-    if w.solo() { TOP } else if (0..2).all(|i| w.lifted(i)) { TOP.min(pans[1 - n] + LEAD).max(pans[n]) } else { pans[n] }
+    if w.lone() { TOP } else if (0..2).all(|i| w.lifted(i)) { TOP.min(pans[1 - n] + LEAD).max(pans[n]) } else { pans[n] }
 }
 
 /// 떠 있는 `n`번 접시를 회랑의 끝에서 누가 기다리는지.
@@ -283,7 +283,7 @@ fn awaited(w: &World, n: usize) -> bool {
 
 pub(crate) fn step(w: &mut World) {
     let axis = spot(SCALE, 0.0, 0.0, 0.0);
-    let solo = w.solo();
+    let solo = w.lone();
     let on: [[bool; 2]; 2] = std::array::from_fn(|n| std::array::from_fn(|i| w.weighs(n, i)));
     let riders = [0, 1].map(|n| rider(w, n));
     let hands = arbor::hands(w, [axis + Vec3::new(-23.0, 6.0, -14.0), axis + Vec3::new(-8.0, 20.0, 14.0)]);
@@ -390,7 +390,7 @@ fn pour(w: &mut World, n: usize, k: usize, on: [bool; 2]) {
 
 pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let p = w.players[i].as_ref()?;
-    let (pans, solo) = (w.scales(), w.solo());
+    let (pans, solo) = (w.scales(), w.lone());
     let mine = (0..2).find(|&n| w.weighs(n, i));
     // 어느 회랑으로 왔든 그 끝의 접시에 탄다.
     let own = mine.unwrap_or(usize::from((p.pos.z > 0.0) != (PANS[0] < 0.0)));
@@ -455,6 +455,8 @@ mod tests {
             let only = |k: usize| std::array::from_fn(|n| if n == k { HOLD } else { Input::IDLE });
             for _ in 0..200 {
                 dry(&mut w);
+                // 짝은 쉬는 것이 아니라 태엽만 놓고 있다.
+                w.rest = [0; 2];
                 w.step(only(i));
                 let pans = w.scales();
                 assert!(pans[i] == LOW && pans[1 - i] <= LOW + LEAD + 1e-3, "{pans:?}");
@@ -482,6 +484,7 @@ mod tests {
                 let mut w = both();
                 for _ in 0..400 {
                     dry(&mut w);
+                    w.rest = [0; 2];
                     w.step(std::array::from_fn(|k| if k == i { HOLD } else { Input::IDLE }));
                 }
                 assert!(w.scales()[0].max(w.scales()[1]) <= LOW + LEAD + 1e-3, "{n} {i} {:?}", w.scales());

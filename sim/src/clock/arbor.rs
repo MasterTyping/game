@@ -82,14 +82,14 @@ fn inside(p: Vec3, [low, high]: [Vec3; 2]) -> bool {
     p.cmpge(low).all() && p.cmple(high).all()
 }
 
-/// 상자 안에서 저마다 조이는 것. 방울에 든 사람의 손은 닿지 않는다.
+/// 상자 안에서 저마다 조이는 것. 방울에 든 사람과 오래 쉬는 사람의 손은 닿지 않는다.
 pub(crate) fn hands(w: &World, area: [Vec3; 2]) -> [Option<Input>; 2] {
-    std::array::from_fn(|i| w.players[i].as_ref().filter(|p| p.active() && inside(p.pos, area)).map(|p| p.held))
+    std::array::from_fn(|i| w.players[i].as_ref().filter(|p| p.active() && !w.absent(i) && inside(p.pos, area)).map(|p| p.held))
 }
 
 /// 상자 안에 한 사람뿐인지. 방울에 든 짝은 곧 돌아오므로 함께 있는 것으로 친다.
 pub(crate) fn alone(w: &World, area: [Vec3; 2]) -> bool {
-    w.players.iter().flatten().filter(|p| inside(p.pos, area)).count() < 2
+    (0..2).any(|i| w.absent(i) || !w.players[i].as_ref().is_some_and(|p| inside(p.pos, area)))
 }
 
 #[cfg(test)]

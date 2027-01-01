@@ -388,10 +388,17 @@ pub(super) fn step(w: &mut World) {
     if fallen(&w.level) == 0.0 && w.level.switches.iter().any(struck) && !w.notices.iter().any(|n| n.event == Event::Cue(FELL)) {
         w.notify(Event::Cue(FELL), great());
     }
-    if w.players.iter().flatten().all(|p| p.active() && p.pos.y > AXIS.y + ROOF && (p.pos - AXIS).with_y(0.0).length() < 13.0) {
+    if w.met(|p| p.active() && p.pos.y > AXIS.y + ROOF && (p.pos - AXIS).with_y(0.0).length() < 13.0) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
         w.go(crate::shop::Way::Passage(3, 1), Vec3::INFINITY, Vec3::Z);
     }
+}
+
+/// 짝이 쉬는지 기다리는 동안 마지막 돛 앞의 막까지 걸어간 자동 입력이 물러설 자리. 막에 붙으면 바퀴를 볼 수 없다.
+pub(super) fn back(w: &World, p: &Player) -> Option<Vec3> {
+    let d = p.pos - AXIS;
+    let here = d.dot(ways(5)[0]) > 33.0 && d.dot(ways(5)[1]).abs() < HALF && p.ground.is_some() && fallen(&w.level) == 0.0;
+    here.then(|| AXIS + ways(5)[0] * 29.0)
 }
 
 /// 앞을 누른 채 바퀴와 돛 앞에서 쓰는 스킬. 둘이면 1P가 이쪽에서 불어 2P를 보내고, 2P가 건너편에서 회오리로 1P를 부른다.
@@ -403,7 +410,7 @@ pub(super) fn spells(w: &World, i: usize) -> Input {
     let faces = |to: Vec3| (to - p.pos).with_y(0.0).normalize().dot(p.facing) > 0.83 && (to - p.pos).length() < 8.8;
     let hubs = hubs().map(|h| h.1);
     let middle = &w.level.floor.as_ref().expect("방 안이다").currents[first(&w.level) + 1];
-    let mate = w.players[1 - i].as_ref();
+    let mate = w.players[1 - i].as_ref().filter(|_| !w.absent(1 - i));
     let near = |q: &Player| (q.pos - spot(30.0, side(3), 7.2)).length() < 12.0;
     if on(3, [28.4, 32.0]) && middle.line == 0 && b.casts(Spell::Gust) && faces(hubs[0]) && mate.is_none_or(near) {
         return b.cast(Spell::Gust, true);

@@ -301,7 +301,7 @@ impl World {
     /// 레일에 탄 사람의 한 틱. 타고 있으면 `true`.
     pub(crate) fn grind(&mut self, i: usize, input: Input) -> bool {
         let solo = self.solo();
-        let mate = self.trip().is_some_and(|t| self.players[1 - i].as_ref().is_some_and(|p| p.active()) && t.riders[1 - i].lost == 0);
+        let mate = !self.absent(1 - i) && self.trip().is_some_and(|t| self.players[1 - i].as_ref().is_some_and(|p| p.active()) && t.riders[1 - i].lost == 0);
         let beside = self.trip().is_some_and(|t| self.players[1 - i].is_some() && t.riders[0].lane == t.riders[1].lane);
         let Some(Trip { course, far, open, riders, .. }) = self.level.floor.as_mut().and_then(|f| f.garden.trip.as_mut()) else { return false };
         let (Some(p), r) = (&mut self.players[i], &mut riders[i]) else { return false };

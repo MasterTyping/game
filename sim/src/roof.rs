@@ -505,7 +505,7 @@ pub(crate) fn step(w: &mut World) {
         }
     }
     let ([_, tower], g) = (walls(), ways(END)[0]);
-    let beyond = |w: &World, along: f32| w.players.iter().flatten().all(|p| p.active() && p.pos.x < SPANS[0][1] && p.pos.y > BELFRY && (p.pos - tower).dot(g) > along);
+    let beyond = |w: &World, along: f32| w.met(|p| p.active() && p.pos.x < SPANS[0][1] && p.pos.y > BELFRY && (p.pos - tower).dot(g) > along);
     // 다리 앞에서 함께하기 시작한 짝은 앞의 돌판을 밟은 적이 없다. 모두 돌판을 지나 다리에 막혀 섰으면 무게가 다 실린 것으로 친다.
     if beyond(w, 7.4) {
         w.level.switches.iter_mut().filter(|s| s.group == SPAN).for_each(|s| s.on_until = u32::MAX);
@@ -554,7 +554,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     }
     let b = Bot::new(w, i, p);
     let near = w.level.switches.iter().find(|s| s.group == NEAR).map_or(Vec3::ZERO, |s| s.pos);
-    if !w.solo() && !raised(w, FAR) && p.ground.is_some() && (b.feet().y - height(STONE)).abs() < 0.3 {
+    if !w.absent(1 - i) && !raised(w, FAR) && p.ground.is_some() && (b.feet().y - height(STONE)).abs() < 0.3 {
         if i == 1 && p.pos.distance(near) < 1.5 {
             return b.walk(near);
         }
@@ -563,6 +563,9 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         if i == 0 && !raised(w, NEAR) && p.pos.distance(brink) < 1.5 {
             return b.walk(brink);
         }
+    }
+    if let Some(at) = flyer::back(w, p) {
+        return b.walk(at);
     }
     let input = forward(w, i);
     let off = (p.pos - nearest(track(p.pos), p.pos).1).dot(w.cameras[i].right());
@@ -824,7 +827,7 @@ pub(crate) mod tests {
         assert!(raised(&w, FAR));
     }
 
-    /// 도개교는 두 사람의 무게로만 넘어가고, 넘어간 뒤에는 서 있지 않아도 남는다. 둘 다 건너야 다음 방으로 가고, 그 길은 한 번만 열린다.
+    /// 도개교는 두 사람의 무게로만 넘어가고(짝이 쉬면 혼자 지난다), 넘어간 뒤에는 서 있지 않아도 남는다. 둘 다 건너야 다음 방으로 가고, 그 길은 한 번만 열린다.
     #[test]
     fn one_alone_cannot_drop_the_drawbridge() {
         let mut w = enter(&[0, 1]);
@@ -834,6 +837,7 @@ pub(crate) mod tests {
             seat(&mut w, 0, along);
             for _ in 0..300 {
                 w.step([Input::IDLE; 2]);
+                w.rest = [0; 2];
                 assert!(w.level.gates.iter().filter(|x| x.group == SPAN).all(|x| x.t == 0.0));
             }
         }
@@ -841,7 +845,7 @@ pub(crate) mod tests {
         (0..60).for_each(|_| w.step([Input::IDLE; 2]));
         assert!(raised(&w, SPAN));
         seat(&mut w, 0, 16.0);
-        (0..300).for_each(|_| w.step([Input::IDLE; 2]));
+        (0..300).for_each(|_| { w.step([Input::IDLE; 2]); w.rest = [0; 2]; });
         assert!(raised(&w, SPAN) && w.room() == Some(0) && w.fade.is_none());
         seat(&mut w, 1, 16.0);
         let mut fades = 0;
@@ -988,5 +992,28 @@ pub(crate) mod tests {
                 w.step([w.bot(0), Input::IDLE]);
             }
         }
+    }
+
+    /// 어느 이정표에서든 짝이 처음부터, 또는 가다가 멎어 쉬어도 남은 사람이 너새의 무대까지 간다.
+    #[test]
+    fn an_idle_partner_stops_no_room() {
+        std::thread::scope(|all| (0..3).for_each(|part| drop(all.spawn(move || {
+            let camps = Level::of(Place::Roof).floor_mut().camps.len() - 1;
+            for (n, (camp, idle, from)) in (0..camps).flat_map(|c| [0, 1].into_iter().flat_map(move |i| [0, 200, 420, 700, 1000].map(|t| (c, i, t)))).enumerate() {
+                if n % 3 != part {
+                    continue;
+                }
+                let mut w = wake(0, camp, 0.0, false);
+                w.join(1);
+                let (mut room, mut since) = (w.room(), w.tick);
+                while !up(&w) {
+                    w.step([0, 1].map(|i| if i == idle && w.time() > from { Input::IDLE } else { w.bot(i) }));
+                    if w.room() != room {
+                        (room, since) = (w.room(), w.tick);
+                    }
+                    assert!(w.tick - since < 60 * 60, "{camp} {idle} {from} {room:?} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
+                }
+            }
+        }))));
     }
 }

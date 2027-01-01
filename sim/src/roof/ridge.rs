@@ -150,12 +150,12 @@ pub(super) fn step(w: &mut World) {
     }
     w.step_trip();
     let ready = |p: Vec3| (p - AXIS).with_y(0.0).length() < YARD[1] + 2.4 && p.y > AXIS.y + YARD[3] && (p - spot(YARD[1], 0.0, YARD[3])).length() < 6.0;
-    if w.trip().is_none() && w.fade.is_none() && w.players.iter().flatten().all(|p| p.active() && p.ground.is_some() && ready(p.pos)) {
+    if w.trip().is_none() && w.fade.is_none() && w.met(|p| p.active() && p.ground.is_some() && ready(p.pos)) {
         w.embark(&COURSE, spot(YARD[1], 0.0, YARD[3]));
     }
     // 모두 탑의 문 앞에 닿으면 함께 들어간다. 뛰어 벽을 짚고 있어도 된다.
     let door = spot(PORCH[1], 0.0, PORCH[3]);
-    if w.players.iter().flatten().all(|p| p.active() && p.grind.is_none() && (p.pos - door).with_y(0.0).length() < 4.0 && (0.0..9.0).contains(&(p.pos.y - door.y))) {
+    if w.met(|p| p.active() && p.grind.is_none() && (p.pos - door).with_y(0.0).length() < 4.0 && (0.0..9.0).contains(&(p.pos.y - door.y))) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
         w.go(crate::shop::Way::Passage(4, 1), door, -ways()[0]);
     }

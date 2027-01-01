@@ -399,7 +399,7 @@ pub(super) fn step(w: &mut World) {
     if w.room() != Some(2) {
         return;
     }
-    let (tick, solo, doubles) = (w.tick, w.solo(), w.can(Skill::DoubleJump));
+    let (tick, solo, doubles) = (w.tick, w.lone(), w.can(Skill::DoubleJump));
     let (lifted, t) = (lift(&w.level), tight(&w.level));
     let cup = at(CUP, 0.0, TAUT);
     let mut lit = w.level.group_on(BALE, tick);
@@ -492,7 +492,7 @@ pub(super) fn step(w: &mut World) {
         w.party.learn(Skill::DoubleJump);
         w.notify(Event::Learned(Skill::DoubleJump), at);
     }
-    if w.players.iter().flatten().all(|p| { let at = local(p.pos); p.active() && at.z > 28.5 && at.y > 22.0 }) {
+    if w.met(|p| { let at = local(p.pos); p.active() && at.z > 28.5 && at.y > 22.0 }) {
         w.level.switches.iter_mut().filter(|s| s.group == DOOR).for_each(|s| s.on_until = u32::MAX);
         w.go(crate::shop::Way::Passage(2, 1), Vec3::INFINITY, Vec3::Z);
     }
@@ -1054,7 +1054,7 @@ mod tests {
         }
     }
 
-    /// 먼저 온 사람은 앞을 누른 채 짝을 기다려도 떨어지지 않고, 짝이 다 와야 다음 방으로 간다.
+    /// 먼저 온 사람은 앞을 누른 채 짝을 기다려도 떨어지지 않고, 짝이 다 와야 다음 방으로 간다. 짝이 쉬면 함께 데려간다.
     #[test]
     fn the_first_at_the_door_waits_safely() {
         for lat in [-2.5, 0.0, 2.5] {
@@ -1062,11 +1062,15 @@ mod tests {
             seat(&mut w, 0, at(20.0, lat, SILL), G);
             w.cut_cameras();
             for t in 0..600 {
-                w.step([Input { jump: t % 40 < 20, ..AHEAD }, Input::IDLE]);
+                w.step([Input { jump: t % 40 < 20, ..AHEAD }, Input { jump: t % 60 == 0, ..Input::IDLE }]);
                 assert!(player(&w, 0).active() && w.room() == Some(2) && feet(&w, 0) > SILL - 0.1, "{lat} {t} {}", body(&w, 0));
             }
-            seat(&mut w, 1, at(29.5, 0.0, SILL), G);
-            (0..120).for_each(|_| w.step([Input::IDLE; 2]));
+            if lat == 0.0 {
+                seat(&mut w, 1, at(29.5, 0.0, SILL), G);
+                (0..120).for_each(|_| w.step([Input::IDLE; 2]));
+            } else {
+                (0..300).for_each(|_| w.step([AHEAD, Input::IDLE]));
+            }
             assert_eq!(w.room(), Some(3));
         }
     }

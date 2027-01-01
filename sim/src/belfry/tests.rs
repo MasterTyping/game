@@ -337,3 +337,25 @@ fn an_idle_partner_holds_no_door() {
         assert!(crate::glass::tests::leaves_without(&mut w, passage, idle, solved), "{camp} {idle} {:?}", places(&w));
     }
 }
+
+/// 어느 이정표에서든 짝이 처음부터, 또는 가다가 멎어 쉬어도 남은 사람이 층의 끝 방까지 간다. 한 방에 오래 머물지 않는다.
+#[test]
+fn an_idle_partner_stops_no_room() {
+    std::thread::scope(|all| (0..3).for_each(|part| drop(all.spawn(move || {
+        for (n, (camp, idle, from)) in (0..CAMPS).flat_map(|c| [0, 1].into_iter().flat_map(move |i| [0, 200, 420, 700, 1000].map(|t| (c, i, t)))).enumerate() {
+            if n % 3 != part {
+                continue;
+            }
+            let mut w = wake(&[0, 1], camp, 0.0);
+            let out = |w: &World| w.room() == Some(DIAL) || w.finished.is_some();
+            let (mut room, mut since) = (w.room(), w.tick);
+            while !out(&w) {
+                w.step([0, 1].map(|i| if i == idle && w.time() > from { Input::IDLE } else { w.bot(i) }));
+                if w.room() != room {
+                    (room, since) = (w.room(), w.tick);
+                }
+                assert!(w.tick - since < 60 * 60, "{camp} {idle} {from} {room:?} {:?}", places(&w));
+            }
+        }
+    }))));
+}
