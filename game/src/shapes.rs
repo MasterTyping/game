@@ -1908,6 +1908,9 @@ pub enum Shape {
     SteLedge0,
     SteLedge1,
     SteCoats,
+    StePatch0,
+    StePatch1,
+    StePatch2,
     // 계단: `ste_stair.py`
     // 등의 방: `ste_hush.py`
     // 바깥 나선: `ste_wind.py`

@@ -1,7 +1,7 @@
 //! 짝을 기다렸다 건네주는 판. 옛 만찬장의 판(`Raft`)은 태우러 되돌아 걸어야 하지만, 이것은 탈 사람의 발 앞에서 떠난다.
 //! 걷는 사람이 먼저 다 걸어 두었어도 탄 다음에 떠난다. 걸을 사람이 없거나 오래 쉬면 그의 그림자가 걷고, 탈 사람이 없으면 빈 판이 간다.
 
-use super::steps::Lane;
+use super::steps::{Lane, WIDE};
 use crate::World;
 
 /// 판이 떠나고 돌아오는 빠르기(m/틱)와, 걷던 데서 이보다 멀리 건너뛴 걸음은 세지 않는 거리.
@@ -54,7 +54,8 @@ pub(super) fn step(w: &mut World, lane: &mut Lane, who: [usize; 2], away: [bool;
     // 혼자면 어느 상에 섰든 걷는 사람이 되고, 판에 오르면 타는 사람이 된다.
     let (owner, mate, solo) = (who[lane.owner], who[1 - lane.owner], who[0] == who[1]);
     let sets = &w.level.floor.as_ref().expect("층 안이다").sets;
-    let foot = w.players[owner].as_ref().and_then(|p| lane.foot(p, sets)).filter(|&at| at <= f.far + NEAR);
+    // 두 사람이 상을 바꾸어 서는 중이라도, 걷는 상에 선 사람의 걸음이면 듣는다.
+    let foot = [owner, mate].into_iter().filter_map(|i| lane.foot(w.players[i].as_ref()?, sets)).filter(|&at| at <= f.far + NEAR).reduce(f32::max);
     lane.lead = foot.map(|_| owner);
     f.far = f.far.max(foot.unwrap_or(0.0));
     let on = w.riding(f.set);
@@ -65,7 +66,12 @@ pub(super) fn step(w: &mut World, lane: &mut Lane, who: [usize; 2], away: [bool;
     let past = |i: usize| w.players[i].as_ref().is_some_and(|p| p.ground.is_some() && lane.measure(p.pos).0 > lane.long);
     let beyond = !rides && past(mate);
     let empty = solo || away[1 - lane.owner] || beyond;
-    let goal = match (f.aboard || empty, solo && f.aboard || away[lane.owner]) {
+    // 걷다 만 판의 앞에 탈 사람이 와서 섰는데 걸을 사람이 없으면 판이 데리러 돌아온다.
+    let waits = !f.aboard && (solo || away[lane.owner]) && w.players[mate].as_ref().is_some_and(|p| {
+        let (far, by, _) = lane.measure(p.pos);
+        p.ground.is_some() && (-NEAR * 1.5..0.5).contains(&far) && by > WIDE
+    });
+    let goal = match (f.aboard || empty && !waits, solo && f.aboard || away[lane.owner]) {
         (false, _) => 0.0,
         (true, true) if f.aboard || beyond || past(owner) => lane.long,
         // 쉬는 사람의 앞에서 판이 저 혼자 떠나지 않는다.

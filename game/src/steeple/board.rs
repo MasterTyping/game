@@ -1,7 +1,7 @@
 //! 방 0 "긴 밥상"의 모습. 자리와 규칙은 `sim::steeple::board`, 모형은 `assets/scans/ste_board.py`가 정한다.
 //!
-//! 널마다 맞줄 하나가 걸려 있다. 한쪽 끝은 짝의 널에, 다른 끝은 내 상 밑의 모래 자루에 매였고, 두 상 사이의 들보에 달린 도르래 둘을 넘는다.
-//! 1P가 걸으면 자루가 떨어지며 짝의 널을 바닥에서 끌어 올리고, 2P가 걸으면 세워 둔 널이 누우며 자루를 들어 올린다. 널을 걸쇠가 물면 줄이 풀려 자루 쪽으로 쏟아진다.
+//! 널마다 맞줄 하나가 걸려 있다. 한쪽 끝은 짝의 널에, 다른 끝은 내 상 곁의 모래 자루에 매였고, 두 상 사이의 들보에 달린 도르래 둘을 넘는다.
+//! 걷지 않은 상판은 조금 떠 있다가 밟히면 내려앉고, 자루를 붙들던 짧은 줄을 놓는다. 그러면 1P의 자루는 떨어지며 늘어진 짝의 널을 당겨 올리고, 2P의 자루는 세워 둔 널이 누우며 따라 오른다. 널을 걸쇠가 물면 맞줄이 풀려 자루 쪽으로 쏟아진다.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -9,7 +9,7 @@ use glam::{Quat, Vec3};
 use sim::World;
 use sim::castle::Floor;
 use sim::level::{Level, Look, Switch};
-use sim::steeple::board::{BOWLS, CELL, DEEP, DOOR, GULF, GULFS, HALF, HUBS, LAMP, LONG, OVEN, QUAY, RAFT, SERVE, SIDE, THICK, WALL, WIDE, at};
+use sim::steeple::board::{BOWLS, CELL, DEEP, DOOR, GULF, GULFS, HALF, HUBS, LAMP, LONG, OVEN, QUAY, RAFT, SERVE, SIDE, THICK, WALL, WIDE, arms, at};
 use sim::steeple::{BOARD, SPANS};
 use sim::throne::steps::{Lane, PART};
 
@@ -50,6 +50,9 @@ pub const PARTS: &[(Shape, &str)] = &[
     (SteLedge0, "SteLedge0"),
     (SteLedge1, "SteLedge1"),
     (SteCoats, "SteCoats"),
+    (StePatch0, "StePatch0"),
+    (StePatch1, "StePatch1"),
+    (StePatch2, "StePatch2"),
 ];
 
 /// 널이 걸리는 소리는 1P의 것이 낮고 2P의 것이 높다. 그다음은 걸쇠와 도르래, 걷는 발밑에서 줄이 풀리는 소리다.
@@ -68,7 +71,9 @@ const APART: f32 = 1.15;
 const WHEEL: f32 = 0.75;
 /// 바닥에 닿은 자루의 매듭과, 걸쇠가 문 널에서 줄이 다 풀리는 데까지 더 걷는 거리.
 const DOWN: f32 = DEEP + 1.0;
-const SLACK: [f32; 2] = [5.0, 10.0];
+const SLACK: [f32; 2] = [4.5, 3.0];
+/// 걷지 않은 상판이 떠 있는 높이.
+const PROUD: f32 = 0.07;
 /// 지붕틀 사이.
 const BAY: f32 = 98.0 / 9.0;
 /// 화덕의 아궁이 수.
@@ -84,6 +89,27 @@ fn way(side: usize, s: f32) -> Quat {
 /// 두 상의 가운데 금에서 왼손으로 `off`만큼 비킨 데.
 fn amid(s: f32, off: f32, y: f32) -> Vec3 {
     at(0, s, off - SIDE) + Vec3::Y * y
+}
+
+/// 쇠줄. 처마의 그을음과 녹을 입었다.
+fn chain(out: &mut Vec<Instance>, from: Vec3, to: Vec3) {
+    let first = out.len();
+    cord(out, CordChain, from, to, 1.2);
+    for link in &mut out[first..] {
+        link.color = hex(0x8a6038).extend(1.0).to_array().into();
+    }
+}
+
+/// `side`의 상의 `s`에 놓인 상판이 걸음에 눌려 내려앉은 만큼(0~1).
+fn trod(lanes: &[&Lane], side: usize, s: f32) -> f32 {
+    let start = |l: &Lane| l.rank.map_or(GULFS[l.owner], |n| n as f32 * CELL);
+    lanes.iter().find(|l| l.owner == side && (start(l)..start(l) + l.long).contains(&s)).map_or(1.0, |l| smooth(-1.0, -0.2, l.lit - (s - start(l))))
+}
+
+/// 두 그릇을 비운 뒤 볕뉘의 등이 지붕 밑의 도르래까지 감겨 오른 높이.
+pub fn wound(world: &World, room: usize) -> f32 {
+    let eaten = world.level.floor.as_ref().map_or(0, |f| f.steeple.board.eaten);
+    if room == BOARD { 11.0 * smooth(10.0, 230.0, eaten as f32) } else { 0.0 }
 }
 
 fn tinted(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat, color: Vec3) {
@@ -171,7 +197,6 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
         }
     }
     for (side, s) in whole() {
-        leaf(out, side, s, at(side, s, 0.0), way(side, s));
         crumbs(out, side, s, at(side, s, 0.0), way(side, s));
     }
     // 상다리와 도리. 널이 아직 없는 데에도 서 있어 길이 어디로 갈지 보인다.
@@ -200,7 +225,7 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
     for k in 0..=20 {
         let s = k as f32 * LONG / 20.0;
         beam(out, amid(s, -APART - 0.5, RAIL + 0.32), amid(s, APART + 0.5, RAIL + 0.32), 0.6);
-        cord(out, CordChain, amid(s, 0.0, RAIL + 0.4), amid(s, 0.0, 13.0), 1.6);
+        chain(out, amid(s, 0.0, RAIL + 0.4), amid(s, 0.0, 13.0));
     }
     // 골에서는 판의 바깥 귀까지 줄에 매야 해서 들보가 하나 더 있다.
     for (owner, from) in GULFS.into_iter().enumerate() {
@@ -211,9 +236,20 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
             beam(out, p(k), p(k + 1), 0.75);
         }
         for s in [0.4, 6.0, 11.6] {
-            cord(out, CordChain, at(side, from + s, out_) + Vec3::Y * RAIL, at(side, from + s, out_) + Vec3::Y * 13.4, 1.6);
+            chain(out, at(side, from + s, out_) + Vec3::Y * RAIL, at(side, from + s, out_) + Vec3::Y * 13.4);
         }
     }
+    // 등마다 상다리에서 팔 하나와 버팀목이 나와 받친다.
+    for (n, foot) in arms().enumerate() {
+        let (side, s) = (n / 7, 4.0 + 12.0 * (n % 7) as f32);
+        let leg = at(side, s, [1.0, -1.0][side] * (WIDE / 2.0 + 0.2));
+        let out_ = (foot - leg).normalize();
+        beam(out, leg - Vec3::Y * 0.12 - out_ * 0.1, foot - Vec3::Y * 0.12 + out_ * 0.3, 0.75);
+        beam(out, leg - Vec3::Y * 1.05, foot - Vec3::Y * 0.2, 0.55);
+    }
+    // 볕뉘의 등을 단 줄은 마룻대 밑의 도르래에 걸려 있다.
+    cord(out, CordRope, LAMP.with_y(11.0), LAMP.with_y(19.0), 1.0);
+    put(out, SteSheave, LAMP.with_y(19.7), Quat::IDENTITY, Vec3::splat(1.4));
     put(out, SteServe, SERVE, Quat::from_rotation_y(FRAC_PI_2), Vec3::ONE);
 }
 
@@ -228,6 +264,17 @@ fn row(out: &mut Vec<Instance>, ends: [Vec3; 2], ahead: Vec3, tiers: usize) {
         let soot = 1.0 - 0.38 * smooth(20.0, 9.0, HUBS[1].distance(at.truncate().with_y(0.0)));
         let tone = Vec3::new(1.34, 1.12, 0.86).lerp(Vec3::new(1.10, 1.06, 0.96), luck(1)) * (0.84 + 0.30 * luck(2)) * soot;
         wall.color = tone.extend(1.0).to_array().into();
+    }
+    // 회칠이 크게 떨어진 칸은 본이 하나라 구멍의 꼴이 같다. 넷에 셋은 사람들이 저마다 다르게 막거나 가렸다.
+    let torn: Vec<Vec3> = out[first..].iter().filter(|i| i.shape == SteWall1 as u32).map(|i| i.model.w_axis.truncate()).collect();
+    for (k, at) in torn.into_iter().enumerate() {
+        let n = k + if ahead.z < 0.0 { 2 } else { 0 };
+        let luck = |k: u32| random(n as u32 * 7 + k + 49300);
+        // 마루 밑에는 널을 수 없다.
+        if let Some(shape) = [Some(StePatch0), None, Some(StePatch1), Some(StePatch2).filter(|_| at.y == 0.0)][n % 4] {
+            let middle = at + facing(ahead) * Vec3::new(-0.5 + 0.6 * (luck(0) - 0.5), 6.6 + 0.4 * (luck(1) - 0.5), 0.0);
+            put(out, shape, middle, facing(ahead), Vec3::new(0.95 + 0.2 * luck(2), 1.0, 1.0));
+        }
     }
 }
 
@@ -318,14 +365,14 @@ fn line(out: &mut Vec<Instance>, path: &[Vec3], mut gone: f32) {
     }
 }
 
-/// 짝의 널을 놓는 맞줄 하나. `s`는 널이 놓이는 거리, `v`는 온 만큼, `past`는 걸쇠가 문 뒤로 주인이 더 걸은 만큼(0~1)이다.
-fn tackle(out: &mut Vec<Instance>, owner: usize, s: f32, (top, rot): (Vec3, Quat), v: f32, past: f32) {
+/// 짝의 널을 놓는 맞줄 하나. `s`는 널이 놓이는 거리, `own`은 그것을 놓는 내 상판 곁의 자루가 달린 거리, `v`는 온 만큼, `past`는 걸쇠가 문 뒤로 주인이 더 걸은 만큼(0~1)이다.
+fn tackle(out: &mut Vec<Instance>, owner: usize, [s, from]: [f32; 2], (top, rot): (Vec3, Quat), v: f32, past: f32) {
     let side = 1 - owner;
     let hand = [1.0, -1.0][side];
     // 두 상의 도르래가 엇갈려 줄이 겹치지 않는다.
     let (s, near) = (s + hand * 0.45, hand * WIDE / 2.0 * 0.97);
-    let [over, own] = [hand, -hand].map(|h| amid(s, h * APART, RAIL - WHEEL));
-    for p in [over, own] {
+    let [over, own] = [(s, hand), (from, -hand)].map(|(s, h)| amid(s, h * APART, RAIL - WHEEL));
+    for (p, s) in [(over, s), (own, from)] {
         put(out, SteSheave, p.with_y(RAIL), way(0, s), Vec3::splat(0.82));
     }
     let hook = top + rot * Vec3::new(hand * 0.45, 0.0, near);
@@ -340,6 +387,9 @@ fn tackle(out: &mut Vec<Instance>, owner: usize, s: f32, (top, rot): (Vec3, Quat
         let whole = long + over.distance(own) + own.distance(low);
         line(out, &[hook, over, own, low], past * whole);
     }
+    // 밟기 전에는 상판의 귀에 맨 짧은 줄이 자루를 붙들고 있다. 밟히면 놓여 늘어진다.
+    let edge = at(owner, from, hand * (WIDE / 2.0 + 0.02)) - Vec3::Y * 0.05;
+    cord(out, CordRope, edge, (edge - Vec3::Y * 0.7).lerp(low, 1.0 - smooth(0.0, 0.15, v)), 0.34);
     let sway = if v > 0.0 && v < 1.0 { 0.05 * (v * 19.0).sin() } else { 0.0 };
     put(out, SteSack, low, Quat::from_rotation_y(s * 2.3) * Quat::from_rotation_z(sway), Vec3::ONE);
 }
@@ -361,17 +411,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
                 Some(n) => (n + 1) as f32 * CELL + (k as f32 + 0.5) * PART,
                 None => GULFS[lane.owner] + (k as f32 + 0.5) * PART,
             };
-            leaf(out, side, s, top, rot);
             let v = come(floor, part.0, t);
+            leaf(out, side, s, top + Vec3::Y * PROUD * v * (1.0 - trod(&lanes, side, s)), rot);
             bite(out, side, s, v);
             if let Some(n) = lane.rank {
                 let j = n * 4 + k;
                 laid[side][j + 1] = v;
-                if lane.owner == 0 {
-                    crumbs(out, side, s, top, rot);
-                }
+                let own = (j - k.min(1)) as f32 * PART + if k == 0 { 0.55 } else { 1.45 };
                 let past = (walked[lane.owner] - j as f32 * PART - SLACK[0]) / SLACK[1];
-                tackle(out, lane.owner, s, (top, rot), v, if v < 1.0 { 0.0 } else { past.clamp(0.0, 1.0) });
+                tackle(out, lane.owner, [s, own], (top, rot), v, if v < 1.0 { 0.0 } else { past.clamp(0.0, 1.0) });
             }
         }
         if lane.ferry.is_some() {
@@ -379,6 +427,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
     for (side, s) in whole() {
+        leaf(out, side, s, at(side, s, 0.0) + Vec3::Y * PROUD * (1.0 - trod(&lanes, side, s)), way(side, s));
         bite(out, side, s, 1.0);
     }
     for (side, laid) in laid.iter().enumerate() {
@@ -394,9 +443,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     ends(out, world);
     daylight(out);
     // 멀리서도 읽히게 볕뉘의 등이 먼지 낀 공기를 밝힌다.
-    fx::sprite(out, LAMP, 13.0, (hex(super::WHITE), 0.30), (0, 0.0, 0.0));
-    // 두 그릇에서 오르는 김.
-    for (n, bowl) in BOWLS.into_iter().enumerate() {
+    fx::sprite(out, LAMP + Vec3::Y * wound(world, BOARD), 17.0, (hex(super::WHITE), 0.42), (0, 0.0, 0.0));
+    // 두 그릇에서 오르는 김. 비우면 그친다.
+    for (n, bowl) in BOWLS.into_iter().enumerate().filter(|_| floor.steeple.board.eaten < 2) {
         for k in 0..5u32 {
             let p = (time * 0.28 + k as f32 / 5.0 + n as f32 * 0.37).fract();
             let drift = Vec3::new(0.10 * (time * 0.7 + k as f32).sin() * p, 0.05 + 1.5 * p, 0.12 * (time * 0.5 + k as f32 * 2.0).cos() * p);
@@ -459,11 +508,15 @@ fn raft(out: &mut Vec<Instance>, floor: &Floor, lane: &Lane, world: &World, t: f
         // 네 줄이 받친 가로장.
         beam(out, inner - Vec3::Y * 0.28, outer - Vec3::Y * 0.28, 0.6);
     }
+    // 판의 앞은 줄이 막고, 건너편에 닿으면서 눕는다.
+    barrier(out, side, from + gone + RAFT - 0.1, 1.0 - smooth(GULF - RAFT - 0.5, GULF - RAFT, gone));
     let end = from + GULF - 0.5;
     let (near, far, own) = (amid(from + gone + RAFT, hand * APART, RAIL - 0.35), amid(end, hand * APART, RAIL - 0.35), amid(end, -hand * APART, RAIL - 0.35));
     put(out, SteSheave, own.with_y(RAIL), way(0, end), Vec3::splat(0.9));
-    let low = own.with_y(DOWN + 2.0 + (GULF - RAFT - gone) * 1.1);
+    // 자루 쪽은 두 겹으로 걸어 판이 간 만큼의 반만 내려온다.
+    let low = own.with_y(DOWN + 1.5 + (GULF - RAFT - gone) * 0.5);
     line(out, &[near, far, own, low], 0.0);
+    cord(out, CordRope, low, own + way(0, end) * Vec3::X * 0.3, 0.34);
     put(out, SteSack, low, Quat::from_rotation_y(1.3), Vec3::splat(1.35));
 }
 
@@ -525,7 +578,7 @@ pub fn mood(_: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     for (n, k) in [5, 6, 7].into_iter().enumerate() {
         glows.push(fire(HUBS[1] + mouth(k) * (OVEN + 1.6) + Vec3::Y * 1.3, 17.0, 26.0, n as f32 + 1.0));
     }
-    glows.push(Lamp { at: LAMP - Vec3::Y * 1.6, radius: 9.0, color: hex(0xffd9a0) * 9.0, seed: 6.0 });
+    glows.push(Lamp { at: LAMP.with_y(2.4), radius: 9.0, color: hex(0xffd9a0) * 9.0, seed: 6.0 });
 }
 
 /// 알림 0 ~ 4의 그림: 널이 제자리에 닿은 것(0, 1), 길을 다 걸은 것(2), 걷는 발밑(3, 4).
@@ -539,6 +592,23 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
 #[cfg(test)]
 pub const FLOORS: &[Shape] = &[SteTopA0, SteTopA1, SteTopA2, SteTopB0, SteTopB1, SteTopB2];
 #[cfg(test)]
-pub fn bare(_: Vec3) -> bool {
-    false
+pub fn bare(p: Vec3) -> bool {
+    // 성한 상판은 밟히며 내려앉으므로 `scene`이 그린다. 아래의 시험이 본다.
+    whole().any(|(side, s)| { let (far, by) = sim::steeple::board::measure(side, p); (far - s).abs() <= PART / 2.0 && by.abs() < WIDE / 2.0 })
+}
+
+/// 성한 상판은 모두 제자리에 그려지고, 걷지 않은 것만 떠 있다.
+#[cfg(test)]
+#[test]
+fn whole_boards_are_drawn_and_rise_until_trodden() {
+    let mut w = World::new(Level::of(sim::castle::Place::Steeple));
+    w.join(0);
+    w.step([sim::Input::IDLE; 2]);
+    let mut out = vec![];
+    scene(&mut out, &w, 0.0, 1.0);
+    for (side, s) in whole() {
+        let spot = at(side, s, 0.0);
+        let up = out.iter().filter(|i| FLOORS.iter().any(|f| *f as u32 == i.shape)).map(|i| i.model.w_axis.truncate() - spot).find(|off| off.with_y(0.0).length() < 0.05 && off.y.abs() < 0.2);
+        assert!(up.is_some_and(|off| (off.y - PROUD).abs() < 1e-3), "{side} {s} {up:?}");
+    }
 }

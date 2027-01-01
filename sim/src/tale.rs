@@ -154,6 +154,8 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<Look> {
         // 새 기와 더미를 본 다음 고개를 들어 탑을 본다.
         (Scene::Sight(Place::Roof, 3), 0) => (ridge::spot(ridge::GOODS[1][0], 0.0, ridge::YARD[3]) + ridge::ways()[1] * ridge::GOODS[1][1] + Vec3::Y * 0.5, Some([3.0, -1.0, 0.4])),
         (Scene::Sight(Place::Roof, 3), 1) => (ridge::spot(10.0, 0.0, 32.0), None),
+        // 두 그릇과 그 위의 등.
+        (Scene::Sight(Place::Steeple, 0), 0) => (crate::steeple::board::SERVE + Vec3::Y * 3.5, Some([14.0, 1.0, 0.0])),
         _ => return None,
     })
 }

@@ -153,10 +153,10 @@ def oven(dead):
     arch = lambda y: HALF if y < SILL + SPRING else math.sqrt(max(HALF ** 2 - (y - SILL - SPRING) ** 2, 0))
     high = SILL + SPRING + HALF
     holes = [(s, lambda y: arch(y) + 0.30, SILL, high + 0.3) for s in spots]
-    m = k.ashlar(path, DEEP, 2.5, seed, 0.06 + 0.10 * dead, holes, (0.46, 0.80), (0.8, 1.7))
+    m = k.ashlar(path, DEEP, 2.5, seed, 0.06 + 0.10 * dead, holes, (0.60, 0.95), (1.1, 2.2))
     m[0] = k.backing(path, DEEP, 2.6, [(s, arch, SILL, high) for s in spots])
     for s in spots:
-        m.append(g.framed(path, s, SILL, HALF, SPRING, 50))
+        m.append(g.framed(path, s, SILL, HALF, SPRING, 26))
         a = math.radians(-180 + 360 * s / total)
         out_, right = np.array((math.cos(a), 0, math.sin(a))), np.array((-math.sin(a), 0, math.cos(a)))
         face = np.stack([right, (0, 1, 0), out_], 1)
@@ -173,12 +173,12 @@ def oven(dead):
             continue
         a = math.tau * (n + 0.5) / int(total / wide)
         at = np.array((math.cos(a), 0, math.sin(a)))
-        m.append(g.set_(stone(wide * 1.10, 0.28, 1.5, 50, 0.04, 0.10, 5), at * (OVEN + 0.42) + (0, SILL - 0.16, 0), np.cross((0, 1, 0), at)))
+        m.append(g.set_(stone(wide * 1.10, 0.28, 1.5, 30, 0.04, 0.10, 5), at * (OVEN + 0.42) + (0, SILL - 0.16, 0), np.cross((0, 1, 0), at)))
         if n % 3 == 0:
             m.append(g.set_(stone(0.42, 0.75, 0.9, 40, 0.05, 0.12, 4), at * (OVEN + 0.30) + (0, SILL - 0.66, 0), np.cross((0, 1, 0), at)))
     # 두건: 회칠이 군데군데 떨어져 막돌이 드러났고, 쇠띠로 죄었다.
     shape = lambda t: (2.55 + 6.4 * t, 3.0 + 5.2 * (1 - t) ** 1.7)
-    q, t = np.meshgrid(np.linspace(-180, 180, 97), np.linspace(0, 1, 26), indexing="ij")
+    q, t = np.meshgrid(np.linspace(-180, 180, 73), np.linspace(0, 1, 20), indexing="ij")
     y, r = shape(t)
     rough = np.stack([np.cos(np.radians(q)) * r, y, np.sin(np.radians(q)) * r], -1)
     lump = 0.10 * g.solid_noise(rough, 0.6, seed + 3) + 0.04 * g.solid_noise(rough, 2.0, seed + 4)
@@ -207,7 +207,7 @@ def oven(dead):
         m.append(ring.tint(0.7))
     if not dead:  # 지붕까지 선 굴뚝
         flue = k.curved(2.95, 180, False)
-        m += k.ashlar(flue, 8.7, 21.0, seed + 11, 0.05, (), (0.34, 0.6), (0.5, 1.2))
+        m += k.ashlar(flue, 8.7, 21.0, seed + 11, 0.05, (), (0.60, 0.95), (0.9, 1.8))
     else:  # 부러진 테에 남은 돌
         for n in range(64):
             a = math.tau * g.dice.random()
@@ -362,6 +362,43 @@ def coats():
     return g.aged(join(m), 9970, moss=0, far=0.3, rays=12, dark=0.35, streak=0.3)
 
 
+def patch(kind):
+    """회칠이 떨어진 데를 막거나 가린 것. 구멍의 가운데가 원점이다. 0 헌 널을 못질한 것, 1 그을고 찢어진 포대 천, 2 장대에 널어 말리다 두고 간 시래기."""
+    if kind == 0:
+        m = []
+        for n, y in enumerate(np.linspace(-1.35, 1.35, 6)):
+            x, w = g.dice.uniform(-0.3, 0.3), g.dice.uniform(3.6, 4.7)
+            tilt = g.dice.uniform(-5, 5) if n != 3 else 13
+            z = 0.28 + 0.05 * (n % 2)
+            m.append(block(w, g.dice.uniform(0.30, 0.44), 0.06, "Oak").spin(tilt, "z").move(x, y, z).tint(*(g.dice.uniform(0.55, 1.0) * np.array((1, 0.88, 0.72)))))
+            m += [block(0.05, 0.05, 0.03, "Iron").move(x + s * (w / 2 - 0.2), y + s * (w / 2 - 0.2) * math.tan(math.radians(tilt)), z + 0.04) for s in (-1, 1)]
+        m += [beam((x, -1.7, 0.20), (x, 1.6, 0.20), 0.18, 0.10, "Dark", (0, 0, 1), 1) for x in (-1.5, 1.45)]
+        return g.aged(v.refine(join(m), 0.6), 9980, moss=0.05, far=0.4, rays=10, dark=0.3, streak=0.4)
+    if kind == 1:
+        q, t = np.meshgrid(np.linspace(-1, 1, 33), np.linspace(0, 1, 21), indexing="ij")
+        hem = 1 + 0.10 * np.sin(q * 9) + 0.06 * np.sin(q * 23) - 0.22 * np.exp(-((q - 0.45) / 0.10) ** 2)
+        sag = 0.16 * (1 - np.cos(q * math.pi * 4)) / 2
+        p = np.stack([2.35 * q * (1 - 0.05 * t), 1.65 - sag * (1 - t) - 3.2 * t * hem, 0.30 + 0.07 * np.sin(q * 13 + 1) * (0.3 + t) + 0.05 * np.sin(q * 29)], -1)
+        faces = [(i * 21 + j, i * 21 + j + 1, (i + 1) * 21 + j + 1, (i + 1) * 21 + j) for i in range(32) for j in range(20)]
+        s = v.smooth(v.quads(p.reshape(-1, 3), faces, "Canvas", np.stack([q * 1.6, t * 2.2], -1).reshape(-1, 2)), 80)
+        g.blend(s, ease(-0.3, 0.6, g.solid_noise(s.p * (1, 0.3, 1), 0.8, 9982)) * 0.8, (0.42, 0.34, 0.26))
+        s = s.tint(0.78, 0.66, 0.48)
+        m = [s, beam((-2.5, 1.70, 0.24), (2.5, 1.66, 0.24), 0.12, 0.10, "Oak", (0, 0, 1), 1)]
+        m += [block(0.06, 0.06, 0.04, "Iron").move(x, 1.66, 0.33) for x in np.linspace(-2.3, 2.3, 5)]
+        return g.aged(join(m), 9981, moss=0, far=0.4, rays=10, dark=0.25, streak=0.3)
+    m = [beam((-2.5, 1.25, 0.62), (2.5, 1.18, 0.62), 0.09, 0.09, "Oak", (0, 1, 0), 1)]
+    m += [beam((x, 1.45, 0.0), (x, 1.22, 0.72), 0.11, 0.11, "Dark", (1, 0, 0)) for x in (-2.1, 2.1)]
+    for x in np.linspace(-1.85, 1.85, 9) + g.dice.uniform(-0.10, 0.10, 9):
+        long, tone = g.dice.uniform(1.1, 1.9), g.dice.uniform(0.75, 1.1) * np.array((0.50, 0.46, 0.24))
+        m.append(v.hoop(0.10, 0.05).spin(90).move(x, 1.16, 0.62).tint(0.7, 0.58, 0.4))
+        for _ in range(11):  # 마른 잎은 제 무게로 늘어지며 뒤틀린다
+            a, w = math.tau * g.dice.random(), g.dice.uniform(0.10, 0.20)
+            d = np.array((math.cos(a), 0, 0.7 * math.sin(a)))
+            top_, mid, end = np.array((x, 1.12, 0.62)) + d * 0.05, np.array((x, 1.12 - long * 0.45, 0.62)) + d * 0.17, np.array((x, 1.12 - long * g.dice.uniform(0.75, 1.0), 0.62)) + d * 0.12
+            m += [v.beamed(top_, mid, w * 0.6, 0.02, "Canvas").tint(*tone), v.beamed(mid, end, w, 0.02, "Canvas").tint(*(tone * g.dice.uniform(0.7, 1.1)))]
+    return g.aged(join(m), 9983, moss=0, far=0.4, rays=10, dark=0.35, streak=0)
+
+
 MODELS = {
     **{f"SteTop{'AB'[n // 3]}{n % 3}": (lambda n=n: top((1, -1)[n // 3], n % 3)) for n in range(6)},
     "SteLeg": leg, "SteLatch": latch, "SteSack": sack,
@@ -369,6 +406,7 @@ MODELS = {
     "SteServe": serve, "SteOven": lambda: oven(False), "SteOvenDead": lambda: oven(True),
     "SteTruss": truss, "SteRoof0": lambda: roof(0), "SteRoof1": lambda: roof(1), "SteClere": clere, "SteGable": gable,
     "SteLedge0": lambda: ledge(0), "SteLedge1": lambda: ledge(1), "SteCoats": coats,
+    **{f"StePatch{n}": (lambda n=n: patch(n)) for n in range(3)},
 }
 
 if __name__ == "__main__":
