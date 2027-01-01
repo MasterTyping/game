@@ -1166,6 +1166,26 @@ def rack():
     return aged(v.refine(join(out), 0.4), 1470, moss=0.1, far=0.4, dark=0.3, streak=0.25)
 
 
+def wrap():
+    """걸대의 무기를 먼지와 비에서 감싼 기름 먹인 천. 어긋나게 감아 올려 세 군데를 삼줄로 동였다. 원점은 밑이고 +y로 1.26m다."""
+    rings, sides = 64, 14
+    rows = []
+    for k in range(rings + 1):
+        y = k / rings * 1.26
+        fold = (y / 0.115) % 1.0  # 감긴 자락마다 밑이 두껍게 겹친다
+        r = 0.043 + 0.011 * (1 - fold) ** 2 + 0.004 * math.sin(y * 23)
+        r *= min(1.0, 0.55 + y * 9, 0.35 + (1.26 - y) * 7)
+        r -= 0.010 * max(0.0, 1 - min(abs(y - t) for t in (0.14, 0.62, 1.08)) / 0.035)
+        rows += [(1.25 * r * (1 + 0.07 * math.sin(3 * q + y * 9)) * math.cos(q), y + 0.030 * math.sin(q), r * (1 + 0.07 * math.sin(3 * q + y * 9)) * math.sin(q)) for q in np.linspace(0, TAU, sides, endpoint=False)]
+    faces = [(k * sides + n, (k + 1) * sides + n, (k + 1) * sides + (n + 1) % sides, k * sides + (n + 1) % sides) for k in range(rings) for n in range(sides)]
+    cloth = smooth(quads(rows, faces, "Canvas", [(n % sides / sides * 0.35, k / rings * 1.26) for k in range(rings + 1) for n in range(sides)]))
+    fold = (cloth.p[..., 1] / 0.115) % 1.0
+    cloth = cloth.tint(0.62, 0.52, 0.40)
+    g.blend(cloth, 1 - ease(0.0, 0.22, fold), (0.45, 0.42, 0.38))
+    ties = [v.rope([(0.058 * math.cos(q), y + 0.004 * q, 0.046 * math.sin(q)) for q in np.linspace(0, TAU * 3, 34)], 0.008) for y in (0.10, 0.58, 1.04)]
+    return aged(join([cloth] + ties), 1475, moss=0.05, far=0.2, dark=0.3, streak=0.2)
+
+
 def tag():
     """노끈으로 매단 값패. 헌 널을 깎아 낯을 밀었다. 원점은 낯의 가운데이고 z가 손님 쪽이다."""
     m = [beam((-0.20, 0, -0.012), (0.20, 0, -0.012), 0.022, 0.21, "Oak", (0, 1, 0), 1).tint(1.75, 1.60, 1.30)]
@@ -1427,7 +1447,7 @@ MODELS = {
     "WellHolds": lambda: rests(1, False), "WellHoldsB": lambda: rests(-1, False), "WellCoverD": lambda: leaf(3), "WellShut": lambda: hatch(True), "WellAjar": lambda: hatch(False), "WellHood": hood,
     "WellDish": dish, "WellSoup": soup, "WellSpoon": lambda: scoop(0.030, 0.20, 0.013, "Dark"), "WellLadle": lambda: scoop(0.060, 0.56, 0.022, "Dark"),
     "WellCoverE": end,
-    "WellGate": gate, "WellRack": rack, "WellTag": tag, "WellLoaf": loaf, "WellCreel": creel, "WellLift": lift, "WellWinch": winch,
+    "WellGate": gate, "WellRack": rack, "WellTag": tag, "WellLoaf": loaf, "WellCreel": creel, "WellLift": lift, "WellWinch": winch, "WellWrap": wrap,
 }
 
 

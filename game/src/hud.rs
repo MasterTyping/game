@@ -1224,7 +1224,7 @@ fn target(ui: &mut Ui, tip: &Tip, pose: Pose, rect: Rect, k: f32) {
 /// `own`이면 우물 마당의 식구들이 내놓은 살림이다.
 fn ware(ware: Ware, own: bool) -> (&'static str, &'static str) {
     match ware {
-        Ware::Basket if own => ("그물 씌운 바구니", "과일이 1.5배로 회복시킨다"),
+        Ware::Basket if own => ("그물 씌운 바구니", "이정표의 등을 켤 때마다 먹고 체력을 절반 채운다"),
         Ware::Cake if own => ("꿀 바른 빵", "둘 다 성장 점수를 하나 얻는다"),
         Ware::Lens => ("돋보기", "숨은 발판의 윤곽이 보인다"),
         Ware::Boots => ("용수철 장화", "더 높이 뛴다"),

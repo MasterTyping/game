@@ -110,8 +110,9 @@ const PARTS: &[(Shape, &str)] = &[
     (WellCreel, "WellCreel"),
     (WellLift, "WellLift"),
     (WellWinch, "WellWinch"),
+    (WellWrap, "WellWrap"),
 ];
-const _: () = assert!(WellWinch as usize - WellWall0 as usize + 1 == PARTS.len());
+const _: () = assert!(WellWrap as usize - WellWall0 as usize + 1 == PARTS.len());
 
 pub const WORKS: Works = Works {
     kits: &[(include_bytes!("../assets/scans/well.glb"), PARTS)],
@@ -813,7 +814,20 @@ fn stock(out: &mut Vec<Instance>, world: &World) {
         let on = |x: f32, y: f32, z: f32| good.pos + rot * Vec3::new(x, y, z);
         let tag = match good.ware {
             Ware::Weapon(weapon) => {
+                let first = out.len();
                 crate::arms::pair(out, good.pos, rot, weapon);
+                // 여러 해 걸려 있던 것이라 날과 자루를 천으로 감싸 두었다. 손잡이와 지팡이의 머리만 때가 탄 채 나와 있다.
+                let [sword, staff] = [first, first + 2].map(|n| out[n].model);
+                out.remove(first + 1);
+                for i in &mut out[first..] {
+                    let own = i.color.truncate();
+                    (i.form, i.color) = (SCAN, (Vec3::splat(own.element_sum() / 3.0).lerp(own, 0.3) * Vec3::new(0.24, 0.20, 0.16)).extend(1.0));
+                }
+                // 날은 끝으로 갈수록 등 쪽으로 휜다.
+                for (held, low, lean, flat) in [(sword, 0.0, -0.075, PI / 2.0), (staff, -1.68, 0.0, 0.0)] {
+                    let model = held * Mat4::from_translation(Vec3::Y * low) * Mat4::from_rotation_x(lean) * Mat4::from_rotation_y(flat) * Mat4::from_scale(Vec3::splat(1.0 / crate::arms::PAIR));
+                    out.push(Instance { form: SCAN, model, ..instance(WellWrap, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN) });
+                }
                 for s in [-0.10, 0.10] {
                     devices::cord(out, CordRope, on(s, 0.66, 0.0), on(0.3 * s, 0.02, 0.0), 0.35);
                 }

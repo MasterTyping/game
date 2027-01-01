@@ -25,13 +25,14 @@ pub(crate) fn arm(out: &mut Vec<Instance>, at: Vec3, rot: Quat, who: usize, weap
     put(out, at, rot, 1.0, who, weapon);
 }
 
+/// `pair`의 크기.
+pub(crate) const PAIR: f32 = 0.66;
 /// 상점과 바닥에서 함께 얻는 검과 지팡이. 앞(+Z)에서 보아 가운데에서 엇갈린다.
 pub(crate) fn pair(out: &mut Vec<Instance>, at: Vec3, rot: Quat, weapon: usize) {
-    const SIZE: f32 = 0.66;
     for (who, side, middle) in [(0, 1.0, 0.5), (1, -1.0, -0.63)] {
         // 검은 넓은 옆면을 앞으로 돌리고, 둘이 서로 파고들지 않게 앞뒤로 비킨다.
         let turn = rot * Quat::from_rotation_z(-side * 0.42) * if who == 0 { Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2) } else { Quat::IDENTITY };
-        put(out, at + rot * Vec3::Z * side * 0.06 - turn * Vec3::Y * middle * SIZE, turn, SIZE, who, weapon);
+        put(out, at + rot * Vec3::Z * side * 0.06 - turn * Vec3::Y * middle * PAIR, turn, PAIR, who, weapon);
     }
 }
 
