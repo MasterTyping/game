@@ -470,9 +470,9 @@ impl Folk {
             // 첨탑의 싸움에서는 그렝이의 턱이 솟는다.
             self.wanted[KEEP] = matches!(world.place(), Place::Keep | Place::Steeple);
             self.wanted[STEEPLE] = world.place() == Place::Steeple;
-            // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다.
-            self.wanted[Who::Dangmok as usize] = world.place() == Place::Belfry || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
-            self.wanted[Who::Greng as usize] = world.place() == Place::Keep || world.place() == Place::Well && world.party.cleared.contains(&Place::Keep);
+            // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다. 첨탑에서는 볕뉘가 그의 망치와 그렝이의 곱자를 든다.
+            self.wanted[Who::Dangmok as usize] = matches!(world.place(), Place::Belfry | Place::Steeple) || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
+            self.wanted[Who::Greng as usize] = matches!(world.place(), Place::Keep | Place::Steeple) || world.place() == Place::Well && world.party.cleared.contains(&Place::Keep);
             self.wanted[Who::Byeotnwi as usize] = world.place() == Place::Steeple;
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
@@ -557,7 +557,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_all, 44);
+        assert_eq!(read_all, 49);
     }
 
     /// 정점마다 (도형, 딛는 발의 뼈를 따르는지, 지금 자리).

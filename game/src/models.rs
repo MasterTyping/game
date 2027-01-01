@@ -766,7 +766,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             Place::Crystal => crystal::omen(out, boss, at, time),
             Place::Heart => heart::omen(out, boss, &floor.stage, at, time),
             Place::Keep => crate::greng::omen(out, boss, floor, at, time),
-            Place::Throne | Place::Steeple => throne::omen(out, boss, &floor.stage, at, time),
+            Place::Throne => throne::omen(out, boss, &floor.stage, at, time),
+            Place::Steeple => crate::byeotnwi::omen(out, boss, floor, at, puppet.fist(troupe, boss, t).unwrap_or(at)),
             Place::Belfry => crate::dangmok::omen(out, boss, &floor.stage, at),
             _ => {}
         }
@@ -776,6 +777,9 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
         let at = h.prev_pos.lerp(h.pos, t);
         // 석공이 다루는 돌과 쇠못과 먹줄.
         if floor.place == Place::Keep && crate::greng::hazard(out, h, at, (floor, time, t)) {
+            continue;
+        }
+        if floor.place == Place::Steeple && crate::byeotnwi::hazard(out, h, at, (floor, time, t)) {
             continue;
         }
         // 노래의 음표는 어느 모습에서나 음표이고, 오는 줄마다 빛깔이 다르다.
@@ -855,6 +859,8 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
             garden::nest::bundle(out, prop, at, (boss, hand), &floor.stage, t);
         } else if floor.place == Place::Keep {
             crate::greng::prop(out, prop, at, floor, time);
+        } else if floor.place == Place::Steeple {
+            crate::byeotnwi::prop(out, prop, at, floor, time);
         } else if floor.place != Place::Belfry || !belfry::dial::prop(out, prop, at, time, floor.boss.as_ref().is_some_and(|b| b.dazed > 0)) {
             made(out, prop, at, time, middle);
         }
@@ -884,10 +890,10 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
                 out[first..].iter_mut().filter(|i| i.material == CRYSTAL).for_each(|i| i.color *= Vec3::splat(world.lamp()).extend(1.0));
             }
         }
-        if boss.guard && boss.hp > 0.0 && floor.place != Place::Keep {
+        if boss.guard && boss.hp > 0.0 && !matches!(floor.place, Place::Keep | Place::Steeple) {
             // 지키는 동안 도는 두 겹의 고리
             // 당목이 조인 것은 청동판이라 놋쇠빛이다.
-            let color = hex(if matches!(floor.place, Place::Belfry | Place::Steeple) { 0xd8903a } else { 0xcdb8ff });
+            let color = hex(if floor.place == Place::Belfry { 0xd8903a } else { 0xcdb8ff });
             for (n, tilt) in [0.35_f32, -0.35].into_iter().enumerate() {
                 let wide = boss.radius * 3.2;
                 fx::bulk(out, (Bulk::Swirl, Style::Tint(color)), at, Quat::from_rotation_x(tilt), Vec3::new(wide, wide * 0.8, wide), 1.0, (n as u32 * 90, 0.0));

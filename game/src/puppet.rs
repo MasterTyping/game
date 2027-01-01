@@ -682,9 +682,13 @@ impl Puppet {
         Some(look.grip("HandR", neosae_moves::TILE).w_axis.truncate())
     }
 
-    /// 당목이 밧줄을 감아쥔 왼손의 자리.
+    /// 당목이 밧줄을 감아쥔 왼손의 자리와, 볕뉘가 지팡이를 쥔 데.
     pub fn fist(&self, troupe: &Troupe, b: &Boss, t: f32) -> Option<Vec3> {
-        let (_, look) = self.look(troupe, b, t).filter(|l| l.0.role == Role::Dangmok)?;
+        let (a, look) = self.look(troupe, b, t)?;
+        if a.role == Role::Byeotnwi {
+            return Some(look.spot("Staff", byeotnwi::GRIP));
+        }
+        let look = Some(look).filter(|_| a.role == Role::Dangmok)?;
         Some(look.grip("CurlL", Vec3::ZERO).w_axis.truncate())
     }
 

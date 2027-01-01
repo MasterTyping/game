@@ -47,6 +47,8 @@ const OVER: f32 = 3.2;
 const PATIENT: u32 = 180;
 const ALONE: u32 = 600;
 
+/// 연장을 바닥에 대는 데까지의 거리.
+pub const REACH: f32 = 1.9;
 /// 유리에 금이 그어진 뒤 빛이 뻗기까지의 틱. `throne`의 것과 같다.
 const FLASH: u32 = 54;
 /// 이 싸움의 첫 알림 번호.
@@ -55,9 +57,8 @@ const CUE: u8 = 72;
 /// 싸움이 기억하는 것.
 #[derive(Clone, Default, Debug)]
 pub struct Works {
-    /// 등이 손에서 떨어져 줄 끝에서 구르는 중.
-    pub dropped: bool,
     guarded: bool,
+    /// 바람개비와 유리 가운데 하나만 멎어 있은 틱.
     alone: u32,
 }
 
@@ -117,9 +118,13 @@ pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
     if swings(act) && b.act == act {
         return;
     }
-    // 줄에서 다 내려온 다음에 걷는다.
-    let hangs = was.y > b.home.y + 0.01;
-    let step = if hangs { Vec3::ZERO } else { (b.pos - was).with_y(0.0).clamp_length_max(WALK) };
+    if act > act::DRIFT && b.ticks == 1 {
+        // 사슬의 말뚝은 한가운데 서고, 먹줄과 쇳덩이는 앞자리에 놓인다.
+        b.mark = if act == act::CHAIN { Vec3::ZERO } else { was + b.facing * REACH }.with_y(b.home.y);
+    }
+    // 줄에서 다 내려온 다음에 걷고, 연장을 쓰는 동안에는 선다.
+    let walks = was.y < b.home.y + 0.01 && matches!(act, act::DRIFT | act::PAIR);
+    let step = if walks { (b.pos - was).with_y(0.0).clamp_length_max(WALK) } else { Vec3::ZERO };
     b.pos = (was + step).with_y(was.y + (b.home.y - was.y).clamp(-LOWER, LOWER));
 }
 
@@ -162,10 +167,15 @@ pub(crate) fn step(w: &mut World) {
     let mut cues = vec![];
     // 둘이 다 멎으면 두 줄이 함께 당겨져 등이 떨어진다.
     let caught = fighting && works.guarded && !b.guard && b.dazed > 0;
-    works.dropped = fighting && b.dazed > 0 && (works.dropped || caught);
+    // 등이 줄 끝에서 구르는 동안에는 `Boss::chain`에 떨어진 자리가 있다. 등에는 맞는 판정이 없다.
+    b.chain = if caught { Some(b.pos) } else { b.chain.filter(|_| fighting && b.dazed > 0) };
     works.guarded = fighting && b.guard;
     if caught {
         cues.push((7, b.pos));
+    }
+    if b.hp <= 0.0 && let Some(&friend) = pair.last() {
+        // 이긴 뒤에는 매듭이 떨어진 등을 줄로 당겨 돌려준다. 혼자면 남은 사람이 한다.
+        b.mark = friend;
     }
     let guards = || floor.props.iter().filter(|p| p.kind.guards());
     if guards().count() < 2 {
@@ -279,7 +289,7 @@ mod tests {
                     w.shoot_prop(at, 0.3, 10.0, None, 0);
                 });
             };
-            let dropped = |w: &World| w.level.floor.as_ref().unwrap().steeple.duel.dropped;
+            let dropped = |w: &World| w.level.floor.as_ref().unwrap().boss.as_ref().unwrap().chain.is_some();
             wait(&mut w, 50);
             stop(&mut w, PropKind::Pinwheel);
             if gap > PATIENT {
