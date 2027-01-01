@@ -7,7 +7,7 @@ use crate::level::Look;
 use crate::rpg::Skill;
 
 pub(crate) const ALL: [&[usize]; 3] = [&[0], &[1], &[0, 1]];
-const CAMPS: usize = 9;
+pub(crate) const CAMPS: usize = 9;
 /// 방마다 첫 이정표.
 const FIRST: [usize; 5] = [0, 2, 5, 7, 8];
 

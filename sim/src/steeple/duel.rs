@@ -72,6 +72,8 @@ pub(crate) fn step(w: &mut World) {
 mod tests {
     use super::*;
     use crate::boss::tests::follows_the_curve;
+    use crate::castle::Place;
+    use crate::steeple::tests::{ALL, CAMPS, places, wake};
 
     #[test]
     fn the_ten_phases_follow_the_curve() {
@@ -83,5 +85,27 @@ mod tests {
     fn the_tools_come_in_the_order_of_the_floors() {
         let first = |tools: &[u32]| PHASES.iter().position(|p| p.iter().any(|b| b.iter().any(|a| tools.contains(&a.0)))).unwrap();
         assert_eq!([&[act::FAN, act::WHIRL][..], &[act::MAUL, act::CHAIN], &[act::GLINT, act::PANE], &[act::LINES, act::SILL], &[act::PAIR, act::TOLL]].map(first), [0, 3, 6, 7, 8]);
+    }
+
+    /// 겹친 공격에도 늘 빠져나갈 길이 있다.
+    #[test]
+    fn leaves_a_way_out() {
+        crate::boss::tests::leaves_a_way_out(Place::Steeple, crate::throne::rams);
+    }
+
+    /// 혼자든 둘이든 봇이 이기고, 지붕의 들창까지 가 층을 끝낸다. 턱은 그가 꺼낸 뒤에 솟는다.
+    #[test]
+    fn beaten_by_anyone() {
+        for players in ALL {
+            let mut w = wake(players, CAMPS - 1, 0.0);
+            let mut sills = 0;
+            while w.finished.is_none() {
+                w.step([w.bot(0), w.bot(1)]);
+                sills = sills.max(w.level.floor_mut().fort.duel.sills.iter().flatten().count());
+                assert!(w.time() < 60 * 600, "{players:?} {:?} {:?}", w.level.floor_mut().boss.as_ref().map(|b| (b.hp, b.phase, b.act)), places(&w));
+            }
+            println!("{players:?} {}초, 떨어짐 {}, 턱 {sills}", w.time() / 60, w.falls);
+            assert!(sills > 0 && w.party.cleared.contains(&Place::Steeple), "{players:?}");
+        }
     }
 }
