@@ -1204,8 +1204,8 @@ impl World {
                 camera.heading = (pose.target + pose.flat() * 11.0 - p.pos).with_y(0.0).normalize_or(dir);
             }
             // 옛 성의 고리에서는 화면이 갱 건너를 비스듬히 보아도 스틱은 길을 따른다.
-            if let (Place::Keep, Some(View::Chase { way: Way::Round { .. }, .. }), None) = (self.place(), own, camera.free) {
-                camera.heading = Way::Stairs(&crate::keep::ring::LINES).dir(spot(p), camera.heading);
+            if let (Place::Keep, Some(View::Chase { .. }), None) = (self.place(), own, camera.free) && let Some(ahead) = crate::keep::ring::ahead(spot(p), p.held.stick.y) {
+                camera.heading = ahead;
             }
             // 조금 돌린 동안에는 여전히 좌우로 걷는다.
             if let Some((side, _)) = askew.filter(|(_, by)| *by < ASKEW[1]) {

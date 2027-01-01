@@ -704,6 +704,7 @@ impl World {
         let family = self.folk.iter().filter(|_| folks).map(|s| body(s.feet + Vec3::Y * 0.9, Vec3::new(0.5, 0.9, 0.5)));
         // 마을의 돌담과 우물, 이정표의 등롱은 보이지 않는 상자로 막혀 있다. 낮은 눈앞을 가리지만 능력을 배우는 화면은 이미 고른 자리 그대로 둔다.
         let village = self.level.blocks.iter().filter(|b| self.talk.is_some() && self.place().remade() && b.look == Look::Unseen && b.half.y < 2.0 && b.solid()).cloned();
+        let bridge = floor.filter(|f| self.talk.is_some() && f.place == Place::Keep && f.room(pivot) == crate::keep::RING).into_iter().flat_map(|_| crate::keep::ring::walls());
         let shrines = floor.filter(|f| self.talk.is_some() && f.place == Place::Roof).into_iter().flat_map(|f| f.camps.iter().enumerate()).map(|(n, at)| body(crate::roof::shrine(n, *at) + Vec3::Y * 0.5, Vec3::new(0.7, 0.55, 0.7)));
         // 다다르면 켜지는 것에는 등불이나 바람개비가 선다. 엉겅퀴밭과 풍차의 끝에서는 문 옆으로 비켜 있다.
         let vanes = self.level.switches.iter().filter(|s| s.kind == SwitchKind::Touch && s.group != HALVES).map(|s| {
@@ -721,7 +722,7 @@ impl World {
         });
         // 눈이 바람기둥 속에 들면 날리는 것이 코앞을 덮는다.
         let drafts = floor.iter().flat_map(|f| f.winds.iter().filter(|w| f.place == Place::Roof && f.room(w.pos) == crate::garden::nest::ROOM)).map(|w| body(w.pos + Vec3::Y * w.height / 2.0, Vec3::new(w.radius + 0.6, w.height / 2.0, w.radius + 0.6)));
-        lamps.chain(arches).chain(drafts).chain(heroes).chain(others).chain(family).chain(village).chain(shrines).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
+        lamps.chain(arches).chain(drafts).chain(heroes).chain(others).chain(family).chain(village).chain(bridge).chain(shrines).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
     }
 
     /// 눈이 지나는 길이 트인 정도. 1이면 비추는 것이 내내 보이고 눈이 벽에 닿지 않는다.

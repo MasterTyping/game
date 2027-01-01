@@ -133,7 +133,7 @@ def palm(x, y, z):
     flip = m.n[:, 0, 2] < 0
     m.p[flip], m.n[flip] = m.p[flip][:, ::-1], -m.n[flip][:, ::-1]
     m.m = np.full(len(m.p), BARE)
-    return m.scale(1.35, 1.35, 1).tint(*(0.62 * np.array(LIME))).move(x, y, z)
+    return m.scale(1.2, 1.2, 1).tint(*(0.34 * np.array(LIME))).move(x, y, z)
 
 
 def niche():
@@ -165,16 +165,16 @@ def niche():
             m.append(stone(e - c - 0.02, 0.34, 1.10, 60, 0.04, 0.13, 6).spin(32, "x").move((c + e) / 2, y, z))
     m += [stone(wide + 0.2 - 0.3 * k, 0.5, 0.8, 90, 0.05, 0.16, 8).move(0, -7.9 + 0.45 * k, 0.15 - 0.2 * k) for k in range(2)]
     m = weathered(m, 7279, -8)
-    m = join([m, palm(-half - 0.56, 1.16, 0.16), palm(-half - 0.50, 0.92, 0.15).spin(0)])
+    m = join([m, palm(-half - 0.56, 1.06, 0.16)])
     return outward(b.sooty(m, 7280, 0.0, 0.2))
 
 
 def pier():
-    """솟는 길이 비켜 도는 버팀벽. 벽감이 없고 셋으로 물러나며 선다. 원점이 길의 높이이고 앞낯이 x 0이다."""
+    """솟는 길이 비켜 도는 버팀벽. 벽감이 없고 셋으로 물러나며 선다. 원점이 길의 높이이고 앞낯이 x 0이다. 눈이 바로 곁을 지나므로 얇은 석회 자국은 붙이지 않는다."""
     m = []
     for k, (wide, z, low, high) in enumerate(((4.6, 0.0, -9.0, 1.7), (4.0, -0.55, 1.5, 5.0), (3.3, -1.15, 4.8, 8.6))):
         path = np.array([(-wide / 2, -2.5), (-wide / 2, z), (wide / 2, z), (wide / 2, -2.5)]), np.array([(-1.0, 0.0), (-0.7, 0.7), (0.7, 0.7), (1.0, 0.0)])
-        m += ashlar(path, low, high, 7360 + k, 0.10, (), (0.5, 0.85), (0.8, 1.7)) + tears(path, low + 0.3, high - 0.3, 7 - 2 * k)
+        m += ashlar(path, low, high, 7360 + k, 0.10, (), (0.5, 0.85), (0.8, 1.7))
         for c, e in zip((cut := g.split(wide + 0.25, 0.9, 1.6) - wide / 2 - 0.125), cut[1:]):
             m.append(stone(e - c - 0.02, 0.30, 0.95, 60, 0.04, 0.13, 6).spin(36, "x").move((c + e) / 2, high + 0.02, z - 0.28))
     return outward(b.sooty(weathered(m, 7369, -9), 7370, 0.0, 0.2))

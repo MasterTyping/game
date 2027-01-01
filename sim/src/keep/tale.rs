@@ -142,7 +142,7 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
 
 /// 놀이를 멈추지 않고 화면 밑에 뜨는 말이 머무는 틱. 짧은 말은 빨리 비켜, 말하는 데가 지나기 전에 다음 말이 나온다.
 pub fn dwell(line: &Line) -> u32 {
-    40 + 6 * line.text.chars().count() as u32
+    30 + 5 * line.text.chars().count() as u32
 }
 
 /// 외친 말의 줄과, 이미 한 말. 저장하지 않으므로 이어 하면 다시 외칠 수 있다.
@@ -169,7 +169,11 @@ pub(crate) fn call(w: &mut World, lines: &'static [Line]) {
 const COME: [&[Line]; 2] = [&[wonder(One, "이리 와 봐라. 혼자 볼 것이 아니다.")], &[wonder(Two, "이리 와 봐라. 혼자 볼 게 아니다.")]];
 
 /// 고리의 두 쪽으로 갈라져 갱을 사이에 두고 한다. 같은 쪽을 함께 걸으면 하지 않는다.
-const ACROSS: &[Line] = &[say(One, "거기 있나."), say(Two, "있다. 등이 보인다."), say(One, "네 쪽이 낮다."), say(Two, "여기서는 네 쪽이 높다.")];
+/// 솟는 길에 선 사람이 먼저 부른다: 1P일 때와 2P일 때다.
+const ACROSS: [&[Line]; 2] = [
+    &[say(One, "거기 있나."), say(Two, "있다. 등이 보인다."), say(One, "네 쪽이 낮다."), say(Two, "여기서는 네 쪽이 높다.")],
+    &[say(Two, "거기 있나."), say(One, "있다. 등이 보인다."), say(Two, "네 쪽이 낮다."), say(One, "여기서는 네 쪽이 높다.")],
+];
 
 /// `SIGHTS[n]`을 볼 자리인지. `feet`은 앞선 사람의 발이다.
 fn seen(w: &World, n: usize, feet: Vec3) -> bool {
@@ -218,8 +222,9 @@ pub(crate) fn step(w: &mut World) {
     let all = feet.len() == bodies().count();
     // 갈림에서 돈 각. 양수면 솟는 쪽이다.
     let turned: Vec<f32> = feet.iter().map(|f| (polar(RING, *f)[1] - super::ring::DOORS[0] + 180.0).rem_euclid(360.0) - 180.0).collect();
-    if room == RING && all && turned.iter().all(|a| (super::ring::APART + 2.0..110.0).contains(&a.abs())) && (turned.len() == 1 || turned[0] * turned[1] < 0.0) && feet.iter().all(|f| f.x < super::ring::BRIDGE[0].x) {
-        call(w, ACROSS);
+    if room == RING && all && turned.iter().all(|a| (super::ring::APART - 6.0..110.0).contains(&a.abs())) && (turned.len() == 1 || turned[0] * turned[1] < 0.0) && feet.iter().all(|f| f.x < super::ring::BRIDGE[0].x) {
+        let one = w.players[0].is_some() == (turned[0] > 0.0);
+        call(w, ACROSS[usize::from(!one)]);
     }
     let deep = |f: &Vec3| f.x < AXIS[CELLAR].x - 100.0;
     if w.story && room == CELLAR && w.talk.is_none() && !w.told.contains(&Scene::Cellar(3)) && let [Some(a), Some(b)] = &w.players {

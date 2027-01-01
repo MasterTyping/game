@@ -4,7 +4,7 @@ use std::f32::consts::PI;
 
 use glam::{Quat, Vec3, Vec4};
 use sim::World;
-use sim::keep::ring::{APART, APRON, BRIDGE, CASTLE, DOORS, EAVES, HALF, LOW, MEET, PANE, PAVED, SEAT, SIDES, TOP, at, posts, run, seat, span};
+use sim::keep::ring::{APART, BRIDGE, CASTLE, DOORS, EAVES, HALF, LOW, MEET, NICHE, PANE, PAVED, SEAT, SIDES, TOP, apron, at, guards, posts, run, seat, span};
 use sim::keep::{AXIS, RING, beside, polar, spot, turn};
 use sim::level::Switch;
 
@@ -78,16 +78,20 @@ pub fn decor(out: &mut Vec<Instance>) {
     // 가라앉는 길의 벽감과 걸상, 그리로 내민 돌바닥. 솟는 길에는 버팀벽과, 건너편의 걸상이 창으로 보이는 옛 안벽이 있다.
     let [sat, seen] = [-1.0, 1.0].map(|side| polar(RING, at(side, 0.5))[1]);
     let (low, high) = (at(-1.0, 0.5).y, at(1.0, 0.5).y);
-    arc_paved(out, RING, [26.4, APRON[1]], [sat - APRON[0], sat + APRON[0]], low - 0.03);
-    arc_paved(out, RING, [APRON[1], 32.1], [sat - 2.5, sat + 2.5], low - 0.03);
-    put(out, RinNiche, seat(APRON[1], 0.0), turn(sat), Vec3::ONE);
+    let (strips, half) = apron();
+    strips.iter().for_each(|s| paved(out, &s.iter().map(|p| *p - Vec3::Y * 0.03).collect::<Vec<_>>(), half));
+    guards().iter().for_each(|g| rail(out, g));
+    arc_paved(out, RING, [NICHE, 32.1], [sat - 2.5, sat + 2.5], low - 0.03);
+    put(out, RinNiche, seat(NICHE, 0.0), turn(sat), Vec3::ONE);
     put(out, RinSeat, seat(SEAT, 0.0), turn(sat), Vec3::ONE);
-    put(out, RinPier, spot(RING, APRON[1], seen, high), turn(seen), Vec3::ONE);
+    put(out, RinPier, spot(RING, NICHE, seen, high), turn(seen), Vec3::ONE);
     put(out, RinPane, spot(RING, PANE[0], seen, high), turn(seen), Vec3::ONE);
     // 비 치는 다리: 널길과 기둥, 왼쪽은 창이 트였고 비가 들이치는 오른쪽은 널로 막았다.
-    boards(out, &BRIDGE, HALF[1]);
+    // 널은 아성의 벽에 난 문지방에서 시작한다.
+    let sill = BRIDGE.iter().position(|p| polar(RING, *p)[0] > PAVED[1]).expect("다리는 벽 밖으로 나간다");
+    boards(out, &BRIDGE[sill..], HALF[1]);
     // 굽이의 바깥에서 벌어지는 널 틈은 밑에 깐 널이 막는다.
-    boards(out, &BRIDGE[3..].iter().map(|p| *p - Vec3::Y * 0.07).collect::<Vec<_>>(), HALF[1] - 0.05);
+    boards(out, &BRIDGE[sill..].iter().map(|p| *p - Vec3::Y * 0.07).collect::<Vec<_>>(), HALF[1] - 0.05);
     props(out, &BRIDGE[12..], HALF[1], 5.0, 2.0);
     let [left, right] = posts();
     for (n, (a, b)) in left.into_iter().zip(right).enumerate() {
