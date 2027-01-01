@@ -213,7 +213,10 @@ pub fn decor(out: &mut Vec<Instance>) {
     let lid: Vec<Vec3> = BORED[1..9].iter().map(|p| *p + Vec3::Y * (BORE + 0.2)).collect();
     boards(out, &lid, 2.9);
     // 어귀 위의 인방. 앞칸의 천장이 굴보다 높다.
-    beam(out, v(-56.3, -20.4) + Vec3::Y * (BORE + 0.35), v(-54.6, -15.6) + Vec3::Y * (BORE + 0.35), 2.0);
+    for n in 0..3 {
+        let y = Vec3::Y * (BORE + 0.35 + 0.42 * n as f32);
+        beam(out, v(-56.3, -20.4) + y, v(-54.6, -15.6) + y, 2.0);
+    }
     paved(out, &BORED, HALF[1]);
     bored(out, &BORED[6..], HALF[1], BORE);
     paved(out, &gate(), HALF[2]);
@@ -298,7 +301,7 @@ fn canvas(out: &mut Vec<Instance>, n: f32) {
         down += (1.0 - left) / 5.0;
         if left > 0.03 {
             let at = top + Vec3::new(-0.24, LINTEL * (left - 1.0), OPENING[0] + wide * (k as f32 + 0.5));
-            put(out, [CelVeil0, CelVeil1, CelVeil2][k % 3], at, rot * Quat::from_rotation_x(0.5 * (1.0 - left)), Vec3::new(1.0, left, 1.0 + 1.5 * (1.0 - left)));
+            put(out, [CelVeil0, CelVeil1, CelVeil2][k % 3], at, rot * Quat::from_rotation_x(0.5 * (1.0 - left)), Vec3::new(1.0, left * LINTEL / 3.05, 1.0 + 1.5 * (1.0 - left)));
         }
     }
     if down > 0.02 {
@@ -401,12 +404,14 @@ pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
     let Some(floor) = &world.level.floor else { return };
     let works = &floor.fort.cellar;
     let v = |x: f32, y: f32, z: f32| AXIS[CELLAR] + Vec3::new(x, y, z);
-    glows.push(Lamp { at: candle() + Vec3::Y * 0.25, radius: 6.5, color: hex(0xffb668) * 1.5, seed: 9.0 });
+    glows.push(Lamp { at: candle() + Vec3::Y * 0.25, radius: 8.5, color: hex(0xffb668) * 3.6, seed: 9.0 });
     if works.hatch > 26 {
         // 틈으로 드는 비 오는 밤의 푸른 빛.
         glows.push(Lamp { at: v(HATCH.x + 0.5, HATCH.y - 0.5, HATCH.z), radius: 5.0, color: hex(0x7fa6d8) * 2.2 * eased((works.hatch as f32 - 26.0) / 40.0), seed: -1.0 });
     }
     if world.peering() {
+        // 우리가 깬 자리의 가로등은 아직 켜져 있다.
+        glows.push(Lamp { at: v(HATCH.x + 2.7, HATCH.y + 0.4, HATCH.z - 2.3) + Vec3::Y * 2.4, radius: 9.0, color: hex(0xffb060) * 5.0, seed: 2.0 });
         // 구름 뒤의 달이 비 젖은 마당을 밝힌다.
         for x in [4.0, 12.0] {
             glows.push(Lamp { at: v(HATCH.x + x, HATCH.y + 5.0, HATCH.z - 1.0 - x * 0.3), radius: 13.0, color: hex(0x7fa0cc) * 7.0, seed: -1.0 });
@@ -414,11 +419,11 @@ pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
     }
     if world.talk.as_ref().is_some_and(|k| k.scene == Scene::Cellar(2)) {
         // 부러진 단에 등을 들이댄다.
-        glows.push(Lamp { at: v(-106.6, 1.7, -31.2), radius: 5.5, color: hex(0xffc98a) * 2.2, seed: 7.0 });
+        glows.push(Lamp { at: v(-106.6, 1.9, -31.9), radius: 8.0, color: hex(0xffc98a) * 15.0, seed: 7.0 });
     }
     // 마주 선 이들의 허리에 달린 등이 서로의 얼굴을 비춘다.
     if world.talk.is_some() && let Some(s) = world.folk.iter().find(|s| s.who == Who::Jangyeo) && world.players.iter().flatten().any(|p| p.pos.distance(s.feet) < 12.0) {
-        glows.push(Lamp { at: s.feet + s.facing * 1.3 + Vec3::Y * 1.3, radius: 5.0, color: hex(0xffc98a) * 2.0, seed: 5.0 });
+        glows.push(Lamp { at: s.feet + s.facing * 1.3 + Vec3::Y * 1.3, radius: 6.0, color: hex(0xffc98a) * 3.4, seed: 5.0 });
     }
 }
 

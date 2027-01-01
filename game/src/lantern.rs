@@ -216,6 +216,29 @@ mod tests {
     use sim::level::Level;
     use sim::World;
 
+    /// 지하실에서 바꾼 등은 저마다 상대의 허리에 있다. 혼자면 제 등은 아무도 차지 않는다.
+    #[test]
+    fn swapped_lamps_stay_with_the_other() {
+        let worn = |players: &[usize], swapped: bool| {
+            let mut world = World::new(Level::of(Place::Keep));
+            world.story = true;
+            world.start_in(sim::keep::CELLAR);
+            players.iter().for_each(|&i| world.join(i));
+            for tick in 0..60 * 200 {
+                if world.room() != Some(sim::keep::CELLAR) || !swapped {
+                    break;
+                }
+                let push = sim::Input { jump: tick % 8 == 0, ..sim::Input::IDLE };
+                world.step([0, 1].map(|i| if world.talk.is_some() { push } else { world.bot(i) }));
+            }
+            assert_eq!(world.swapped(), swapped);
+            // 지하실을 나서면 혼자인 사람 곁의 짝도 없다.
+            [0, 1].map(|k| wearer(&world, k))
+        };
+        assert_eq!([worn(&[0, 1], false), worn(&[0], false), worn(&[1], false)], [[Some(0), Some(1)], [Some(0); 2], [Some(1); 2]]);
+        assert_eq!([worn(&[0, 1], true), worn(&[0], true), worn(&[1], true)], [[Some(1), Some(0)], [None, Some(0)], [Some(1), None]]);
+    }
+
     /// 자동 조종으로 다섯 방을 지나고, 구르는 동안에도 등은 옷에 묻히지 않고, 서 있을 때는 곧게 늘어진다.
     /// 혼자일 때 맡은 짝의 등도 같다.
     #[test]

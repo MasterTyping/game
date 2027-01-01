@@ -93,11 +93,12 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
     let Some(room) = world.room().filter(|_| world.place() == Place::Keep) else { return };
     // 갱의 맨 밑까지 보여야 하므로 빗발 속의 안개를 옅게 한다.
     mood.density *= if room == COURT { 0.42 } else { 0.55 };
-    if room != COURT {
+    // 들창의 틈으로는 비 오는 마을이 보인다.
+    if room != COURT && !world.peering() {
         mood.wet = 0.0;
         mood.key *= 0.35;
     }
-    if matches!(room, MODEL | CELLAR | FOOT) {
+    if matches!(room, MODEL | CELLAR | FOOT) && !world.peering() {
         // 하늘이 없는 방이다. 벌어진 줄눈 뒤는 어둠뿐이고 구름바다도 없다.
         (mood.weather, mood.shut) = (None, 1.0);
         mood.mist *= if room == FOOT { 0.55 } else { 0.16 };
