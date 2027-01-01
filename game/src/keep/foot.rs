@@ -610,7 +610,7 @@ mod tests {
             assert!(out.iter().any(|i| i.shape == GlaPlank0 as u32 && (i.model.w_axis.truncate() - c - mid - Vec3::Y * SLUNG).length() < 1.5), "{mid}");
         }
         // 내려오는 널과 타는 두레박은 그리는 자리가 규칙의 자리다.
-        let floor = world.level.floor_mut();
+        let floor = world.level.floor.as_mut().unwrap();
         (floor.stage.phase, floor.stage.pieces[DECKS + 1].part) = (3, 0.4);
         let mut out = vec![];
         scene(&mut out, &world, 0.0, 1.0);

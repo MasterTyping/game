@@ -5,11 +5,11 @@
 
 use std::ops::Range;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 use super::{AXIS, CELLAR, FOOT, around, turn};
 use crate::camera::{Shot, View, Way};
-use crate::arena::Stage;
+use crate::arena::{Shape, Stage};
 use crate::castle::Floor;
 use crate::heart::isles::{self, BRIDGES, GATE, PEACE};
 use crate::level::{Block, Level, Look};
@@ -236,7 +236,10 @@ pub(crate) fn level(l: &mut Level) {
     }
     // 이긴 뒤에는 두레박에 올라서도 들어온 쪽을 등지고 본다.
     let shot = Shot { back: 12.0, up: 6.0, ahead: 3.0, aim: 1.0, lens: 62.0, solid: false };
-    l.floor_mut().stage.fields.last_mut().expect("이긴 뒤의 자리다").view = Some(View::Chase { way: Way::Line(Vec3::X), shot });
+    let last = l.floor_mut().stage.fields.last_mut().expect("이긴 뒤의 자리다");
+    // 차단목 앞에서 기다리는 데부터 이 자리다.
+    (last.mid, last.shape) = (c + Vec3::X * 20.9, Shape::Box(Vec2::new(3.4, 3.5)));
+    last.view = Some(View::Chase { way: Way::Line(Vec3::X), shot });
     l.shot(c + Vec3::new(19.8, 2.4, -3.0), c + Vec3::new(24.6, 12.0, 3.0), View::Chase { way: Way::Line(Vec3::X), shot });
     let reveals = &mut l.floor_mut().reveals;
     reveals.pop();
