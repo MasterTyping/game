@@ -35,6 +35,8 @@ const MOST: f32 = 1.4;
 /// 팔이 도는 틱과 내리는 틱.
 const SWING: f32 = 290.0;
 const LOWER: f32 = 275.0;
+/// 2P의 손잡이가 틱마다 도는 각.
+const TURN: f32 = 0.075;
 /// 덮개를 씌우는 틱.
 pub const COVER: u32 = 24;
 /// 무게가 두 줄로 옮겨 오는 틱, 그 뒤로 더 쥐어야 하는 틱, 한 손이 먼저 떨어져도 기다려 주는 틱.
@@ -47,11 +49,25 @@ const BACK: f32 = 0.25;
 const AT: f32 = 2.2;
 const NEAR: f32 = 1.8;
 const LEFT: f32 = 2.6;
+/// 물레의 손잡이가 도는 굴대와 쥘 줄에서 잰 발자리.
+pub const WINCH: f32 = 0.34;
+pub const ROPE: f32 = 0.30;
+/// 덮개를 씌우러 서는 발자리: 짝의 몸에서 잰 (오른쪽, 뒤)의 거리. 거기서 짝의 등을 보고 선다.
+/// 첫째는 2P의 둥근 등을 씌우는 1P, 둘째는 1P의 모난 등을 씌우는 2P다. 등이 저마다 바깥쪽 허리에 있어 바깥에서 옆으로 선다. 뒤에서 보는 화면이 두 손과 등을 다 본다.
+pub const BESIDE: [[f32; 2]; 2] = [[0.54, 0.17], [-0.43, 0.28]];
+/// 그 짝의 허리에 달린 등의 (오른쪽, 뒤)의 거리.
+const LAMP: [[f32; 2]; 2] = [[0.17, 0.18], [-0.05, 0.21]];
+/// 제자리로 저절로 걸어가는 걸음(틱마다)과, 막혀도 여기까지만 기다리는 틱.
+const STEP: f32 = 0.055;
+const STUCK: u32 = 90;
+/// 도르래를 들어 거는 틱과 줄이 다 꿰이는 틱. 앞의 `REACH`틱은 그 자리로 걸어가는 때다.
+pub const REACH: u32 = 24;
+pub const RIG: u32 = 70;
 /// 줄 앞에서 짝이 이만큼 가만히 있으면 곁의 짝이 대신한다. 말을 읽는 시간이 있어 물레보다 길다.
 const LONG: u32 = PATIENCE * 2;
 
 /// 놓인 다음의 때(틱): 등이 꺼진다, 첫 종, 종과 종 사이, 종의 수, 돌집이 열린다.
-pub const DARK: u32 = 70;
+pub const DARK: u32 = 82;
 pub const TOLL: u32 = 280;
 pub const EVERY: u32 = 200;
 pub const TOLLS: u32 = 7;
@@ -167,6 +183,18 @@ pub struct Works {
     pub(super) strut: usize,
     pub(super) plug: usize,
     pub(super) begun: bool,
+    /// 도르래를 건 뒤와 줄을 꿴 뒤의 틱.
+    pub rig: [u32; 2],
+    /// 사람마다 지금 손잡이를 쥔 물레. 혼자면 짝의 것도 있다.
+    pub hold: [Option<usize>; 2],
+    /// 2P의 물레의 손잡이가 돈 각과 지난 틱의 것.
+    pub reel: [f32; 2],
+    /// 짝의 등을 덮으러 가는 틱. 0이면 누르지 않았다. 둘이 함께 눌렀으면 하나씩 간다.
+    pub errand: [u32; 2],
+    /// 앞에서 비추기 시작했는지. 둘이 함께 쥔 다음부터다.
+    front: bool,
+    /// 물레나 줄의 제자리로 걸어가는 틱.
+    steps: [u32; 2],
     crew: [bool; 2],
     /// 사람마다 제 차례인데 아무것도 누르지 않은 틱과, 물레까지 왔는지, 새로 쥔 것인지.
     still: [u32; 2],
@@ -183,7 +211,7 @@ pub struct Works {
 
 impl Default for Works {
     fn default() -> Self {
-        Self { stage: Stage::Rig, rigged: [false; 2], y: LOW, was: LOW, sway: 0.0, arm: 0.0, work: [false; 2], covers: [0; 2], hands: Hands::default(), back: false, set: 0, door: 0, strut: 0, plug: 0, begun: false, crew: [false; 2], still: [0; 2], arrived: [false; 2], fresh: [false; 2], first: 0, wait: 0, close: false, shown: false }
+        Self { stage: Stage::Rig, rigged: [false; 2], y: LOW, was: LOW, sway: 0.0, arm: 0.0, work: [false; 2], covers: [0; 2], hands: Hands::default(), back: false, set: 0, door: 0, strut: 0, plug: 0, begun: false, rig: [0; 2], hold: [None; 2], reel: [0.0; 2], errand: [0; 2], front: false, steps: [0; 2], crew: [false; 2], still: [0; 2], arrived: [false; 2], fresh: [false; 2], first: 0, wait: 0, close: false, shown: false }
     }
 }
 
@@ -216,9 +244,9 @@ pub fn hang(turned: f32) -> Vec3 {
     mast + Quat::from_rotation_y(slew * turned) * a
 }
 
-/// 사람이 서는 물레 앞과, 물레가 선 쪽. 버팀의 물레는 옆으로 틀어 남쪽의 눈과 사람 사이를 막지 않는다.
+/// 사람이 서는 물레 앞과, 물레가 선 쪽. 둘 다 옆으로 틀어 남쪽의 눈과 사람 사이를 막지 않는다.
 pub fn winches() -> [(Vec3, Vec3); 2] {
-    [(8.5, 290.0, 330.0), (8.8, 213.0, 213.0)].map(|(r, a, out)| (spot(CRANE, r, a, DECK), crate::keep::around(1.0, out, 0.0)))
+    [(8.5, 290.0, 330.0), (8.8, 213.0, 178.0)].map(|(r, a, out)| (spot(CRANE, r, a, DECK), crate::keep::around(1.0, out, 0.0)))
 }
 
 /// 놓는 줄 두 가닥의 밑.
@@ -245,9 +273,66 @@ fn sways(works: &Works, braking: bool, tight: f32) -> bool {
     works.sway > if braking { 0.05 } else if before(works.y) { tight } else if within(works.y) { FIT } else { MOST }
 }
 
-/// 어느 물레에 섰는지.
+/// 어느 물레에 섰는지. 물레의 뒤쪽은 아니다.
 fn at(p: &crate::Player) -> Option<usize> {
-    (0..2).find(|&s| p.active() && p.ground.is_some() && feet(p).distance(winches()[s].0) < AT)
+    (0..2).find(|&s| {
+        let (to, out) = winches()[s];
+        p.active() && p.ground.is_some() && feet(p).distance(to) < AT && (feet(p) - to).dot(out) < WINCH
+    })
+}
+
+/// 줄을 쥐는 발자리와 보는 쪽. 1P의 줄과 2P의 줄이 정해져 있다.
+pub fn post(i: usize) -> (Vec3, Vec3) {
+    let out = (rope(i) - spot(CRANE, 0.0, 0.0, DECK)).normalize();
+    (rope(i) + out * ROPE, -out)
+}
+
+/// `i`가 짝의 등에 덮개를 씌우러 설 발자리와 보는 쪽.
+pub fn beside(i: usize) -> (Vec3, Vec3) {
+    let (at, way) = post(1 - i);
+    let [to, lamp] = [BESIDE[i], LAMP[i]].map(|[right, back]| at + way.cross(Vec3::Y) * right - way * back);
+    (to, (lamp - to).normalize())
+}
+
+/// `i`를 `to`로 걸어가게 하고, 다 와서 `face`를 보고 섰는지 돌려준다. 몸이 없는 짝은 `shade`가 옮긴다.
+fn lead(w: &mut World, i: usize, to: Vec3, face: Vec3) -> bool {
+    let shadow = super::floor(w).summit.shadow;
+    let Some(p) = &mut w.players[i] else { return shadow.is_some_and(|at| at.distance(to) < 0.03) };
+    if !p.active() || p.ground.is_none() {
+        return false;
+    }
+    let way = (to - p.prev_pos).with_y(0.0);
+    let step = way.clamp_length_max(STEP);
+    p.pos = (p.prev_pos + step).with_y(p.pos.y);
+    p.vel = step * 60.0;
+    let goal = if way.length() > 0.25 { way } else { face };
+    let turn = p.facing.cross(goal).y.atan2(p.facing.dot(goal));
+    p.facing = Quat::from_rotation_y(turn.clamp(-0.16, 0.16)) * p.facing;
+    way.length() < 0.03 && turn.abs() < 0.3
+}
+
+/// 물레 앞에서 단추를 쥔 사람을 손잡이로 데려가고, 쥐었는지 돌려준다. 막혀 못 가도 일은 한다.
+fn grips(w: &mut World, i: usize) -> bool {
+    let post = w.players[i].as_ref().filter(|p| p.held.spell).and_then(at);
+    let Some(s) = post else {
+        w.level.floor_mut().summit.hoist.steps[i] = 0;
+        return false;
+    };
+    let (to, out) = winches()[s];
+    if w.players[1 - i].as_ref().is_some_and(|m| feet(m).distance(to) < 0.6) {
+        return true;
+    }
+    let there = lead(w, i, to, out);
+    let works = &mut w.level.floor_mut().summit.hoist;
+    works.steps[i] += 1;
+    works.hold[i] = there.then_some(s);
+    there || works.steps[i] > STUCK
+}
+
+/// 지금 짝의 곁에 가 있는 사람. 덮고 있거나, 먼저 누른 사람이다.
+fn carrier(works: &Works) -> Option<usize> {
+    let busy = (0..2).find(|&i| (1..COVER).contains(&works.covers[1 - i]));
+    busy.or_else(|| (0..2).rev().max_by_key(|&i| works.errand[i]).filter(|&i| works.errand[i] > 0))
 }
 
 fn roped(p: &crate::Player) -> f32 {
@@ -273,21 +358,25 @@ pub(crate) fn press(w: &mut World, i: usize) {
         Stage::Rig => if let Some(s) = at(p) {
             // 도르래가 걸려야 줄을 꿴다.
             let n = usize::from(works(w).rigged[0]);
-            if s == n || away(w, i, PATIENCE) { rig(w, n) }
+            if threads(works(w)) && (s == n || away(w, i, PATIENCE)) { rig(w, n) }
         },
         Stage::Cover if roped(p) < LEFT => {
             let near = w.players[1 - i].as_ref().is_none_or(|m| feet(m).distance(here) < LEFT * 1.5 && m.active());
             let works = &mut w.level.floor_mut().summit.hoist;
-            if near && works.covers[1 - i] == 0 {
-                works.covers[1 - i] = 1;
+            if near && works.covers[1 - i] == 0 && works.errand[i] == 0 {
+                works.errand[i] = 1;
                 works.wait = 0;
                 // 함께 망설이던 틱은 세지 않는다. 짝의 차례는 이제부터다.
                 works.still[1 - i] = 0;
-                w.notify(Event::Cue(LEATHER), here + Vec3::Y);
             }
         }
         _ => {}
     }
+}
+
+/// 다음 것을 걸 수 있는지. 앞의 것이 아직 걸리는 중이면 기다린다.
+fn threads(works: &Works) -> bool {
+    !works.rigged[0] || works.rig[0] >= RIG && !works.rigged[1]
 }
 
 fn rig(w: &mut World, n: usize) {
@@ -307,7 +396,7 @@ fn restore(w: &mut World) {
     let works = &mut w.level.floor_mut().summit.hoist;
     works.begun = true;
     if on[0] {
-        (works.stage, works.rigged) = (Stage::Raise, [true; 2]);
+        (works.stage, works.rigged, works.rig) = (Stage::Raise, [true; 2], [RIG; 2]);
     }
     if on[1] {
         (works.stage, works.y, works.was, works.arm) = (Stage::Ask, HELD, HELD, 1.0);
@@ -326,7 +415,11 @@ pub(crate) fn step(w: &mut World) {
     let quiet = |p: &crate::Player| p.held.stick.length() < 0.3 && !(p.held.spell || p.held.jump || p.held.attack || p.held.special || p.held.dash);
     let still = [0, 1].map(|i| w.players[i].as_ref().filter(|p| quiet(p)).map_or(0, |_| works(w).still[i] + u32::from(!waits(w, i))));
     let works = &mut w.level.floor_mut().summit.hoist;
-    (works.crew, works.still, works.was, works.work) = (crew, still, works.y, [false; 2]);
+    (works.crew, works.still, works.was, works.work, works.hold) = (crew, still, works.y, [false; 2], [None; 2]);
+    works.reel[0] = works.reel[1];
+    for n in 0..2 {
+        works.rig[n] = if works.rigged[n] { (works.rig[n] + 1).min(RIG) } else { 0 };
+    }
     for i in 0..2 {
         if let Some(p) = &w.players[i] {
             let works = &mut w.level.floor.as_mut().expect("꼭대기다").summit.hoist;
@@ -349,6 +442,17 @@ pub(crate) fn step(w: &mut World) {
 /// 혼자거나 짝이 쉬면, 제 차례가 지난 다음 짝의 차례를 짝이 한다.
 fn hang_up(w: &mut World) {
     let works = works(w);
+    let fresh = (0..2).find(|&n| works.rigged[n] && works.rig[n] < RIG);
+    if let Some(n) = fresh {
+        // 거는 동안 그 물레 앞에 선 사람은 손잡이 앞으로 간다.
+        let (to, out) = winches()[n];
+        for i in 0..2 {
+            if w.players[i].as_ref().is_some_and(|p| at(p) == Some(n) && p.held.stick.length() < 0.3) && lead(w, i, to, out) {
+                w.level.floor_mut().summit.hoist.hold[i] = Some(n);
+            }
+        }
+        return;
+    }
     if works.rigged == [true; 2] {
         light(w, HUNG);
         w.level.floor_mut().summit.hoist.stage = Stage::Raise;
@@ -367,9 +471,10 @@ fn hang_up(w: &mut World) {
 
 fn wind(w: &mut World) {
     let post = [0, 1].map(|s| (0..2).find(|&i| w.players[i].as_ref().and_then(at) == Some(s)));
-    let held = |s: usize| post[s].is_some_and(|i| w.players[i].as_ref().is_some_and(|p| p.held.spell));
     let lone = (0..2).find(|&i| w.players[i].as_ref().is_some_and(|p| at(p).is_some()) && away(w, i, PATIENCE));
-    let solo = lone.map(|i| w.players[i].as_ref().is_some_and(|p| p.held.spell));
+    let grips = [0, 1].map(|i| grips(w, i));
+    let held = |s: usize| post[s].is_some_and(|i| grips[i]);
+    let solo = lone.map(|i| grips[i]);
     // 혼자면 쥐면 감고, 떼면 짝과 함께 잡은 것이다.
     let [one, two] = match solo {
         Some(held) => [true, !held],
@@ -424,6 +529,9 @@ fn wind(w: &mut World) {
             }
         }
     }
+    if works.y != high && (works.stage == Stage::Lower || works.hold.contains(&Some(1))) {
+        works.reel[1] += if works.y > high { -TURN } else { TURN };
+    }
     let (at, sway, done) = (works.stone(), works.sway, works.y <= HELD && works.arm >= 1.0);
     cues.into_iter().for_each(|n| w.notify(Event::Cue(n), at));
     if sway >= 0.25 {
@@ -446,8 +554,7 @@ fn ropes(w: &mut World, broke: bool) {
     let here = (0..2).find(|&i| near[i].is_some_and(|d| d < reach));
     // 짝이 쉬느라 오지 않으면 방울이 줄 앞으로 데려온다.
     if let Some(i) = here.filter(|&i| !close && away(w, i, PATIENCE)) {
-        let me = near_feet(w, i);
-        let foot = if rope(0).distance(me) > rope(1).distance(me) { rope(0) } else { rope(1) };
+        let foot = post(1 - i).0;
         if let Some(p) = w.players[1 - i].as_mut().filter(|p| p.active()) {
             p.safe = foot + Vec3::Y * crate::RADIUS;
             p.catch(false);
@@ -455,27 +562,49 @@ fn ropes(w: &mut World, broke: bool) {
         return;
     }
     if !close {
-        w.level.floor_mut().summit.hoist.hands = Hands::default();
+        let works = &mut w.level.floor_mut().summit.hoist;
+        (works.hands, works.errand, works.front) = (Hands::default(), [0; 2], false);
         return;
     }
+    let set = settle(w);
     match works(w).stage {
         Stage::Ask => {
+            // 둘이 줄 앞에 제대로 선 다음에 묻는다.
+            let works = &mut w.level.floor_mut().summit.hoist;
+            works.wait += 1;
+            if set != [true; 2] && works.wait < STUCK {
+                return;
+            }
             let works = &mut w.level.floor_mut().summit.hoist;
             (works.stage, works.wait, works.still, works.fresh) = (Stage::Cover, 0, [0; 2], [false; 2]);
             super::tale::ask(w);
         }
-        Stage::Cover => cover(w),
-        _ => grip(w, broke),
+        Stage::Cover => cover(w, set),
+        _ => grip(w, set, broke),
     }
+}
+
+/// 두 사람을 저마다 설 데로 데려간다: 덮을 사람은 짝의 곁으로, 나머지는 제 줄 앞으로. 다 와서 섰는지 돌려준다.
+/// 막대를 미는 사람은 놓아주되, 묻거나 덮거나 줄을 쥔 동안에는 세워 둔다.
+fn settle(w: &mut World) -> [bool; 2] {
+    let (stage, role) = (works(w).stage, carrier(works(w)));
+    [0, 1].map(|i| {
+        let free = w.players[i].as_ref().is_some_and(|p| p.held.stick.length() >= 0.3 && !(stage == Stage::Grip && p.held.spell));
+        if free && stage != Stage::Ask && role.is_none() {
+            return false;
+        }
+        let (to, face) = if role == Some(i) { beside(i) } else { post(i) };
+        lead(w, i, to, face)
+    })
 }
 
 fn near_feet(w: &World, i: usize) -> Vec3 {
     w.players[i].as_ref().map_or(Vec3::ZERO, feet)
 }
 
-fn cover(w: &mut World) {
+fn cover(w: &mut World, set: [bool; 2]) {
     // 부탁받은 사람이 먼저 덮고 나서야 짝도 덮는다. 먼저 덮어 주지 않는다.
-    let owed = (0..2).find(|&i| w.players[i].is_some() && away(w, i, LONG) && works(w).covers[1 - i] == COVER && works(w).covers[i] == 0);
+    let owed = (0..2).find(|&i| w.players[i].is_some() && away(w, i, LONG) && works(w).covers[1 - i] == COVER && works(w).covers[i] == 0 && works(w).errand == [0; 2]);
     let works = &mut w.level.floor_mut().summit.hoist;
     for c in works.covers.iter_mut().filter(|c| (1..COVER).contains(*c)) {
         *c += 1;
@@ -486,21 +615,27 @@ fn cover(w: &mut World) {
     }
     if let Some(i) = owed {
         works.wait += 1;
-        if works.wait > 50 {
-            works.covers[i] = 1;
-            let at = near_feet(w, i) + Vec3::Y;
-            w.notify(Event::Cue(LEATHER), at);
+        if works.wait > 30 {
+            works.errand[1 - i] = 1;
         }
+        return;
+    }
+    // 걸어가 짝의 곁에 선 틱에 씌우기 시작한다.
+    let Some(i) = carrier(works).filter(|&i| works.errand[i] > 0) else { return };
+    works.errand[i] += 1;
+    if set == [true; 2] || works.errand[i] > STUCK {
+        (works.covers[1 - i], works.errand[i]) = (1, 0);
+        w.notify(Event::Cue(LEATHER), post(1 - i).0 + Vec3::Y);
     }
 }
 
-fn grip(w: &mut World, broke: bool) {
+fn grip(w: &mut World, set: [bool; 2], broke: bool) {
     let lone = (0..2).find(|&i| w.players[i].is_some() && away(w, i, LONG));
     let held = w.players.each_ref().map(|p| p.as_ref().is_some_and(|p| p.held.spell));
     let works = &mut w.level.floor_mut().summit.hoist;
     // 덮개를 씌우느라 누르고 있던 것은 쥔 것이 아니다.
     (0..2).for_each(|i| works.fresh[i] |= !held[i]);
-    let mut hands = [0, 1].map(|i| Some(held[i] && works.fresh[i]));
+    let mut hands = [0, 1].map(|i| Some(held[i] && works.fresh[i] && set[i]));
     // 혼자서는 어긋나지 않는다.
     if let Some(i) = lone {
         hands[1 - i] = hands[i];
@@ -520,6 +655,9 @@ fn grip(w: &mut World, broke: bool) {
         Turn::Idle if works.back => HELD + BACK,
         _ => HELD,
     };
+    // 둘의 손이 함께 줄에 닿으면 돌 너머에서 마주 본다.
+    let front = !works.front && works.hands.tight == FRONT;
+    works.front |= front;
     works.back = turn == Turn::Back || works.back && turn == Turn::Idle;
     works.y += (goal - works.y).clamp(-0.02, 0.02);
     let (at, first) = (works.stone(), works.first);
@@ -541,11 +679,18 @@ fn grip(w: &mut World, broke: bool) {
         let works = &mut w.level.floor_mut().summit.hoist;
         (works.stage, works.set, works.work) = (Stage::After, 1, [false; 2]);
     }
+    if front {
+        w.cut_cameras();
+    }
 }
 
-/// 등이 꺼지는 것을 비추는 화면이 켜지는 때와 그 길이. 두 사람이 아직 줄 곁에 있을 때 시작해 마을의 불이 꺼질 때까지다.
-pub const FAR: u32 = 24;
-pub const DIM: u32 = 230;
+/// 함께 쥔 지 이만큼 지나면 앞에서 비춘다.
+const FRONT: u32 = 16;
+/// 놓은 손과 돌을 보던 화면이 두 사람의 등 뒤로 옮겨 가는 틱. 허리의 두 등이 거기서 함께 꺼진다.
+const BEHIND: u32 = 58;
+/// 마루와 마을의 불이 꺼지는 것을 비추는 화면이 켜지는 때와 그 길이.
+pub const FAR: u32 = 126;
+pub const DIM: u32 = 176;
 /// 남쪽에서 서쪽 골짜기를 내려다본다. 두 사람과 돌과 돌집이 오른쪽에, 마을이 마루의 가장자리 너머 왼쪽에 든다.
 fn darkening() -> View {
     View::Fixed(Eye { lens: 66.0, ..Eye::new(spot(CRANE, 21.0, 280.0, 27.0), spot(CRANE, 12.0, 210.0, 12.0)) })
@@ -561,6 +706,18 @@ fn after(w: &mut World) {
     works.y += (DECK - works.y).clamp(-0.02, 0.02);
     works.set = (works.set + 1).min(OVER + 1);
     let (set, door, strut, shown) = (works.set, works.door, works.strut, works.shown);
+    if set == BEHIND && works.front {
+        works.front = false;
+        w.cut_cameras();
+    }
+    if set < FAR {
+        // 놓은 자리에 그대로 선다. 막대를 밀면 걸어 나갈 수 있다.
+        for i in 0..2 {
+            if w.players[i].as_ref().is_some_and(|p| p.held.stick.length() < 0.3 && feet(p).distance(post(i).0) < 0.4) {
+                lead(w, i, post(i).0, post(i).1);
+            }
+        }
+    }
     if set == FAR && !shown {
         w.level.floor_mut().summit.hoist.shown = true;
         w.moment(darkening(), DIM);
@@ -593,14 +750,16 @@ fn shade(w: &mut World) {
     let Some(i) = w.players.iter().position(Option::is_some).filter(|_| w.solo() && w.room() == Some(CRANE)) else { return };
     let me = near_feet(w, i);
     let works = works(w);
-    let (stage, set, covering) = (works.stage, works.set, works.covers[i] > 0 && works.covers[i] < COVER);
-    let axis = spot(CRANE, 0.0, 0.0, DECK);
+    let (stage, set, role) = (works.stage, works.set, carrier(works));
     let (to, facing, pose) = match stage {
         Stage::Rig | Stage::Raise | Stage::Swing | Stage::Lower => {
             // 주인공이 짝의 물레에 섰으면 짝은 다른 쪽을 맡는다.
             let s = w.players[i].as_ref().and_then(at).map_or(1 - i, |s| 1 - s);
             let (to, out) = winches()[s];
-            (to, out, if works.work[s] && stage != Stage::Rig { Pose::Pull } else { Pose::Look })
+            let here = super::floor(w).summit.shadow.is_some_and(|at| at.distance(to) < 0.1);
+            let busy = if stage == Stage::Rig { works.rigged[s] && works.rig[s] < RIG } else { works.work[s] };
+            w.level.floor_mut().summit.hoist.hold[1 - i] = (here && busy).then_some(s);
+            (to, out, if busy { Pose::Pull } else { Pose::Look })
         }
         Stage::After if set > DARK + 60 => {
             // 문까지 남은 길이 주인공보다 조금 짧게 앞서 걷다가 문 앞에서 기다린다.
@@ -612,50 +771,66 @@ fn shade(w: &mut World) {
             (to, dir, Pose::Look)
         }
         _ => {
-            // 주인공이 선 줄의 다른 쪽.
-            let n = usize::from(me.distance(rope(0)) < me.distance(rope(1)));
-            let to = rope(n);
-            (to, if covering { me - to } else { axis - to }, if works.work[1 - i] { Pose::Pull } else { Pose::Look })
+            let pose = if works.work[1 - i] { Pose::Pull } else { Pose::Look };
+            let (to, face) = if role == Some(1 - i) { beside(1 - i) } else { post(1 - i) };
+            // 몇 걸음이라 뛰지 않고 걷는다.
+            let now = super::floor(w).summit.shadow.filter(|at| at.distance(to) < 4.0 && stage != Stage::After);
+            let way = now.map_or(Vec3::ZERO, |at| to - at);
+            (now.map_or(to, |at| at + way.clamp_length_max(STEP)), if way.length() > 0.25 { way } else { face }, pose)
         }
     };
     mate(w, to, facing, pose);
 }
 
-/// 마루의 화면. 세 화면이 모두 남쪽 바깥에서 안을 보므로 앞은 늘 안쪽이다.
+/// 돌이 들보 문 하나를 다 지날 때마다 마루의 두 사람에게 다가간다.
+const NEARBY: [f32; 3] = [TIERS[0] + 0.5, TIERS[1] + 0.5, TIERS[2] + 1.6];
+
+/// 마루의 화면. 일하는 동안의 화면은 모두 남쪽 바깥에서 안을 보므로 앞은 늘 안쪽이다.
 pub(super) fn view(w: &World, i: usize) -> Option<View> {
     let works = works(w);
     let p = w.players[i].as_ref()?;
     let high = p.pos.y > DECK - 0.5 && polar(CRANE, p.pos)[0] < WALL[1];
-    if !high || works.set > DARK + 20 {
+    if !high {
         return None;
     }
     let eye = |eye: (f32, f32, f32), look: (f32, f32, f32), lens: f32| Some(View::Fixed(Eye { lens, ..Eye::new(spot(CRANE, eye.0, eye.1, eye.2), spot(CRANE, look.0, look.1, look.2)) }));
+    if works.set >= FAR {
+        // 열리는 돌집의 문으로 나란히 걸어가는 두 사람을 돌 쪽에서 본다.
+        return eye((6.4, 308.0, 23.2), (7.0, 192.0, 21.3), 50.0);
+    }
     // 놓고 떠난 사람을 따라 빈 줄만 비추지 않는다.
     if works.stage >= Stage::Ask && works.close && (works.set == 0 || polar(CRANE, p.pos)[0] < 4.2) {
-        return eye((8.6, 252.0, 22.5), (1.0, 252.0, 21.45), 36.0);
+        // 쥐고 놓는 손은 돌 너머에서 마주 보고, 덮은 등은 등 뒤에서 본다.
+        return if works.front { eye((6.0, 40.0, 23.1), (2.4, 250.0, 21.1), 32.0) } else { eye((8.6, 252.0, 22.5), (1.0, 252.0, 21.45), 36.0) };
     }
     if !works.arrived[i] {
         return None;
     }
-    // 바닥의 돌과 마루의 두 사람을 팔의 옆에서 함께 담는 데까지 다가간다. 머리는 상태판의 밑에 있다.
-    if works.stage <= Stage::Raise && works.y < TIERS[2] + 5.0 {
-        return eye((16.0, 240.0, 34.0), (4.0, 254.0, 14.0), 64.0);
+    // 바닥의 돌과 마루의 두 사람을 탑의 옆에서 함께 담는다. 머리는 상태판의 밑에 있다.
+    if works.stage == Stage::Raise && works.y < NEARBY[2] {
+        return match NEARBY.iter().filter(|n| works.y >= **n).count() {
+            0 => eye((34.0, 249.0, 26.0), (0.0, 254.0, 10.0), 60.0),
+            1 => eye((28.0, 249.0, 27.0), (0.0, 254.0, 10.4), 60.0),
+            _ => eye((36.0, 249.0, 24.5), (0.0, 254.0, 14.2), 42.0),
+        };
     }
+    // 돌이 마루 가까이 올라왔으면 사람의 눈높이로 내려온다.
     if works.stage <= Stage::Swing {
-        return eye((24.0, 255.0, 29.0), (7.0, 254.0, 20.6), 46.0);
+        return eye((20.0, 246.0, 25.0), (0.0, 254.0, 22.6), 38.0);
     }
-    // 돌이 테 위에 왔으면 더 다가간다.
-    eye((19.0, 255.0, 27.0), (4.0, 254.0, 22.0), 44.0)
+    eye((18.0, 250.0, 23.4), (0.0, 254.0, 22.6), 38.0)
 }
 
 /// `i`가 지금 눌러야 하는 것과 그 그림이 뜰 자리.
 pub fn calls(w: &World, i: usize) -> Option<(Vec3, Press)> {
     let p = w.players[i].as_ref().filter(|p| p.active())?;
     let works = works(w);
-    let head = Some(feet(p) + Vec3::Y * 2.3);
+    // 탑의 옆에서 멀리 볼 때는 그림이 작아진 사람을 덮지 않게 바깥쪽 곁에 띄운다.
+    let head = Some(feet(p) + if works.stage == Stage::Raise && works.y < NEARBY[2] { crate::keep::around(3.4, polar(CRANE, p.pos)[1], 1.0) } else { Vec3::Y * if works.front { 3.0 } else { 2.3 } });
     let lone = away(w, i, PATIENCE);
     let post = at(p);
     let press = match works.stage {
+        Stage::Rig if !threads(works) => None,
         Stage::Rig => (lone && post.is_some() && !works.rigged[0] || post == Some(usize::from(works.rigged[0]))).then_some(Press::Tap),
         // 혼자면 문 앞에서 손을 펴는 것이 함께 쥐는 것이다. 흔들림이 멎으면 다시 쥔다.
         Stage::Raise if lone && post.is_some() => Some(if (before(works.y) || within(works.y)) && sways(works, !p.held.spell, FIT * 0.7) { Press::Let } else { Press::Hold }),
@@ -667,7 +842,7 @@ pub fn calls(w: &World, i: usize) -> Option<(Vec3, Press)> {
         },
         Stage::Swing => (post == Some(0) || lone && post.is_some()).then_some(Press::Hold),
         Stage::Lower => (post == Some(1) || lone && post.is_some()).then_some(Press::Hold),
-        Stage::Cover if works.close && works.covers[1 - i] == 0 => {
+        Stage::Cover if works.close && works.covers[1 - i] == 0 && works.errand[i] == 0 => {
             // 짝의 허리 위에 뜬다.
             let mate = w.players[1 - i].as_ref().map(feet).or_else(|| w.shade().map(|s| s.feet))?;
             return Some((mate + Vec3::Y * 1.5, Press::Tap));
@@ -685,6 +860,10 @@ pub(super) fn bot(b: &Bot) -> Option<Input> {
     let spell = |on: bool| Some(Input { spell: on, ..Input::default() });
     // 버팀목이 빠질 때까지 그 앞에서 기다린다.
     if works.stage == Stage::After && works.set < FALLEN && b.p.pos.x < super::SPANS[CRANE][1] && here.distance(crane::out().0) < 3.6 {
+        return spell(false);
+    }
+    // 놓은 다음의 고요 속에 그대로 선다.
+    if works.stage == Stage::After && works.set < FAR {
         return spell(false);
     }
     if here.y < DECK - 0.5 || b.p.pos.x > super::SPANS[CRANE][1] || works.stage == Stage::After {

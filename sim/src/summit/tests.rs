@@ -492,7 +492,7 @@ fn each_covers_the_other() {
     let cover = |w: &World| hoist_of(w).covers;
     let mut w = on_deck(&[0, 1], &[HUNG, SEATED]);
     assert!(run(&mut w, 900, |w, i| if hoist_of(w).stage >= Stage::Cover { Input::IDLE } else { w.bot(i) }, |w| hoist_of(w).stage == Stage::Cover));
-    (0..30).for_each(|n| w.step([grip(n % 2 == 1), Input::IDLE]));
+    (0..120).for_each(|n| w.step([grip(n % 2 == 1), Input::IDLE]));
     assert_eq!(cover(&w), [0, hoist::COVER]);
     (0..120).for_each(|_| w.step([Input { stick: Vec2::ZERO, ..Input::IDLE }; 2]));
     assert_eq!(cover(&w)[0], 0);
@@ -556,7 +556,7 @@ fn keys_always_show() {
         let mut blank = 0;
         while hoist_of(&w).set == 0 {
             w.step([w.bot(0), w.bot(1)]);
-            let ready = hoist::view(&w, players[0]).is_some() && hoist_of(&w).stage != Stage::Ask && !(1..hoist::COVER).contains(&hoist_of(&w).covers[players[0]]);
+            let ready = hoist::view(&w, players[0]).is_some() && hoist_of(&w).stage != Stage::Ask && !(1..hoist::COVER).contains(&hoist_of(&w).covers[players[0]]) && hoist_of(&w).errand == [0; 2] && hoist_of(&w).rig.iter().all(|t| *t % hoist::RIG == 0);
             blank = if ready && players.iter().all(|&i| calls(&w, i).is_none()) { blank + 1 } else { 0 };
             assert!(blank < 75 && w.time() < 60 * 120, "{players:?} {}", places(&w));
         }
