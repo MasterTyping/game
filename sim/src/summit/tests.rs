@@ -624,3 +624,20 @@ fn words_end_before_the_next_window() {
     assert!(w.time() > 60 * 15, "{}", w.time());
     assert!(heard.len() == 6 && w.told.contains(&Scene::Sight(Place::Summit, 1)), "{heard:?}");
 }
+
+/// 비계를 한 번 오르면 새 널 셋이 휘고, 동인 줄 셋이 조이고, 바람이 세 번 돈다. 서 있으면 아무 소리도 없다.
+#[test]
+fn the_scaffold_answers_each_step() {
+    let mut w = wake(&[0], 0, 0.0);
+    let (mut heard, mut seen) = ([0; 3], 0);
+    while hoist_of(&w).stage == Stage::Rig && w.time() < 60 * 60 {
+        w.step([w.bot(0), Input::IDLE]);
+        for n in w.notices.iter().filter(|n| n.tick > seen) {
+            if let crate::Event::Cue(k @ ramp::BOARD..=ramp::GUST) = n.event {
+                heard[usize::from(k - ramp::BOARD)] += 1;
+            }
+        }
+        seen = w.tick;
+    }
+    assert_eq!(heard, [3, 3, 3]);
+}

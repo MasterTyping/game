@@ -138,7 +138,7 @@ pub fn form(shape: Shape) -> Option<u32> {
     match shape {
         VilLampGlass | VilCastleLights | CastleLights | WellPanes | ScaMelt => None,
         VilHouseFar | VilBarnFar | VilCottageFar | VilStableFar => Some(SCAN),
-        VilTreeFar | VilTreeBFar => Some(LEAF),
+        VilTreeFar | VilTreeBFar | SumWoods => Some(LEAF),
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
         _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) || (WellWall0 as u32..=WellClapper as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),

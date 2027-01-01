@@ -25,14 +25,16 @@ FLOOR = -6.0  # 골짜기의 바닥은 성의 언덕보다 낮다
 
 RIVER = [(-40, -1700), (-150, -1100), (-60, -760), (-120, -520), (-70, -360), (-112, -250), (-70, -160), (-92, -70), (-82, 0), (-104, 70), (-78, 150), (-122, 250), (-90, 350), (-190, 520), (-150, 760), (-300, 1100), (-260, 1700)]
 ROADS = [[(-18, -40), (-46, -44), (-70, -22), (-104, -6), (-150, -16), (-196, -4), (-246, -26), (-310, -18), (-420, -60), (-600, -40), (-900, -110), (-1700, -60)],
-         [(-150, -16), (-138, -58), (-152, -104), (-140, -170), (-175, -250), (-165, -330)], [(-176, -10), (-184, 40), (-166, 92), (-176, 160), (-215, 235), (-205, 330)]]
+         [(-150, -16), (-138, -58), (-152, -104), (-140, -170), (-175, -250), (-165, -330), (-128, -420), (-160, -520), (-98, -720), (-188, -1060), (-90, -1700)], [(-176, -10), (-184, 40), (-166, 92), (-176, 160), (-215, 235), (-205, 330), (-136, 430), (-232, 560), (-190, 760), (-336, 1080), (-310, 1700)]]
 
 ease = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 
 
 def noise(x, z, size, seed):
     table = np.random.default_rng(seed).uniform(-1, 1, (128, 128)).astype("f4")
-    return map_coordinates(table, [np.asarray(x) / size + 64, np.asarray(z) / size + 64], order=3, mode="grid-wrap")
+    # 씨마다 결을 돌려 놓아야 격자의 가로세로가 줄무늬로 비치지 않는다.
+    c, s, x, z = math.cos(seed * 2.4), math.sin(seed * 2.4), np.asarray(x) / size, np.asarray(z) / size
+    return map_coordinates(table, [x * c - z * s + 64, x * s + z * c + 64], order=3, mode="grid-wrap")
 
 
 def fbm(x, z, size, seed, octaves=4, keep=0.5):
@@ -233,28 +235,32 @@ class Vale:
         river, road = self.river(x, z), np.minimum.reduce([r(x, z) for r in self.road])
         steep, wood = self.steep(x, z), self.woods(x, z, y)
         blend = lambda c, a, to: c + (np.asarray(to) - c) * a[..., None]
-        fuzz = fbm(x, z, 9, 61, 3)
+        fuzz, grain = fbm(x, z, 9, 61, 3), fbm(x, z, 1.9, 161, 2)
         # 풀밭과 밭. 밭은 큰 덩어리마다 이랑의 쪽이 다르다.
         tone = np.array((0.125, 0.120, 0.045)) * (1 + 0.30 * fbm(x, z, 46, 62, 4) + 0.16 * fuzz)[..., None]
         tone = blend(tone, ease(-0.2, 0.6, noise(x, z, 95, 63)) * 0.6, (0.190, 0.155, 0.062))
+        tone = tone * (1 + 0.26 * grain)[..., None]
         block = np.round(1.4 * noise(x, z, 190, 64)) * 0.55 + 0.30
         u = (x * np.cos(block) + z * np.sin(block)) / 52 + 0.25 * noise(x, z, 130, 65)
         w = (-x * np.sin(block) + z * np.cos(block)) / 25 + 0.12 * noise(x, z, 90, 66)
         iu, iw = np.floor(u).astype(int), np.floor(w).astype(int)
         luck = np.random.default_rng(67).random((2, 64, 64))[:, iu % 64, iw % 64]
         crops = np.array(((0.34, 0.235, 0.085), (0.115, 0.075, 0.042), (0.130, 0.140, 0.045), (0.27, 0.185, 0.072), (0.155, 0.135, 0.055), (0.085, 0.100, 0.034), (0.21, 0.150, 0.065)))
-        crop = crops[(luck[0] * 7).astype(int)] * (0.86 + 0.24 * luck[1] + 0.10 * fuzz + 0.10 * np.sin(w * 25 * math.tau / 2.6))[..., None]
+        crop = crops[(luck[0] * 7).astype(int)] * (0.86 + 0.24 * luck[1] + 0.10 * fuzz + 0.10 * np.sin(w * 25 * math.tau / 2.6) + 0.16 * grain)[..., None]
         tilled = ease(290, 235, far + 30 * noise(x, z, 60, 68)) * ease(0.16, 0.10, steep) * ease(16, 24, river) * ease(70, 105, np.hypot(np.maximum(np.abs(x - 76) - 76, 0), np.maximum(np.abs(z + 62) - 60, 0)) + 50) * (luck[1] > 0.22)
         tone = blend(tone, np.clip(tilled, 0, 1), crop)
         edge = np.minimum(np.abs(u - np.round(u)) * 52, np.abs(w - np.round(w)) * 25)
-        hedge = ease(2.6, 1.2, edge + 0.9 * noise(x, z, 5, 69)) * tilled * (noise(x, z, 30, 70) > -0.25)
+        # 밭둑의 덤불.
+        open_ = ease(5, 8, road) * (1 - self.built(x, z) * (far < NEAR))
+        clump, odd = crowns(x, z, 3.4, 168)
+        hedge = ease(2.0, 1.0, edge + 1.3 * noise(x, z, 6, 69)) * tilled * (noise(x, z, 26, 70) > 0.05) * (clump < 0.95) * open_
         # 바위. 기운 켜가 띠로 드러나고 골에는 부서진 돌이 흘러내렸다.
         layer = (y + 0.16 * x - 0.10 * z + 7 * noise(x, z, 60, 71)) / 15
         band = 0.5 + 0.5 * np.sin(layer * math.tau + 2 * noise(x, z, 130, 72)) * np.cos(layer * 2.7)
-        rock = np.array((0.205, 0.186, 0.158)) * (0.72 + 0.42 * band + 0.22 * fbm(x, z, 15, 73, 4))[..., None]
-        rock = blend(rock, ease(0.0, 0.7, noise(x, z, 75, 74)) * 0.5, (0.235, 0.190, 0.135))
+        rock = np.array((0.152, 0.138, 0.118)) * (0.70 + 0.42 * band + 0.30 * fbm(x, z, 15, 73, 4) + 0.22 * grain)[..., None]
+        rock = blend(rock, ease(0.0, 0.7, noise(x, z, 75, 74)) * 0.5, (0.178, 0.142, 0.100))
         scree = ease(3.0, 5.2, self.water(x, z) + 0.6 * fuzz) * ease(0.95, 0.60, steep)
-        rock = blend(rock, scree * 0.75, np.array((0.285, 0.262, 0.226)))
+        rock = blend(rock, scree * 0.75, np.array((0.200, 0.184, 0.158)))
         bare = ease(0.52, 0.84, steep + 0.20 * fbm(x, z, 26, 75, 4) + 0.0012 * np.maximum(y - 120, 0))
         turf = np.array((0.150, 0.130, 0.060)) * (1 + 0.25 * fuzz)[..., None]
         tone = blend(tone, ease(20, 90, y), turf)
@@ -276,11 +282,13 @@ class Vale:
         dome = np.where(thick, 6.5 * np.sqrt(np.clip(1 - gone ** 2, 0, 1)), 0)
         forest = np.where(thick, 1.0, 0.0)
         tone = tone + (leaf - tone) * forest[..., None]
-        tone = blend(tone, hedge, (0.050, 0.056, 0.022))
+        tone = blend(tone, hedge, (0.062, 0.064, 0.028)) * (1 - 0.35 * hedge * clump)[..., None]
         # 잔 굴곡의 법선. 화소의 두 변으로 바로 잰다.
         rough = bare * (1 - forest)
-        cragged = 7.0 * (1 - np.abs(fbm(x, z, 38, 82, 5, 0.55))) * rough + 2.2 * np.abs(((layer * 2) % 1) - 0.5) * rough
-        bump = y + dome + cragged + 0.25 * fuzz + 2.2 * hedge
+        crack = 1 - np.abs(fbm(x, z, 46, 82, 6, 0.58))
+        tone = tone * (1 - rough * ease(0.55, 0.98, crack) * 0.45)[..., None]
+        cragged = -11.0 * crack * rough + 2.2 * np.abs(((layer * 2) % 1) - 0.5) * rough
+        bump = y + dome + cragged + 0.25 * fuzz + 2.0 * hedge * np.sqrt(np.clip(1.05 - clump ** 2, 0, 1)) + 0.12 * grain
         p = np.stack([x, bump, z], -1)
         du, dv = np.gradient(p, axis=1), np.gradient(p, axis=0)
         n = np.cross(dv, du)

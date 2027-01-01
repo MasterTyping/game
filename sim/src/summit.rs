@@ -120,6 +120,7 @@ pub(crate) fn step(w: &mut World) {
     }
     // 놓인 다음의 일은 방을 옮겨도 이어진다. 종이 계단에서도 울린다.
     hoist::step(w);
+    ramp::step(w);
     if w.room() == Some(DOWN) {
         stair::step(w);
     }

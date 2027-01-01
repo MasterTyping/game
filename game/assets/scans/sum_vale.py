@@ -1,4 +1,4 @@
-"""끝 층에서 내려다보이는 골짜기. 땅 아홉 조각, 숲, 남탑의 밑동, 그리고 지나온 층들이 모인 성이다.
+"""끝 층에서 내려다보이는 골짜기. 땅 열두 조각, 숲, 남탑의 밑동, 그리고 지나온 층들이 모인 성이다.
 
 python3 game/assets/scans/vale_land.py land.npz
 VALE=land.npz blender -t 4 --background --factory-startup --python-exit-code 1 --python game/assets/scans/sum_vale.py -- game/assets/scans/sum_vale.glb [이름,이름]
@@ -23,13 +23,13 @@ import keep as k  # noqa: E402
 from village import ease, join, quads  # noqa: E402
 
 LANDS = [f"ValeNear{n}" for n in range(4)] + [f"ValeFar{n}" for n in range(8)]
-v.SLOTS = [*v.SLOTS, *LANDS]
+v.SLOTS, v.CUT = [*v.SLOTS, *LANDS, "Twigs"], ("Twigs",)
 k.BARE = len(v.SLOTS)  # 그림이 없는 칸은 늘 맨 뒤다
 
 LAND = np.load(os.environ["VALE"])
 STEP, SPOKES = len(LAND["near"]) - 1, LAND["far"].shape[1] // 8
 TAU = math.tau
-WARM = (1.10, 0.96, 0.76)  # 볕에 누렇게 바랜 석회석
+WARM = (1.28, 1.02, 0.72)  # 볕에 누렇게 바랜 석회석
 
 
 # --- 땅 --------------------------------------------------------------------------
@@ -62,43 +62,71 @@ def far(k_):
     return sheet(p, LAND["far_n"][cut].astype(float), LANDS[4 + k_])
 
 
+def twigs():
+    """잎 뭉치의 그림 넷: 왼쪽 둘은 넓은 잎, 오른쪽 둘은 솔가지다. 빛깔은 나무마다 정점이 물들이므로 밝기만 담는다."""
+    dice = np.random.default_rng(9970)
+    out = np.zeros((1024, 1024, 4), "f4")
+    out[..., :3] = 0.35
+    for tile in range(4):
+        ox, oy, pine = 512 * (tile % 2), 512 * (tile // 2), tile % 2 == 1
+        for n in range(900 if pine else 620):
+            # 속의 어두운 잎부터 겉의 밝은 잎까지 포갠다.
+            top = n / (900 if pine else 620)
+            if pine:  # 가운데 줄기에서 아래로 처진 바늘가지
+                t = dice.random()
+                cx, cy, turn = 256 + dice.normal(0, 1) * 105 * (0.25 + 0.75 * t), 50 + 410 * t, dice.normal(1.57, 0.55)
+                long, wide = dice.uniform(16, 32), dice.uniform(3.0, 5.5)
+            else:
+                r, q = 205 * math.sqrt(dice.random()), dice.uniform(0, TAU)
+                r *= 0.80 + 0.22 * math.sin(3 * q + tile) + 0.12 * math.sin(7 * q)
+                cx, cy, turn, long, wide = 256 + r * math.cos(q), 256 + r * math.sin(q), dice.uniform(0, TAU), dice.uniform(13, 24), dice.uniform(7, 13)
+            x0, x1, y0, y1 = (int(np.clip(a, 2, 509)) for a in (cx - long - 2, cx + long + 2, cy - long - 2, cy + long + 2))
+            y, x = np.mgrid[y0:y1, x0:x1].astype(float)
+            a, b = (x - cx) * math.cos(turn) + (y - cy) * math.sin(turn), (y - cy) * math.cos(turn) - (x - cx) * math.sin(turn)
+            inside = (a / long) ** 2 + (b / wide) ** 2 < 1
+            shade = (0.30 + 0.60 * top) * dice.uniform(0.75, 1.15) * (1 - 0.18 * (b > 0))
+            part = out[oy + y0:oy + y1, ox + x0:ox + x1]
+            part[inside] = np.stack([shade, shade, shade * 0.94, np.ones_like(shade)], -1)[inside]
+    return out
+
+
 def woods():
-    """숲 가장자리와 산등성이에 선 나무. 가까운 것은 잎 뭉치를 세모로 흩고, 먼 것은 울퉁불퉁한 우듬지 하나다."""
-    dice, m = np.random.default_rng(9960), []
+    """숲 가장자리와 산등성이에 선 나무. 저마다 잎 뭉치의 그림 몇 장을 수관의 겉에 세우고, 둥근 법선으로 비춘다."""
+    dice = np.random.default_rng(9960)
     all_ = LAND["trees"].astype(float)
     r = np.hypot(all_[:, 0], all_[:, 2])
-    for x, y, z, kind, luck in all_[(r < 330)][:1300]:
-        pine, tall = kind > -0.05, 8.0 + 5.5 * luck
-        count = 26
-        h, q = (np.arange(count) + dice.random(count)) / count, dice.uniform(0, TAU, count)
-        wide = tall * ((0.23 * (1 - h) + 0.02) if pine else 0.36 * np.sqrt(np.clip(1 - (1.85 * h - 0.85) ** 2, 0.05, 1)))
-        foot = 0.08 if pine else 0.20
-        way = np.stack([np.cos(q), np.full(count, 0.45) if pine else 2 * h - 0.7, np.sin(q)], -1)
+    all_, m = all_[(r > 330) | (np.cumsum(r <= 330) <= 1500)], []
+    for x, y, z, kind, luck in all_:
+        close = math.hypot(x, z) < 330
+        pine, tall = kind > -0.05, (8.5 if close else 9.5) + 6.0 * luck
+        count = (9 if pine else 11) if close else (6 if pine else 7)
+        h, q = (np.arange(count) + 0.5) / count, np.arange(count) * 2.4 + dice.uniform(0, TAU)
+        if pine:
+            wide, size = tall * 0.13 * (1.15 - h), tall * (0.36 - 0.17 * h)
+            at = np.stack([wide * np.cos(q), tall * (0.20 + 0.70 * h), wide * np.sin(q)], -1)
+            up = np.tile((0.0, 1.0, 0.0), (count, 1))
+            way = np.stack([np.cos(q), 0 * h + 0.55, np.sin(q)], -1)
+        else:
+            lift = 1.75 * h - 0.75
+            wide, size = tall * 0.24 * np.sqrt(1 - lift ** 2), tall * dice.uniform(0.24, 0.32, count)
+            at = np.stack([wide * np.cos(q), tall * (0.55 + 0.27 * lift), wide * np.sin(q)], -1)
+            up = dice.normal(0, 1, (count, 3))
+            way = np.stack([np.cos(q) * np.sqrt(1 - lift ** 2), lift + 0.25, np.sin(q) * np.sqrt(1 - lift ** 2)], -1)
         way /= np.linalg.norm(way, axis=1, keepdims=True)
-        at = np.stack([x + wide * np.cos(q) * 0.8, y + tall * (foot + (1 - foot) * h), z + wide * np.sin(q) * 0.8], -1)
-        face = way + dice.normal(0, 0.30, (count, 3))
-        face /= np.linalg.norm(face, axis=1, keepdims=True)
-        one = np.cross(face, dice.normal(0, 1, (count, 3)))
-        one /= np.linalg.norm(one, axis=1, keepdims=True)
-        two, size = np.cross(face, one), tall * dice.uniform(0.15, 0.24, (count, 1))
-        p = np.stack([at + size * (math.cos(t) * one + math.sin(t) * two) for t in (0.0, 2.1, 4.0)], 1)
-        tone = np.array((0.050, 0.066, 0.034) if pine else ((0.145, 0.108, 0.042), (0.096, 0.100, 0.040), (0.126, 0.078, 0.040), (0.170, 0.135, 0.054))[int(luck * 3.99)])
-        shade = (0.45 + 0.75 * ((p[..., 1:2] - y) / tall)) * dice.uniform(0.75, 1.2, (count, 1, 1))
-        m.append(v.Mesh(p, np.repeat(way[:, None], 3, 1), np.zeros((count, 3, 2)), k.BARE, np.clip(tone * shade, 0, 1)))
-    # 먼 것: 여섯 모로 두 번 꺾인 우듬지.
-    q = np.arange(6) * TAU / 6
-    for x, y, z, kind, luck in all_[r >= 330]:
-        pine, tall = kind > -0.05, 8.5 + 6.5 * luck
-        rings = ((0.0, 0.30), (0.42, 0.20), (1.0, 0.0)) if pine else ((0.10, 0.20), (0.55, 0.40), (1.0, 0.06))
-        p = np.concatenate([np.stack([x + tall * w * np.cos(q + i) * (s := dice.uniform(0.75, 1.25, 6)), y + tall * h + 0 * s, z + tall * w * np.sin(q + i) * s], -1) for i, (h, w) in enumerate(rings)])
-        faces = [(i * 6 + j, (i + 1) * 6 + j, (i + 1) * 6 + (j + 1) % 6, i * 6 + (j + 1) % 6) for i in range(2) for j in range(6)]
-        t = quads(p, faces, "Oak")
-        t.m[:] = k.BARE
-        out = t.p - (x, y + 0.35 * tall, z)
-        t.n = out / np.linalg.norm(out, axis=-1, keepdims=True)
-        tone = np.array((0.040, 0.054, 0.028) if pine else ((0.110, 0.083, 0.034), (0.074, 0.078, 0.032), (0.098, 0.062, 0.032), (0.130, 0.104, 0.044))[int(luck * 3.99)])
-        t.c = np.clip(tone * (0.55 + 0.6 * (t.p[..., 1:2] - y) / tall), 0, 1)
-        m.append(t)
+        side = np.cross(up, way)
+        side /= np.linalg.norm(side, axis=1, keepdims=True)
+        up = np.cross(way, side)
+        corner = np.stack([at + (e * side + f * up) * size[:, None] for e, f in ((-1, -1), (1, -1), (1, 1), (-1, 1))], 1)
+        # 잎 뭉치는 가운데에서 바깥으로 둥글게 비친다.
+        n = corner - (0, tall * 0.42, 0)
+        n /= np.linalg.norm(n, axis=-1, keepdims=True)
+        tile = dice.integers(0, 2, count)
+        uv = np.stack([np.stack([0 * tile + (e + int(pine)) * 0.5 + 0.004 * (1 - 2 * e), (tile + f) * 0.5 + 0.004 * (1 - 2 * f)], -1) for e, f in ((0, 1), (1, 1), (1, 0), (0, 0))], 1)
+        tone = np.array((0.070, 0.094, 0.050) if pine else ((0.230, 0.172, 0.066), (0.150, 0.158, 0.062), (0.200, 0.122, 0.062), (0.275, 0.215, 0.082))[int(luck * 3.99)])
+        shade = tone * (0.62 + 0.55 * np.clip(corner[..., 1:2] / tall, 0, 1.1)) * dice.uniform(0.82, 1.18, (count, 1, 1))
+        pick = np.array((0, 1, 2, 0, 2, 3))
+        fan = lambda a: a[:, pick].reshape(count * 2, 3, -1)
+        m.append(v.Mesh(fan(corner + (x, y, z)), fan(n), fan(uv), v.SLOTS.index("Twigs"), np.clip(fan(shade), 0, 1)))
     return join(m)
 
 
@@ -353,10 +381,10 @@ def catcher():
         t, u = i / n, (i + 1) / n
         a, b = a0 + (a1 - a0) * t, a0 + (a1 - a0) * u
         at = lambda r, q, y: (x + r * math.cos(q), y, z - r * math.sin(q))
-        m += [slates(at(31, a, top(t) - 3.4), at(31, b, top(u) - 3.4), at(27, b, top(u)), at(27, a, top(t)), 0.08), slates(at(23, b, top(u) - 3.4), at(23, a, top(t) - 3.4), at(27, a, top(t)), at(27, b, top(u)), 0.08)]
+        m += [q.tint(1.35, 1.02, 0.78) for q in (slates(at(33, a, top(t) - 5.5), at(33, b, top(u) - 5.5), at(27, b, top(u)), at(27, a, top(t)), 0.08), slates(at(21, b, top(u) - 5.5), at(21, a, top(t) - 5.5), at(27, a, top(t)), at(27, b, top(u)), 0.08))]
         for r, flip in ((30, False), (24, True)):
             low = 0 if i % 4 == 0 else top(t) - 11
-            p = [at(r, a, low), at(r, b, low), at(r, b, top(u) - 3), at(r, a, top(t) - 3)]
+            p = [at(r, a, low), at(r, b, low), at(r, b, top(u) - 2.5), at(r, a, top(t) - 2.5)]
             m.append(face([p[1], p[0], p[3], p[2]] if flip else p, "Hewn", 5.0))
         if i % 4 == 0:
             for q, w in ((a, -1), (b, 1)):
@@ -465,6 +493,7 @@ if __name__ == "__main__":
     flat = np.zeros((1024, 1024, 3), "f4") + (0.5, 0.5, 0.95)  # 굴곡은 이미 구웠다. 고른 법선과 거칠기뿐이다
     for slot, name in zip(LANDS, [f"near{n}" for n in range(4)] + [f"far{n}" for n in range(8)]):
         sheets[slot] = (v.encode(LAND[name]), flat)
+    sheets["Twigs"] = (twigs(), flat)
     inner = v.write
     v.write = lambda path, meshes, _: inner(path, meshes, sheets)
     k.build(tail[0], MODELS, *tail[1:2], own=False)
