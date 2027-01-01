@@ -617,9 +617,11 @@ impl World {
         let gap = (other.foot - body.foot).with_y(0.0);
         // 놀던 눈이 있던 쪽에 선다.
         let from = self.players.iter().position(Option::is_some).map_or(Vec3::ZERO, |i| self.cameras[i].eye());
-        let front = gap.try_normalize().filter(|_| person || !boss).unwrap_or(body.front);
+        // 비 치는 다리는 좁아, 나란히 선 둘을 다리가 뻗은 쪽에서 마주 본다.
+        let abreast = person && scene == Scene::Sight(Place::Keep, 1);
+        let front = gap.try_normalize().filter(|_| (person || !boss) && !abreast).unwrap_or(body.front);
         // 둘이 나란히 서서 말하면 얼굴이 있는 쪽에 선다.
-        let mate = self.hero(if who == Speaker::One { 1 } else { 0 }).filter(|_| person && neosae);
+        let mate = self.hero(if who == Speaker::One { 1 } else { 0 }).filter(|_| person && neosae || abreast);
         // 너새와 말할 때는 짝이 앞을 막지 않고 뒤에 서게 비춘다.
         let toward = if let Some(m) = mate { body.foot - m.foot } else if alone { body.front } else { from - body.foot };
         let side = 1f32.copysign(toward.dot(Vec3::Y.cross(front)));
@@ -651,6 +653,7 @@ impl World {
                 true if gap.length() < 3.0 => 2.2,
                 true => 1.1,
                 // 덩치 큰 이웃의 어깨는 화면을 다 가리므로 둘의 옆에서 본다.
+                false if abreast => 0.3,
                 false if person => 0.9,
                 false if facing => 0.5,
                 false => 0.62,
@@ -658,8 +661,13 @@ impl World {
             take([Vec3::new(side * turn, 0.10, far * 1.12), Vec3::new(side * turn * 0.8, 0.06, far * 0.94)], [48.0, 45.0], 420)
         };
         // 너새의 몸이 앞을 막으면 챙 넓은 모자 위로 오르기 전에 옆으로 조금 더 비켜 본다.
-        let turns: &[f32] = if neosae && person { &[0.0, -0.3, -0.6, 0.35, 0.8, 1.4] } else { &[0.0, 0.35, 0.8, 1.4] };
-        let shot = self.place_eye(take, None, true, &around(take, turns));
+        let turns: &[f32] = if abreast { &[0.0, -0.2, 0.2, -0.4, 0.4] } else if neosae && person { &[0.0, -0.3, -0.6, 0.35, 0.8, 1.4] } else { &[0.0, 0.35, 0.8, 1.4] };
+        let mut shot = self.place_eye(take, None, true, &around(take, turns));
+        if abreast && shot.eye[1].z < 1.2 {
+            // 짝이 바로 앞에 서 있으면 짝이 없는 쪽으로 비켜 다가간다. 그쪽이 널벽이면 짝을 크게 돌아 반대쪽에서 본다.
+            let places: Vec<Take> = [0.3, 0.45, 0.6, -1.35, -1.55].iter().flat_map(|&turn| [1.0, 0.8, 0.65, 0.5].map(|part| take.aside(side * turn, 0.0).closer(part))).collect();
+            shot = self.place_eye(take, None, false, &places);
+        }
         if person && self.place().remade() && shot.eye[1].z < 1.2 {
             // 곁에 선 짝과 물건에 다 막히면 얼굴에 파묻히지 않고 물러나 둘을 함께 담는다.
             let low = |t: Take| t.look.map(|l| l - Vec3::Y * t.eye[1].z * 0.1);

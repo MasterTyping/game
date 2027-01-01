@@ -604,13 +604,22 @@ mod tests {
         }
     }
 
-    /// 다리의 대화를 비추는 눈은 널벽 안에 있고, 말하는 이의 몸이 허리까지 가리지 않는다.
+    /// 다리의 대화를 비추는 눈은 널벽 안에 있고, 짝의 몸이 말하는 이를 가리지 않는다.
     #[test]
     fn the_talk_is_filmed_inside_the_bridge() {
-        for players in ALL {
+        // 앞선 사람의 어깨가 뒷사람의 얼굴을 가리는 너비.
+        const SHOULDER: f32 = 0.4;
+        // 둘이 나란히 설 때와, 한 사람이 바로 앞에 설 때.
+        for (players, ahead) in [(ALL[0], None), (ALL[1], None), (ALL[2], None), (ALL[2], Some(0)), (ALL[2], Some(1))] {
             let mut w = wake(players, 5, 0.0);
-            w.story = true;
-            assert!(play(&mut w, 900, |w, i| w.bot(i), |w| w.talk.is_some()), "{players:?} {:?}", places(&w));
+            let scene = crate::story::Scene::Sight(crate::castle::Place::Keep, 1);
+            (w.story, w.talk, w.told) = (true, None, vec![crate::story::Scene::Enter(crate::castle::Place::Keep)]);
+            assert!(play(&mut w, 900, |w, i| w.bot(i), |w| w.talk.as_ref().is_some_and(|t| t.scene == scene)), "{players:?} {:?}", places(&w));
+            if let Some(i) = ahead {
+                let (at, facing) = w.players[0].as_ref().map(|p| (p.pos, p.facing)).unwrap();
+                w.players[1 - i].as_mut().unwrap().seat(at, facing);
+                w.players[i].as_mut().unwrap().seat(at + facing * 0.7 + facing.cross(Vec3::Y) * 0.3, facing);
+            }
             let (mut lines, mut all) = (vec![], 0);
             let mut ticks = 0;
             while let Some(talk) = &w.talk {
@@ -618,14 +627,22 @@ mod tests {
                 if let Some(pose) = w.cinema(1.0) && n > 0 {
                     all += 1;
                     let off = crate::camera::nearest(&BRIDGE, pose.eye - Vec3::Y * 1.5).1.distance(pose.eye.with_y(LOW));
-                    if off > HALF[1] { lines.push((n, who, off)); }
+                    let (teller, mate) = if who == crate::story::Speaker::One { (0, 1) } else { (1, 0) };
+                    let covered = matches!((&w.players[teller], &w.players[mate]), (Some(a), Some(b)) if {
+                        let (to, by) = ((a.pos - pose.eye).with_y(0.0), (b.pos - pose.eye).with_y(0.0));
+                        by.length() < to.length() && by.cross(to.normalize()).length() < SHOULDER
+                    });
+                    // 혼자일 때 비운 짝의 말은 남은 사람을 비춘다.
+                    let seen = w.players[teller].as_ref().or(w.players[mate].as_ref()).unwrap();
+                    let behind = seen.facing.dot((pose.eye - seen.pos).with_y(0.0).normalize()) < 0.3;
+                    if off > HALF[1] || covered || behind { lines.push((n, who, off)); }
                 }
                 ticks += 1;
                 let press = ticks % 90 == 89;
                 w.step([Input { jump: press, ..Input::IDLE }, Input { jump: press, ..Input::IDLE }]);
                 assert!(ticks < 3600);
             }
-            assert!(all > 60 && lines.is_empty(), "{players:?} {all} {:?}", lines.first());
+            assert!(all > 60 && lines.is_empty(), "{players:?} {ahead:?} {all} {} {:?}", lines.len(), lines.first());
         }
     }
 }
