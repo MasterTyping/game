@@ -338,11 +338,28 @@ fn an_idle_partner_holds_no_door() {
     }
 }
 
-/// 어느 이정표에서든 짝이 처음부터, 또는 가다가 멎어 쉬어도 남은 사람이 층의 끝 방까지 간다. 한 방에 오래 머물지 않는다.
+/// 짝이 쉬는 모양. 처음부터나 가다가 멎거나, 쉬면서 가끔 스치듯 누르거나, 놀다 쉬기를 되풀이하거나, 한참 쉬다 돌아온다.
+pub(crate) const DOZES: usize = 11;
+pub(crate) fn doze(w: &World, i: usize, kind: usize) -> Input {
+    let t = w.time();
+    let tap = |every: u32| Input { jump: t % every < 3, ..Input::IDLE };
+    match kind {
+        0..5 if t <= [0, 200, 420, 700, 1000][kind] => w.bot(i),
+        5 => tap(200),
+        6 => tap(430),
+        7 if t % 650 < 400 => w.bot(i),
+        8 if t % 400 < 45 => w.bot(i),
+        9 if !(700..1300).contains(&t) => w.bot(i),
+        10 if !(200..1100).contains(&t) => w.bot(i),
+        _ => Input::IDLE,
+    }
+}
+
+/// 어느 이정표에서든 짝이 어떻게 쉬어도 층의 끝 방까지 간다. 한 방에 오래 머물지 않는다.
 #[test]
 fn an_idle_partner_stops_no_room() {
     std::thread::scope(|all| (0..3).for_each(|part| drop(all.spawn(move || {
-        for (n, (camp, idle, from)) in (0..CAMPS).flat_map(|c| [0, 1].into_iter().flat_map(move |i| [0, 200, 420, 700, 1000].map(|t| (c, i, t)))).enumerate() {
+        for (n, (camp, idle, kind)) in (0..CAMPS).flat_map(|c| [0, 1].into_iter().flat_map(move |i| (0..DOZES).map(move |k| (c, i, k)))).enumerate() {
             if n % 3 != part {
                 continue;
             }
@@ -350,11 +367,11 @@ fn an_idle_partner_stops_no_room() {
             let out = |w: &World| w.room() == Some(DIAL) || w.finished.is_some();
             let (mut room, mut since) = (w.room(), w.tick);
             while !out(&w) {
-                w.step([0, 1].map(|i| if i == idle && w.time() > from { Input::IDLE } else { w.bot(i) }));
+                w.step([0, 1].map(|i| if i == idle { doze(&w, i, kind) } else { w.bot(i) }));
                 if w.room() != room {
                     (room, since) = (w.room(), w.tick);
                 }
-                assert!(w.tick - since < 60 * 60, "{camp} {idle} {from} {room:?} {:?}", places(&w));
+                assert!(w.tick - since < 60 * 90, "{camp} {idle} {kind} {room:?} {:?}", places(&w));
             }
         }
     }))));

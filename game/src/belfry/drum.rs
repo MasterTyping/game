@@ -183,7 +183,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     // 문을 누르는 돌과 정과 메
     let apart = slide(works.halves[0]) * STONE.2;
     let at = spot(DRUM, STONE.0, 0.0, FLOOR);
-    let hits = works.hits.iter().filter(|h| **h == Some(true)).count() as f32 + if world.lone() { 2.0 * due(works.beat).0 as f32 / 4.0 } else { 0.0 };
+    let hits = works.hits.iter().filter(|h| **h == Some(true)).count() as f32 + if sim::belfry::drum::strikers(world).contains(&false) { 2.0 * due(works.beat).0 as f32 / 4.0 } else { 0.0 };
     let deep = (hits / 12.0).min(1.0);
     for (shape, side) in [(DruStoneR, 1.0), (DruStoneL, -1.0)] {
         // 정이 들어간 만큼 틈이 벌어지고, 갈라지면 두 쪽이 바깥으로 눕는다.

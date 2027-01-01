@@ -220,7 +220,8 @@ fn way_in(room: usize, [a, y]: [f32; 2]) -> (Vec3, Vec3) {
 /// 문을 지나 들어선 자리. 등 뒤의 벽 앞에 눈이 설 만큼 들어와 있다. 문 앞에 바로 서면 화면이 바닥만 내려다본다.
 fn landing(room: usize, door: [f32; 2]) -> (Vec3, Vec3) {
     let (at, inward) = way_in(room, door);
-    (at + inward * 4.0, inward)
+    // 당직 숙소의 문 앞에는 놋쇠가 서 있다. 깊이 들어서면 그 뒤에 가려지고, 거기서는 벽을 따라 보므로 눈이 설 자리도 있다.
+    (at + inward * if room == LODGE { 2.0 } else { 4.0 }, inward)
 }
 
 /// 문의 번호. 앞의 넷은 다리 `n + 1`을 지난다.
@@ -377,7 +378,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let b = Bot::new(w, i, p);
     let lines = roads(floor, floor.room(p.pos));
     // 짝이 나가 혼자가 되었어도 이미 든 나선으로 마저 오른다.
-    let own = if w.solo() { 0 } else if w.absent(1 - i) && lines.as_ptr() == porch::LINES.as_ptr() { porch::side(w, i) } else { i % lines.len() };
+    let own = if w.solo() { 0 } else if porch::helped(w) && lines.as_ptr() == porch::LINES.as_ptr() { porch::side(w, i) } else { i % lines.len() };
     let near = |n: usize| on_level(&lines[n][0], b.feet());
     let road = (0..lines.len()).find(|&n| near(n).0 + 1.0 < near(own).0).unwrap_or(own);
     // 아래로 떨어져 길을 벗어났으면 같은 높이에서 가장 가까운 데로 돌아간다.

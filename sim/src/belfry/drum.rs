@@ -112,6 +112,8 @@ pub struct Works {
     pub tries: u32,
     /// 두 메가 마지막으로 친 틱.
     pub struck: [u32; 2],
+    /// 짝이 쉬어 한 사람이 시작했다. 짝이 깨어나도 끝까지 친다.
+    helped: bool,
     /// 지난 틱에 혼자였는지와, 쥐고 있던 태엽.
     solo: bool,
     held: [bool; 2],
@@ -157,9 +159,16 @@ fn barred(works: &Works, p: Vec3) -> bool {
     r < SHAFT - 0.3 && p.y > DECK && p.y < FLOOR && works.lift < 0.8 && COMBS.into_iter().any(near)
 }
 
-/// 모두 돌 앞에 섰는지.
+/// 모두 돌 앞에 섰는지. 쉬는 짝을 두고 시작한 박은 한 사람이라도 남아 있으면 이어진다.
 pub fn gathered(w: &World) -> bool {
-    w.met(|p| p.active() && fore(p.pos))
+    w.met(at_stone) || works(w).is_some_and(|d| d.helped) && w.players.iter().flatten().any(at_stone)
+}
+fn at_stone(p: &crate::Player) -> bool {
+    p.active() && fore(p.pos)
+}
+/// 사람마다 제 박을 칠 수 있는지. 돌 앞에 없거나 쉬는 사람의 메는 물레가 친다.
+pub fn strikers(w: &World) -> [bool; 2] {
+    std::array::from_fn(|i| !w.absent(i) && w.players[i].as_ref().is_some_and(at_stone))
 }
 fn fore(p: Vec3) -> bool {
     let [r, a] = polar(DRUM, p);
@@ -180,7 +189,7 @@ pub fn due(tick: u32) -> (usize, i32) {
 pub fn calls(w: &World, i: usize) -> bool {
     let Some(works) = works(w).filter(|_| w.room() == Some(DRUM)) else { return false };
     if gathered(w) {
-        return !open(w) && works.beat > 0 && NOTES[due(works.beat).0] == i;
+        return !open(w) && works.beat > 0 && NOTES[due(works.beat).0] == i && w.players[i].as_ref().is_some_and(at_stone);
     }
     w.players.iter().flatten().any(|p| p.active() && barred(works, p.pos))
 }
@@ -301,9 +310,14 @@ fn tell(w: &mut World, n: u8, at: Vec3) {
 }
 
 pub(crate) fn step(w: &mut World) {
+    // 돌 앞에서는 한 번 치는 것으로 깨어난다.
+    let taps = [0, 1].map(|i| w.players[i].as_ref().is_some_and(|p| at_stone(p) && p.held.spell));
+    (0..2).filter(|&i| taps[i]).for_each(|i| w.stays(i));
     let [west, east] = super::SPANS[DRUM];
     let hands = arbor::hands(w, [Vec3::new(west, 0.0, -WALL), Vec3::new(east, 40.0, WALL)]);
-    let (solo, up, wide) = (w.lone(), gathered(w), open(w));
+    let (solo, wide) = (w.lone(), open(w));
+    // 돌이 갈라진 뒤의 태엽은 아직 오르는 사람의 것이다.
+    let up = gathered(w) && !wide;
     let was = works(w).expect("방 안이다").turn;
     // 첫 이를 넘어선 사람의 무게에 걸쇠가 풀린다. 낮은 마루에 선 사람은 짝을 기다릴 수 있다.
     let climbs = w.players.iter().flatten().any(|p| p.active() && polar(DRUM, p.pos)[0] < REACH[1] + RADIUS && if p.ground.is_some() { tooth(was, p.pos).is_some_and(|n| n > 0) } else { p.stood > LOW + 0.3 && p.stood < FLOOR - 0.3 });
@@ -399,26 +413,29 @@ fn good(hits: &[Option<bool>; 12], rest: [bool; 12]) -> usize {
 
 /// 돌 앞의 열두 박. 제 쪽의 등이 밝아질 때 태엽을 치면 제 메가 정을 때린다. 짝이 없으면 짝의 메는 물레가 친다.
 fn beats(w: &mut World, hands: [Option<Input>; 2], up: bool) {
-    let (split, solo, tick) = (open(w), w.lone(), w.tick);
-    let rest = NOTES.map(|i| w.absent(i));
+    let (strikers, tick) = (strikers(w), w.tick);
+    let (solo, rest) = (strikers.contains(&false), NOTES.map(|i| !strikers[i]));
+    let all = w.players.iter().flatten().all(at_stone);
     let drum = &mut w.level.floor_mut().belfry.drum;
     let down = hands.map(|h| h.is_some_and(|h| h.spell));
-    let struck: [bool; 2] = std::array::from_fn(|i| down[i] && !drum.held[i]);
+    let struck: [bool; 2] = std::array::from_fn(|i| down[i] && !drum.held[i] && strikers[i]);
     drum.held = down;
     if solo && !drum.solo {
         // 나갔거나 쉬는 짝이 놓친 박은 남은 사람이 쉬는 박을 두드린 것이 아니다.
         drum.hits.iter_mut().zip(rest).for_each(|(h, r)| if r { *h = None });
     }
     drum.solo = solo;
-    if !up || split {
-        (drum.beat, drum.hits) = (0, [None; 12]);
+    if !up {
+        (drum.beat, drum.hits, drum.helped) = (0, [None; 12], false);
         return;
     }
     let mut cues = vec![];
     drum.beat += 1;
+    drum.helped |= !all;
     if drum.beat == 1 {
         // 먼저 와서 기다리던 사람은 쉬던 것이 아니다. 첫 박부터 다시 센다.
-        (0..2).filter(|&i| w.players[i].as_ref().is_some_and(|p| fore(p.pos))).for_each(|i| w.rest[i] = 0);
+        let here = [0, 1].map(|i| w.players[i].as_ref().is_some_and(|p| fore(p.pos)));
+        (0..2).filter(|&i| here[i]).for_each(|i| w.stays(i));
     }
     let drum = &mut w.level.floor_mut().belfry.drum;
     let (n, left) = due(drum.beat);
@@ -460,7 +477,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     }
     let b = Bot::new(w, i, p);
     let ([r, a], feet, grounded) = (polar(DRUM, p.pos), b.feet().y, p.ground.is_some());
-    if gathered(w) {
+    if gathered(w) && fore(p.pos) {
         let (n, left) = due(drum.beat + 1);
         let spell = NOTES[n] == i && (-2..=0).contains(&left) && drum.beat > 60;
         return Some(Input { spell, ..b.walk(spot(DRUM, 16.6, -b.lane * 5.0, FLOOR)) });

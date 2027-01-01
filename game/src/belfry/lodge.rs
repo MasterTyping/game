@@ -126,7 +126,8 @@ pub fn still(out: &mut Vec<Instance>, room: usize) {
         put(out, LodRim, pad, turn(a), Vec3::ONE);
         put(out, LodPost, spot(room, POST, a, UP), turn(a), Vec3::ONE);
     }
-    for [r, a, y] in HOOKS {
+    // 종 방에서는 갓 닿은 사람을 보는 눈이 문 옆의 등에 닿으므로 그 둘은 걸지 않는다.
+    for [r, a, y] in HOOKS.into_iter().filter(|h| room != PEAL || h[2] < UP) {
         lantern(out, spot(room, r, a, y), a);
         if y > UP {
             beam(out, spot(room, WALL + 0.2, a, y + 0.05), spot(room, r - 0.1, a, y + 0.05), 0.2);

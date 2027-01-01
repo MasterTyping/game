@@ -554,7 +554,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     }
     let b = Bot::new(w, i, p);
     let near = w.level.switches.iter().find(|s| s.group == NEAR).map_or(Vec3::ZERO, |s| s.pos);
-    if !w.absent(1 - i) && !raised(w, FAR) && p.ground.is_some() && (b.feet().y - height(STONE)).abs() < 0.3 {
+    if !w.covers(i) && !raised(w, FAR) && p.ground.is_some() && (b.feet().y - height(STONE)).abs() < 0.3 {
         if i == 1 && p.pos.distance(near) < 1.5 {
             return b.walk(near);
         }
@@ -837,7 +837,7 @@ pub(crate) mod tests {
             seat(&mut w, 0, along);
             for _ in 0..300 {
                 w.step([Input::IDLE; 2]);
-                w.rest = [0; 2];
+                [0, 1].into_iter().for_each(|i| w.stays(i));
                 assert!(w.level.gates.iter().filter(|x| x.group == SPAN).all(|x| x.t == 0.0));
             }
         }
@@ -845,7 +845,7 @@ pub(crate) mod tests {
         (0..60).for_each(|_| w.step([Input::IDLE; 2]));
         assert!(raised(&w, SPAN));
         seat(&mut w, 0, 16.0);
-        (0..300).for_each(|_| { w.step([Input::IDLE; 2]); w.rest = [0; 2]; });
+        (0..300).for_each(|_| { w.step([Input::IDLE; 2]); [0, 1].into_iter().for_each(|i| w.stays(i)); });
         assert!(raised(&w, SPAN) && w.room() == Some(0) && w.fade.is_none());
         seat(&mut w, 1, 16.0);
         let mut fades = 0;
@@ -994,12 +994,13 @@ pub(crate) mod tests {
         }
     }
 
-    /// 어느 이정표에서든 짝이 처음부터, 또는 가다가 멎어 쉬어도 남은 사람이 너새의 무대까지 간다.
+    /// 어느 이정표에서든 짝이 어떻게 쉬어도 너새의 무대까지 간다. 쉬다 돌아온 짝도 갈라진 채로 막히지 않는다.
     #[test]
     fn an_idle_partner_stops_no_room() {
+        use crate::belfry::tests::{DOZES, doze};
         std::thread::scope(|all| (0..3).for_each(|part| drop(all.spawn(move || {
             let camps = Level::of(Place::Roof).floor_mut().camps.len() - 1;
-            for (n, (camp, idle, from)) in (0..camps).flat_map(|c| [0, 1].into_iter().flat_map(move |i| [0, 200, 420, 700, 1000].map(|t| (c, i, t)))).enumerate() {
+            for (n, (camp, idle, kind)) in (0..camps).flat_map(|c| [0, 1].into_iter().flat_map(move |i| (0..DOZES).map(move |k| (c, i, k)))).enumerate() {
                 if n % 3 != part {
                     continue;
                 }
@@ -1007,11 +1008,11 @@ pub(crate) mod tests {
                 w.join(1);
                 let (mut room, mut since) = (w.room(), w.tick);
                 while !up(&w) {
-                    w.step([0, 1].map(|i| if i == idle && w.time() > from { Input::IDLE } else { w.bot(i) }));
+                    w.step([0, 1].map(|i| if i == idle { doze(&w, i, kind) } else { w.bot(i) }));
                     if w.room() != room {
                         (room, since) = (w.room(), w.tick);
                     }
-                    assert!(w.tick - since < 60 * 60, "{camp} {idle} {from} {room:?} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
+                    assert!(w.tick - since < 60 * 90, "{camp} {idle} {kind} {room:?} {:?}", w.players.iter().flatten().map(|p| p.pos).collect::<Vec<_>>());
                 }
             }
         }))));

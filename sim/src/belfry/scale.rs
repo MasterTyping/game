@@ -262,9 +262,11 @@ fn rider(w: &World, n: usize) -> usize {
     if w.lone() { usize::from(w.absent(0)) } else if on(1) && !on(0) { 1 - n } else { n }
 }
 
-/// `i`의 태엽이 올리는 접시. 혼자면 딛고 선 것, 둘이면 짝의 것이다.
+/// `i`의 태엽이 올리는 접시. 혼자면 딛고 선 것, 둘이면 짝의 것이다. 쉬는 짝이 저쪽 접시에 타고 있으면 둘 가운데 낮은 것부터 올려 나란히 간다.
 fn hauled(w: &World, i: usize) -> Option<usize> {
-    (0..2).find(|&n| if w.lone() { w.weighs(n, i) } else { rider(w, n) != i })
+    let n = (0..2).find(|&n| if w.lone() { w.weighs(n, i) } else { rider(w, n) != i })?;
+    let pans = w.scales();
+    Some(if w.lone() && w.weighs(1 - n, 1 - i) && pans[1 - n] < pans[n] { 1 - n } else { n })
 }
 
 /// `n`번 접시가 지금 오를 수 있는 가장 높은 데. 둘이면 둘 다 올라야 하고 짝의 접시보다 `LEAD`만 앞선다.
@@ -310,6 +312,8 @@ pub(crate) fn step(w: &mut World) {
                 let works = &mut w.level.floor_mut().belfry.scale;
                 works.hauls = Some(n);
                 works.wound[hand] += now - was[n];
+                // 짝의 태엽에 실려 오르는 사람은 쉬는 것이 아니다. 제 태엽을 감을 차례가 되어도 가만히 있으면 쉬는 것이다.
+                (0..2).filter(|&i| !solo && on[n][i]).for_each(|i| w.stays(i));
                 if (now * 2.0).floor() > (was[n] * 2.0).floor() {
                     w.notify(Event::Cue(CLICK), at(SCALE, n, Vec2::X * 3.0, now + 1.0));
                 }
@@ -456,7 +460,7 @@ mod tests {
             for _ in 0..200 {
                 dry(&mut w);
                 // 짝은 쉬는 것이 아니라 태엽만 놓고 있다.
-                w.rest = [0; 2];
+                [0, 1].into_iter().for_each(|i| w.stays(i));
                 w.step(only(i));
                 let pans = w.scales();
                 assert!(pans[i] == LOW && pans[1 - i] <= LOW + LEAD + 1e-3, "{pans:?}");
@@ -484,7 +488,7 @@ mod tests {
                 let mut w = both();
                 for _ in 0..400 {
                     dry(&mut w);
-                    w.rest = [0; 2];
+                    [0, 1].into_iter().for_each(|i| w.stays(i));
                     w.step(std::array::from_fn(|k| if k == i { HOLD } else { Input::IDLE }));
                 }
                 assert!(w.scales()[0].max(w.scales()[1]) <= LOW + LEAD + 1e-3, "{n} {i} {:?}", w.scales());

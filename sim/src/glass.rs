@@ -202,12 +202,14 @@ pub(crate) const PATIENCE: u32 = crate::throne::ferry::REST;
 /// 2층부터 5층까지 방의 나가는 문. 함께하는 사람이 모두 문 앞에 섰으면 둘을 함께 건넨다. 누르는 것은 없다.
 /// 한 사람이 섰는데 짝이 멀리서 가만히 있으면 잠깐 기다렸다 함께 데려간다. 걸어오는 짝은 기다린다.
 pub(crate) fn cross(w: &mut World, passage: usize) {
-    let door = &mut w.level.floor_mut().passages[passage];
-    let end = door.ends[0];
+    let end = w.level.floor_mut().passages[passage].ends[0];
     let here = |p: &crate::Player| at_door(end, p);
+    // 1층과 2층에서 쉬는 것으로 친 짝은 더 기다리지 않는다.
+    let all = w.met(here);
+    let door = &mut w.level.floor_mut().passages[passage];
     let people = || w.players.iter().flatten();
     door.waited = if people().any(here) && people().all(|p| here(p) || resting(p)) { door.waited + 1 } else { 0 };
-    if door.waited > PATIENCE || people().all(here) {
+    if door.waited > PATIENCE || all {
         door.waited = 0;
         w.go(crate::shop::Way::Passage(passage, 1), Vec3::INFINITY, -end.1);
     }

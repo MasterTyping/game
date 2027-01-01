@@ -410,7 +410,7 @@ pub(super) fn spells(w: &World, i: usize) -> Input {
     let faces = |to: Vec3| (to - p.pos).with_y(0.0).normalize().dot(p.facing) > 0.83 && (to - p.pos).length() < 8.8;
     let hubs = hubs().map(|h| h.1);
     let middle = &w.level.floor.as_ref().expect("방 안이다").currents[first(&w.level) + 1];
-    let mate = w.players[1 - i].as_ref().filter(|_| !w.absent(1 - i));
+    let mate = w.players[1 - i].as_ref().filter(|_| !w.covers(i));
     let near = |q: &Player| (q.pos - spot(30.0, side(3), 7.2)).length() < 12.0;
     if on(3, [28.4, 32.0]) && middle.line == 0 && b.casts(Spell::Gust) && faces(hubs[0]) && mate.is_none_or(near) {
         return b.cast(Spell::Gust, true);

@@ -163,6 +163,9 @@ const NET_TICKS: u32 = 45;
 const BUBBLE_TICKS: u32 = 180;
 const SOLO_BUBBLE_TICKS: u32 = 60;
 const LAG_DISTANCE: f32 = 100.0;
+/// 쉬던 사람이 이만큼 누르고 있으면 깨어난 것이고, 이만큼 가까우면 다시 만난 것이다.
+const WAKING: u32 = 30;
+const MEETING: f32 = 4.0;
 /// 한 사람이 두 발판을 번갈아 밟을 수 없을 만큼 짧다.
 const PLATE_TICKS: u32 = 30;
 const SOLO_PLATE_TICKS: u32 = 600;
@@ -672,6 +675,7 @@ impl Player {
         // 한 번에 반지름의 절반 넘게 움직이지 않아 얇은 상자를 뚫지 않는다.
         let rise = self.vel.y;
         let steps = (self.vel.length() * DT / (RADIUS * 0.5)).ceil().max(1.0);
+        let mut rises = false;
         for _ in 0..steps as u32 {
             self.pos += self.vel * DT / steps;
             for block in &level.blocks {
@@ -682,6 +686,7 @@ impl Player {
                     self.vel -= n * into;
                     if n.y > FLOOR_NORMAL_Y {
                         self.ground = Some(n);
+                        rises |= n.y < 0.99 && n.dot(block.rot * Vec3::Y) > 0.999 && wish.dot(n) < 0.0;
                     }
                 }
             }
@@ -693,8 +698,11 @@ impl Player {
         }
 
         // 내리막과 언덕마루에서 발이 뜨지 않게 바닥에 붙인다.
+        // 비탈의 발치에서 오르기 시작한 사람은 그대로 둔다. 도로 붙이면 달려오지 않은 사람이 발치에 갇힌다. 옛 층은 그대로다.
+        let rises = rises && level.floor.as_ref().is_some_and(|f| f.place.remade());
         let snap = if was_grounded.is_some() { SNAP } else { 0.03 };
         if !jumped
+            && !rises
             && !hoisted
             && self.hook.is_none()
             && (was_grounded.is_some() || self.vel.y <= 0.0)
@@ -746,6 +754,9 @@ pub struct World {
     pub players: [Option<Player>; 2],
     /// 1층과 2층에서 둘 가운데 아무것도 누르지 않고 쉬는 틱. 3층부터는 방의 장치가 저마다 센다.
     rest: [u32; 2],
+    /// 쉬는 것으로 친 사람과, 1층에서 쉬다 깨어났지만 아직 짝과 떨어져 있는지.
+    gone: [bool; 2],
+    apart: bool,
     pub cameras: [Camera; 2],
     pub prev_cameras: [Camera; 2],
     /// 두 사람이 한 화면을 보는지. 거리가 아니라 방과 구역이 정한다.
@@ -808,6 +819,8 @@ impl World {
             level,
             players: [None, None],
             rest: [0; 2],
+            gone: [false; 2],
+            apart: false,
             cameras: [camera; 2],
             prev_cameras: [camera; 2],
             one_screen: false,
@@ -854,12 +867,22 @@ impl World {
 
     /// `i`가 없거나, 1층이나 2층에서 오래 쉬어 짝이 그 몫까지 하는지.
     pub fn absent(&self, i: usize) -> bool {
-        self.players[i].is_none() || self.rest[i] > glass::PATIENCE
+        self.players[i].is_none() || self.gone[i]
+    }
+
+    /// `i`가 짝의 스킬까지 쓰는지. 짝이 없거나 쉬거나, 쉬다 깨어난 짝과 다시 만나기 전이다.
+    pub fn covers(&self, i: usize) -> bool {
+        self.absent(1 - i) || self.apart
     }
 
     /// 한 사람이 두 사람의 몫을 하는지.
     pub fn lone(&self) -> bool {
-        (0..2).any(|i| self.absent(i))
+        self.covers(0) || self.covers(1)
+    }
+
+    /// `i`는 쉬는 것이 아니라 제 차례를 기다리고 있었다.
+    pub(crate) fn stays(&mut self, i: usize) {
+        (self.rest[i], self.gone[i]) = (0, false);
     }
 
     /// 모두 `there`에 왔는지. 오래 쉬는 짝은 기다리지 않는다.
@@ -868,14 +891,27 @@ impl World {
         (0..2).any(here) && (0..2).all(|i| here(i) || self.absent(i))
     }
 
-    /// 쉬는 틱을 센다. 누가 쉬거나 깨어나면 층의 판도 그 수에 맞춘다.
+    /// 쉬는 틱을 센다. 한번 쉬기 시작하면 스치듯 누른 버튼으로는 깨지 않는다. 누가 쉬거나 깨어나면 층의 판도 그 수에 맞춘다.
     fn step_rest(&mut self, inputs: [Input; 2]) {
         let counts = !self.solo() && matches!(self.place(), Place::Roof | Place::Belfry);
         let was = self.lone();
         for (i, h) in inputs.into_iter().enumerate() {
-            let still = h.stick.length() < 0.1 && ![h.jump, h.roll, h.attack, h.special, h.dash, h.spell, h.other].contains(&true);
-            self.rest[i] = if counts && still && self.players[i].as_ref().is_some_and(Player::active) { self.rest[i] + 1 } else { 0 };
+            let still = h.stick.length() < 0.1 && h.look == Vec2::ZERO && h.pick.is_none() && ![h.jump, h.roll, h.attack, h.special, h.dash, h.spell, h.other, h.next, h.swap, h.center, h.menu, h.sheet].contains(&true);
+            if !counts {
+                self.stays(i);
+            } else if !self.players[i].as_ref().is_some_and(Player::active) {
+                // 방울에 든 사람의 손은 세지 않는다.
+            } else if still {
+                self.rest[i] = (self.rest[i] + 1).min(glass::PATIENCE);
+                self.gone[i] |= self.rest[i] == glass::PATIENCE;
+            } else {
+                self.rest[i] = if self.gone[i] { self.rest[i].saturating_sub(glass::PATIENCE / WAKING) } else { 0 };
+                self.gone[i] &= self.rest[i] > 0;
+            }
         }
+        // 1층의 바람은 둘이 나누어 부른다. 짝이 쉬는 사이 앞서간 사람과 뒤에 남은 사람은 다시 만날 때까지 저마다 둘의 몫을 한다.
+        let met = || matches!(&self.players, [Some(p), Some(q)] if (p.pos - q.pos).with_y(0.0).length() < MEETING && (p.pos.y - q.pos.y).abs() < 2.0);
+        self.apart = counts && self.place() == Place::Roof && (self.apart || self.gone.contains(&true)) && !met();
         if self.lone() != was {
             self.recrew();
         }
@@ -1090,7 +1126,7 @@ impl World {
         // 새 층에서는 끝에 닿은 사람이 가만히 있는 짝을 오래 기다리지 않는다.
         let held = self.place().remade() && people().any(here) && people().all(|p| here(p) || glass::resting(p));
         let waited = self.level.floor.as_ref().map_or(0, |f| if held { f.waited + 1 } else { 0 });
-        let all = people().all(here) || waited > glass::PATIENCE;
+        let all = self.met(here) || waited > glass::PATIENCE;
         if let Some(floor) = &mut self.level.floor {
             floor.waited = waited;
         }
@@ -1467,7 +1503,7 @@ impl World {
     fn step_devices(&mut self) {
         self.step_spells();
         let solo = self.solo();
-        let alone = [0, 1].map(|i| self.absent(1 - i));
+        let alone = [0, 1].map(|i| self.covers(i));
         let post = self.level.floor.as_ref().and_then(|f| f.spells.pillar.as_ref()).map(|p| p.foot + Vec3::Y * 0.5);
         let hold = if solo { SOLO_PLATE_TICKS } else { PLATE_TICKS };
         for switch in self.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Plate) {

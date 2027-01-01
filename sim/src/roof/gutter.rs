@@ -303,7 +303,7 @@ pub(super) fn spells(w: &World, i: usize) -> Input {
     let below = |foot: Vec3, reach: f32| (at - foot).with_y(0.0).length() < reach;
     let sluice = shut(HIGH) && at.z > 0.8 && (at.x + 14.0).abs() < 3.0;
     let ledge = at.y < 25.0 && below(steps()[1].0 - AXIS, 2.6);
-    let mate = w.absent(1 - i) || w.players[1 - i].as_ref().is_none_or(|m| (m.pos - p.pos).with_y(0.0).length() < 1.4 || m.pos.y > p.pos.y + 3.0);
+    let mate = w.covers(i) || w.players[1 - i].as_ref().is_none_or(|m| (m.pos - p.pos).with_y(0.0).length() < 1.4 || m.pos.y > p.pos.y + 3.0);
     if b.casts(Spell::Whirl) && p.ground.is_some() && mate && p.pos.distance(p.prev_pos) < 0.05 && (sluice || ledge) && b.whirl(b.feet()).is_none() {
         return b.cast(Spell::Whirl, true);
     }

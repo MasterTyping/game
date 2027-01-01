@@ -30,6 +30,8 @@ pub struct Works {
     pub fold: f32,
     /// 오른쪽 계단이 다 선 채로 흐른 틱.
     stood: u32,
+    /// 밑에 남은 짝이 쉬어 위의 한 사람이 축을 맡았다. 짝이 깨어나도 올라올 때까지 이어 간다.
+    helped: bool,
     /// 두 계단(오른쪽, 왼쪽)과 큰 종의 벌.
     pub flights: [usize; 2],
     pub bell: usize,
@@ -145,10 +147,15 @@ static ROUTES: LazyLock<[[[Vec<Vec3>; 2]; 2]; 4]> = LazyLock::new(|| std::array:
     [own, line(curve(&back.map(|[r, a]| spot(PORCH, r, side * a, 0.0)), 5).into_iter().chain(up(mine, side)).collect())]
 }));
 
-/// `i`가 오를 계단. 0이면 왼쪽, 1이면 오른쪽이다. 짝이 쉬면 서 있는 쪽이다.
+/// 한 사람이 축을 다 맡았는지.
+pub(crate) fn helped(w: &World) -> bool {
+    w.lone() || w.level.floor.as_ref().is_some_and(|f| f.belfry.porch.helped)
+}
+
+/// `i`가 오를 계단. 0이면 왼쪽, 1이면 오른쪽이다. 한 사람이 축을 맡았으면 서 있는 쪽이다.
 pub(crate) fn side(w: &World, i: usize) -> usize {
     let fold = w.level.floor.as_ref().map_or(0.0, |f| f.belfry.porch.fold);
-    if w.level.group_on(PAWL, w.tick) { 1 } else if w.solo() { 0 } else if w.absent(1 - i) { usize::from(fold == 1.0) } else { i }
+    if w.level.group_on(PAWL, w.tick) { 1 } else if w.solo() { 0 } else if helped(w) { usize::from(fold == 1.0) } else { i }
 }
 
 /// `i`의 화면이 따를 길. 둘이면 1P를 왼쪽, 2P를 오른쪽으로 이끌고, 혼자면 왼쪽으로만 이끈다. 종이 내려앉은 뒤로는 오른쪽 계단만 서 있다.
@@ -159,7 +166,7 @@ pub(crate) fn lead(w: &World, i: usize, view: View) -> View {
     }
     let mine = side(w, i);
     let other = [floor.belfry.porch.fold, 1.0 - floor.belfry.porch.fold][mine];
-    let shut = p.pos.y - RADIUS < 0.6 && (w.absent(1 - i) || other < 1.0);
+    let shut = p.pos.y - RADIUS < 0.6 && (helped(w) || other < 1.0);
     View::Chase { way: Way::Stairs(&ROUTES[mine + if shut { 2 } else { 0 }]), shot }
 }
 
@@ -334,17 +341,22 @@ fn wind(w: &mut World, struck: bool) {
     let axis = AXIS[PORCH];
     let far = Vec3::new(WALL + 3.0, 60.0, WALL + 3.0);
     let hands = arbor::hands(w, [axis - far, axis + far]);
-    let (solo, lone, tick) = (w.solo(), w.lone(), w.tick);
+    let (solo, tick) = (w.solo(), w.tick);
     let here = |f: fn(&crate::Player) -> bool| w.players.iter().flatten().filter(|p| p.active()).all(f);
     let above: [bool; 2] = std::array::from_fn(|i| w.players[i].as_ref().is_some_and(|p| p.active() && up(p)));
-    let (all, some, parted) = (here(landed), w.met(landed), !here(up));
+    let (all, some, parted) = (here(landed), w.players.iter().flatten().any(|p| p.active() && landed(p)), !here(up));
+    let gathered = w.players.iter().flatten().all(|p| p.active() && up(p));
+    let lone = !gathered && helped(w) && above.contains(&true) || w.lone();
+    w.level.floor_mut().belfry.porch.helped = lone && !gathered;
+    // 짝이 깨어나 밑에서 쥐는 태엽은 축에 닿지 않는다.
+    let hands = if !w.lone() && lone { std::array::from_fn(|i| hands[i].filter(|_| above[i])) } else { hands };
     let floor = w.level.floor_mut();
     let works = &mut floor.belfry.porch;
     let was = works.fold;
     // 축이 오른쪽 끝까지 감겨야 멈춤쇠에 힘이 실린다. 그래서 누구도 짝의 계단을 세우지 않고는 문을 열지 못한다.
     // 밑에 남은 짝에게는 선 계단으로 올라올 틈을 준다.
     works.stood = if was == 1.0 { works.stood + 1 } else { 0 };
-    let ready = !struck && was == 1.0 && (all || some && works.stood > PATIENCE) && hands.iter().any(Option::is_some);
+    let ready = !struck && was == 1.0 && (all || lone && some && works.stood > PATIENCE) && hands.iter().any(Option::is_some);
     if struck {
         // 이어 하는 사람에게도 오른쪽 계단은 서 있다. 돌아와서 내려갈 계단이다.
         works.arbor = Arbor::default();
@@ -476,7 +488,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     let on = (riding(0) || riding(1)) && p.pos.y - RADIUS > 0.6;
     if !up(p) {
         // 서 있는 계단으로 간다. 혼자면 가만히 두어도 왼쪽이 서 있고, 종이 내려앉은 뒤로는 오른쪽이 선다.
-        let mate = w.players[1 - i].as_ref().filter(|_| !w.absent(1 - i));
+        let mate = w.players[1 - i].as_ref().filter(|_| !helped(w));
         let mine = [-1.0, 1.0][side(w, i)];
         if on {
             // 층계참 밑에 끼어 멎은 계단이나, 돌리는 이 없이 반만 선 계단에서는 도로 내려가야 마저 선다.
@@ -509,7 +521,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
         return (lifts(w, 1.0)[0] < 1.0 && landed(p)).then(Input::default);
     }
     let all = |f: fn(&crate::Player) -> bool| w.players.iter().flatten().filter(|p| p.active()).all(f);
-    let lone = w.absent(1 - i);
+    let lone = helped(w);
     // 윗회랑에 올라서자마자 걸으면서 짝의 계단을 세운다.
     let raise = (lone || !all(up)) && works.fold != if lone { 1.0 } else { [1.0, 0.0][i] };
     if !landed(p) {
@@ -522,7 +534,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     }
     // 다 모였으면 오른쪽 계단까지 세우고, 끝까지 젖혔다가 함께 놓는다.
     let wound = works.fold == 1.0 || lone || i == 0;
-    Some(hold(if works.fold == 1.0 && w.met(landed) && (all(landed) || works.stood > PATIENCE) || !lone && all(landed) { wound && works.arbor.taut < COCKED } else { raise }))
+    Some(hold(if works.fold == 1.0 && (all(landed) || lone && works.stood > PATIENCE) || !lone && all(landed) { wound && works.arbor.taut < COCKED } else { raise }))
 }
 
 /// 앞만 누르는 사람이 여기서 장치를 기다리는지. 닫힌 윗문 앞이다.

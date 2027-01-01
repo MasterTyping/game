@@ -611,10 +611,8 @@ pub(crate) fn step(w: &mut World) {
     let landed = w.players.iter().flatten().any(|p| p.pos.y < 1.0);
     let works = &mut w.level.floor_mut().well;
     works.homing &= !landed;
-    // shortcut: 다섯 층을 다 이기기 전에는 내려오는 길에서만 벌린다, 오르는 길의 계단 머리에서 밀면 난간의 끝에 걸린다
-    if steeple || works.homing {
-        abreast(w);
-    }
+    let wide = steeple || works.homing;
+    abreast(w, wide);
     let shut = spot(WALL, LAST[0][0], LAST[0][1] + 1.5);
     if steeple && tick % 540 == 0 && w.players.iter().flatten().any(|p| p.pos.distance(shut) < 6.0) {
         w.notify(Event::Cue(CREAK), shut);
@@ -722,11 +720,12 @@ pub(crate) fn step(w: &mut World) {
 
 /// 같은 길을 함께 가는 둘이 한 몸처럼 포개지지 않게, 걷는 사람을 옆으로 조금씩 벌린다. 쉬는 사람은 밀지 않는다.
 /// 문과 난간의 틈으로 모여드는 발코니와 그 가까운 계단에서 옆으로 벌리면 한 사람이 틈을 지나쳐 두레박을 놓친다. 거기서는 뒤의 사람이 조금 늦추어 한 줄로 간다. 두레박 위에서는 서 있어도 나란히 비켜선다.
-fn abreast(w: &mut World) {
+/// `wide`가 아니면 오르는 계단의 머리마다 난간의 끝이 있으므로 모두 한 줄로 간다.
+fn abreast(w: &mut World, wide: bool) {
     let [Some(p), Some(q)] = &mut w.players else { return };
     let off = q.pos - p.pos;
     let funnel = |p: Vec3| (1..6).any(|n| (-0.3..2.5).contains(&(p.y - RADIUS - STOREY * n as f32))) && (p - AXIS).with_y(0.0).length() > RIM - 0.5;
-    if !p.active() || !q.active() || p.ground.is_none() || q.ground.is_none() || off.length() > SHOULDER * 1.5 {
+    if !p.active() || !q.active() || p.coyote == 0 || q.coyote == 0 || off.length() > SHOULDER * 1.5 {
         return;
     }
     let wish = |p: &Player, c: &Camera| c.heading * p.held.stick.y + c.heading.cross(Vec3::Y) * p.held.stick.x;
@@ -734,16 +733,22 @@ fn abreast(w: &mut World) {
     if ahead.length() < 0.1 {
         ahead = w.cameras[0].heading.with_y(0.0);
     }
-    let file = funnel(p.pos) || funnel(q.pos);
+    let walks = p.held.stick != Vec2::ZERO && q.held.stick != Vec2::ZERO;
+    let file = funnel(p.pos) || funnel(q.pos) || !wide;
+    // 다른 데로 가는 둘은 서로 지나가고, 쉬는 사람은 길을 막지 않는다.
+    if walks && wish(p, &w.cameras[0]).normalize_or_zero().dot(wish(q, &w.cameras[1]).normalize_or_zero()) < if wide { 0.0 } else { 0.7 } || file && !walks && !wide {
+        return;
+    }
     let Some(way) = if file { ahead } else { ahead.cross(Vec3::Y) }.try_normalize() else { return };
     let gap = off.dot(way);
     // 좁은 데서 둘 다 걸으면 몸이 닿기 전에 뒤의 사람이 선다. 앞사람이 쉬고 있으면 비켜 지날 수 있게 늦추기만 한다.
-    let firm = if file && p.held.stick != Vec2::ZERO && q.held.stick != Vec2::ZERO { 0.4 } else { 0.1 };
+    let firm = if file && walks { 0.4 } else { 0.1 };
     let by = way * 1f32.copysign(gap) * ((SHOULDER - gap.abs()) * firm).max(0.0);
     let aboard = [p.pos, q.pos].iter().all(|p| (*p - spot(BUCKET[1], BUCKET[0], p.y)).length() < BUCKET[2] * 1.5);
     for (p, by, last) in [(p, -by, gap >= 0.0), (q, by, gap < 0.0)] {
         if (last || !file) && (aboard || p.held.stick != Vec2::ZERO) {
-            p.pos += by;
+            // 걸어온 만큼만 늦춘다. 더 밀면 문 앞에 멎은 사람의 뒤에서 앞뒤로 떤다.
+            p.pos += if file && walks && !wide { by.clamp_length_max(p.pos.distance(p.prev_pos)) } else { by };
         }
     }
 }
@@ -1585,6 +1590,41 @@ mod tests {
             }
             // 1층을 이긴 뒤의 자동 입력은 계단으로 걸어 내려간다.
             assert!(close <= 12 && w.falls == 0 && (aboard > 200 || bot && leaf == 0), "{leaf} {bot} {calm} {close} {aboard}");
+        }
+    }
+
+    /// 앞만 누르는 둘은 처음 오를 때도, 바닥에 내려서서 다시 오를 때도 걷는 동안 포개지지 않고, 마주 오는 둘은 서로를 막지 않는다.
+    #[test]
+    fn two_walk_in_file_on_the_way_up() {
+        for (leaf, calm) in [None, Some(0), Some(1), Some(2)].into_iter().flat_map(|l| [(l, false), (l, true)]) {
+            let mut w = match leaf {
+                None => wake(&[0, 1], 0, 0.0, false),
+                Some(leaf) => {
+                    let mut w = wake(&[], 2 + leaf, 0.0, true);
+                    let works = &mut w.level.floor_mut().well;
+                    (works.came, works.homing, works.leaf) = (true, true, leaf);
+                    [0, 1].into_iter().for_each(|i| w.join(i));
+                    w
+                }
+            };
+            w.calm = calm;
+            let mut close = 0;
+            for _ in 0..60 * 50 {
+                w.step([UP; 2]);
+                let (p, q) = (at(&w, 0), at(&w, 1));
+                close += u32::from(p.distance(q) < 0.5);
+            }
+            // 두레박의 틈 앞에서 잠깐 스치는 것은 봐준다.
+            assert!(close <= 12 && w.falls == 0 && [0, 1].iter().all(|&i| at(&w, i).y > 1.0), "{leaf:?} {calm} {close} {} {}", at(&w, 0), at(&w, 1));
+        }
+        for i in 0..2 {
+            let mut w = wake(&[0, 1], 0, 0.0, false);
+            w.players[1 - i].as_mut().unwrap().seat(AXIS + door() + Vec3::NEG_X * 2.0, Vec3::NEG_X);
+            w.cut_cameras();
+            while at(&w, i).distance(door()) > DOOR_REACH {
+                w.step([0, 1].map(|n| if n == i { UP } else { Input { stick: Vec2::NEG_Y, ..Input::IDLE } }));
+                assert!(w.time() < 60 * 20, "{i} {} {}", at(&w, 0), at(&w, 1));
+            }
         }
     }
 

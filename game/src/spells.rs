@@ -446,9 +446,9 @@ pub fn aim(out: &mut Vec<Instance>, world: &World, time: f32) {
     }
     for i in 0..2 {
         let Some(spell) = world.spell(i) else { continue };
-        // 혼자면 짝의 스킬이 들을 자리도 보여 준다.
+        // 혼자거나 짝이 쉬면 짝의 스킬이 들을 자리도 보여 준다.
         let both = [spell, Spell::of(spell.element(), 1 - i)];
-        for spell in &both[..if world.solo() { 2 } else { 1 }] {
+        for spell in &both[..if world.covers(i) { 2 } else { 1 }] {
             let Some((at, _)) = world.mark(i, *spell) else { continue };
             let color = hex(forms::color(Some(spell.element())));
             let beat = 1.0 + 0.1 * (time * 6.0).sin();

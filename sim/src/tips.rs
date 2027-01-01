@@ -18,9 +18,9 @@ pub struct Tip {
 const NEAR: [f32; 2] = [12.0, 8.0];
 
 impl World {
-    /// 이 사람이 제 손으로 쓸 수 있는 스킬인지. 혼자면 짝의 것도 쓴다.
+    /// 이 사람이 제 손으로 쓸 수 있는 스킬인지. 혼자거나 짝이 쉬면 짝의 것도 쓴다.
     pub fn own(&self, i: usize, spell: Spell) -> bool {
-        self.solo() || Spell::of(spell.element(), i) == spell
+        self.covers(i) || Spell::of(spell.element(), i) == spell
     }
 
     /// `i`번 사람에게 지금 알릴 것. 제가 할 일이 있으면 짝의 일보다 먼저다.
