@@ -297,7 +297,7 @@ fn beside_me(w: &mut World, room: usize) {
 }
 
 /// 길을 `s`만큼 간 자리와 가는 쪽.
-fn walk(road: &[Vec3], mut s: f32) -> (Vec3, Vec3) {
+pub(crate) fn walk(road: &[Vec3], mut s: f32) -> (Vec3, Vec3) {
     for p in road.windows(2) {
         let leg = p[0].distance(p[1]);
         if s <= leg && leg > 0.0 {

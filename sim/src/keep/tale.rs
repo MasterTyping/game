@@ -403,7 +403,7 @@ pub struct Calls {
 /// 놀이 중에 한 번만 외친다. 같은 말을 다시 부르면 아무 일도 없다.
 pub(crate) fn call(w: &mut World, lines: &'static [Line]) {
     let room = w.room().unwrap_or(COURT);
-    let calls = &mut w.level.floor_mut().fort.calls;
+    let calls = &mut w.level.floor_mut().calls;
     let Some(first) = lines.first().filter(|l| !calls.said.contains(&l.text)) else { return };
     calls.said.push(first.text);
     calls.room = room;
@@ -459,7 +459,7 @@ const WAITING: Vec3 = Vec3::new(-98.9, 0.0, -19.3);
 /// 외친 말의 차례를 한 틱 넘긴다. 새 층들이 함께 쓴다.
 pub(crate) fn speak(w: &mut World) {
     let room = w.room().unwrap_or(COURT);
-    let calls = &mut w.level.floor_mut().fort.calls;
+    let calls = &mut w.level.floor_mut().calls;
     calls.age += 1;
     if calls.room != room {
         calls.queue.clear();
@@ -598,6 +598,10 @@ impl World {
     pub fn fleshed(&self) -> bool {
         let woken = self.told.contains(&Scene::Cellar(1)) && !self.talk.as_ref().is_some_and(|t| t.scene == Scene::Cellar(1) && t.at() < HANDS);
         let left = self.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Cellar(_)) && !t.alone());
+        // 꼭대기에는 둘이 함께 오른다.
+        if self.place() == Place::Summit {
+            return true;
+        }
         if self.place() == Place::Well {
             // 마당의 상에 앉은 짝은 지하실에서 깨어나 먼저 올라온 그 사람이다.
             return self.party.cleared.contains(&Place::Keep);
@@ -637,7 +641,7 @@ impl World {
 
     /// 지금 화면 밑에 뜬 외침과 나온 뒤의 틱.
     pub fn call(&self) -> Option<(&'static Line, u32)> {
-        let calls = &self.level.floor.as_ref()?.fort.calls;
+        let calls = &self.level.floor.as_ref()?.calls;
         Some((*calls.queue.front()?, calls.age))
     }
 }

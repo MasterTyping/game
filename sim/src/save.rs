@@ -70,10 +70,8 @@ impl World {
         let (place, floor, away) = match self.finished {
             // 상점에서는 멈춰 있는 바깥 층을 저장한다.
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
-            Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
-            Some(_) if self.place() == Place::Heart => (Place::Throne, None, None),
-            Some(_) if matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) => (Place::Well, None, None),
-            Some(_) => (Place::Hub, None, None),
+            Some(_) if self.place() == Place::Rooms => (self.place().next(), self.away.clone(), None),
+            Some(_) => (self.place().next(), None, None),
         };
         let mut heroes = self.heroes.clone();
         // 체력은 쉴 새 없이 바뀐다. 이어서 할 때는 가득 찬 채로 시작한다.

@@ -58,6 +58,8 @@ pub enum Place {
     Keep,
     /// 새로 짓는 5층. 4층을 이기면 우물 마당에서, 아니면 실행 인자로 연다.
     Steeple,
+    /// 새로 짓는 끝 층. 5층을 이기면 우물 마당에서, 아니면 실행 인자로 연다.
+    Summit,
 }
 
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
@@ -80,6 +82,7 @@ impl Place {
             Place::Glass => "반짝의 유리홀",
             Place::Keep => "그렝이의 옛 성",
             Place::Steeple => "볕뉘의 첨탑",
+            Place::Summit => "남탑 꼭대기",
         }
     }
 
@@ -89,7 +92,7 @@ impl Place {
             Place::Garden | Place::Roof => Some(GUST),
             Place::Clock | Place::Belfry => Some(FLAME),
             Place::Crystal | Place::Glass => Some(TIDE),
-            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Well | Place::Keep | Place::Steeple => None,
+            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Well | Place::Keep | Place::Steeple | Place::Summit => None,
         }
     }
 
@@ -104,7 +107,7 @@ impl Place {
             Place::Crystal => &[Skill::Hook, Skill::Dash],
             Place::Glass => &[Skill::Dash, Skill::Water],
             Place::Keep => &[Skill::Pound, Skill::Earth],
-            Place::Hub | Place::Heart | Place::Shop | Place::Throne | Place::Well | Place::Steeple => &[],
+            Place::Hub | Place::Heart | Place::Shop | Place::Throne | Place::Well | Place::Steeple | Place::Summit => &[],
         }
     }
 
@@ -117,6 +120,7 @@ impl Place {
             Place::Glass => &[Place::Roof, Place::Belfry],
             Place::Keep => &[Place::Roof, Place::Belfry, Place::Glass],
             Place::Steeple => &[Place::Roof, Place::Belfry, Place::Glass, Place::Keep],
+            Place::Summit => &[Place::Roof, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple],
             Place::Heart => &[Place::Garden, Place::Clock, Place::Crystal],
             Place::Throne => &[Place::Garden, Place::Clock, Place::Crystal, Place::Heart],
         }
@@ -124,7 +128,23 @@ impl Place {
 
     /// 처음부터 다시 만드는 곳인지. 옛 층의 색유리와 원소의 옷 대신 돌과 나무와 사람의 모습 그대로다.
     pub fn remade(self) -> bool {
-        matches!(self, Place::Roof | Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple)
+        matches!(self, Place::Roof | Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit)
+    }
+
+    /// 이곳을 끝내면 가는 곳. 저장한 것을 이어 할 때도 같다.
+    pub(crate) fn next(self) -> Place {
+        match self {
+            Place::Rooms => Place::Garden,
+            // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
+            Place::Heart => Place::Throne,
+            _ if self.remade() => Place::Well,
+            _ => Place::Hub,
+        }
+    }
+
+    /// 이야기가 끝나는 곳인지. 이름이 올라가는 동안 머문다.
+    pub fn last(self) -> bool {
+        matches!(self, Place::Throne | Place::Summit)
     }
 
     /// 이곳에 처음 올 때 가진 능력. 그 층에서 바로 시작할 때 쓴다.
@@ -141,6 +161,7 @@ impl Place {
             Place::Glass => party.cleared.contains(&Place::Belfry),
             Place::Keep => party.cleared.contains(&Place::Glass),
             Place::Steeple => party.cleared.contains(&Place::Keep),
+            Place::Summit => party.cleared.contains(&Place::Steeple),
             _ => true,
         }
     }
@@ -256,6 +277,10 @@ pub struct Floor {
     pub fort: crate::keep::Works,
     /// 첨탑의 방들이 기억하는 것.
     pub steeple: crate::steeple::Works,
+    /// 끝 층의 거중기와 아래 문.
+    pub summit: crate::summit::Works,
+    /// 놀이를 멈추지 않고 화면 밑에 뜨는 말. 새 층들이 함께 쓴다.
+    pub(crate) calls: crate::keep::tale::Calls,
 }
 
 #[derive(Clone, Debug)]
@@ -495,7 +520,7 @@ impl Floor {
     pub(crate) fn light(&mut self, p: Vec3, touched: &mut Option<usize>) -> Option<Vec3> {
         // 새 방은 길이 넓어 이정표 옆을 그냥 지나치기 쉬우므로, 방의 깊이는 따지지 않는다.
         // 종탑과 옛 성은 한 탑을 감고 돌아, 깊이를 아주 버리면 탑의 다른 쪽을 지나면서도 켜진다.
-        let deep = if matches!(self.place, Place::Belfry | Place::Keep) { 0.2 } else if self.tall { 0.0 } else { 1.0 };
+        let deep = if matches!(self.place, Place::Belfry | Place::Keep | Place::Summit) { 0.2 } else if self.tall { 0.0 } else { 1.0 };
         let near = self.camps.iter().position(|&c| ((p - c) * Vec3::new(1.0, 1.0, deep)).length() < CAMP_REACH);
         // 두 이정표에 따로 선 둘이 불을 서로 빼앗지 않게, 새로 닿을 때만 켠다.
         if std::mem::replace(touched, near) == near {
@@ -564,6 +589,7 @@ impl Level {
             Place::Glass => crate::glass::level(),
             Place::Keep => crate::keep::level(),
             Place::Steeple => crate::steeple::level(),
+            Place::Summit => crate::summit::level(),
             Place::Shop => shop::level(Place::Hub, &[]),
         };
         let floor = level.floor_mut();
@@ -827,6 +853,8 @@ impl Level {
             glass: Default::default(),
             fort: Default::default(),
             steeple: Default::default(),
+            summit: Default::default(),
+            calls: Default::default(),
         });
         l
     }
@@ -923,6 +951,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Glass => crate::glass::bot(w, i),
         Place::Keep => crate::keep::bot(w, i),
         Place::Steeple => crate::steeple::bot(w, i),
+        Place::Summit => crate::summit::bot(w, i),
         Place::Shop => crate::shop::bot(w, i),
     }
 }

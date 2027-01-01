@@ -65,8 +65,6 @@ pub struct Works {
     pub cellar: cellar::Works,
     pub foot: foot::Works,
     pub duel: duel::Works,
-    /// 놀이 중에 외친 말과, 지금 것이 나온 뒤의 틱.
-    pub(crate) calls: tale::Calls,
     /// 이번 틱에 방이 세운 그림자 짝.
     pub(crate) shade: Option<Stand>,
 }

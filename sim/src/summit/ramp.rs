@@ -1,0 +1,78 @@
+//! 방 0의 앞쪽: 짐칸이 서는 턱과, 여덟모의 바깥을 감아 오르는 비계(y 0 → 20).
+//! 부러졌던 단 셋은 볕뉘가 한 번씩 받아 준 자리다. 새 널로 평평하게 이었고, 빈틈 쪽으로 부러진 들보가 그대로 나와 있어 돌이 지나는 문 셋이 된다.
+
+use glam::Vec3;
+
+use super::{AXIS, CRANE, DECK, TOP, WALL, beside, curve, lane, rail, spot};
+use crate::keep::{along, deck, shell};
+use crate::level::Level;
+
+/// 비계의 반지름과 반폭, 처음과 끝의 각(도), 난간의 높이.
+pub const ROUND: f32 = 15.2;
+pub const HALF: f32 = 1.8;
+pub const ENDS: [f32; 2] = [277.0, 587.0];
+pub const RAIL: f32 = 0.9;
+/// 부러졌던 단의 높이와 그 평평한 길이(m).
+pub const TIERS: [f32; 3] = [4.5, 9.0, 14.4];
+pub const REST: f32 = 3.0;
+/// 턱의 두 끝(도)과 바깥 끝, 하역 널의 두 끝과 바깥 끝. 나머지 둘레에는 턱이 없어 비계가 벽에만 매달렸다.
+pub const LEDGE: [f32; 3] = [196.0, 279.0, 17.0];
+pub const BAY: [f32; 3] = [240.0, 264.0, 17.8];
+
+/// 비계의 처음에서 `far`만큼 간 데의 높이.
+pub fn rise(far: f32) -> f32 {
+    let steep = DECK / ((ENDS[1] - ENDS[0]).to_radians() * ROUND - REST * 3.0);
+    let (mut y, mut left) = (0.0, far);
+    for tier in TIERS {
+        let need = (tier - y) / steep;
+        if left <= need {
+            return y + left * steep;
+        }
+        left -= need;
+        y = tier;
+        if left <= REST {
+            return y;
+        }
+        left -= REST;
+    }
+    (y + left * steep).min(DECK)
+}
+
+/// 각 `a`(277..587)에서 비계의 길.
+pub fn at(a: f32) -> Vec3 {
+    spot(CRANE, ROUND, a, rise((a - ENDS[0]).to_radians() * ROUND))
+}
+
+/// 짐칸에서 비계 밑까지. 바구니와 벽 사이를 지난다.
+pub fn arrive() -> Vec<Vec3> {
+    curve(&[(14.8, 205.0), (14.6, 222.0), (14.0, 240.0), (14.0, 252.0), (14.2, 264.0), (ROUND, ENDS[0])].map(|(r, a)| spot(CRANE, r, a, 0.0)), 5)
+}
+
+/// 비계의 한가운데.
+pub fn helix() -> Vec<Vec3> {
+    (0..=124).map(|k| at(ENDS[0] + (ENDS[1] - ENDS[0]) * k as f32 / 124.0)).collect()
+}
+
+pub(crate) fn camps() -> [Vec3; 2] {
+    [spot(CRANE, 14.6, 222.0, 0.0), spot(CRANE, ROUND, 53.0, TIERS[1])]
+}
+
+pub(crate) fn lamps() -> Vec<Vec3> {
+    [spot(CRANE, 16.5, 209.0, 0.0), spot(CRANE, 13.2, 262.0, 0.0)].into_iter().chain(along(&helix(), 8.8, -1.45)).chain([spot(CRANE, 10.2, 277.0, DECK), spot(CRANE, 9.9, 201.0, DECK)]).collect()
+}
+
+pub(crate) fn level(l: &mut Level) {
+    let c = AXIS[CRANE];
+    shell(l, c, WALL, [-6.0, TOP], &[]);
+    deck(l, c, [WALL[0], LEDGE[2]], [LEDGE[0], LEDGE[1]], 0.0);
+    deck(l, c, [LEDGE[2] - 0.2, BAY[2]], [BAY[0], BAY[1]], 0.0);
+    // 턱의 바깥 난간. 하역 널은 그만큼 나가 두른다.
+    let edge = |from: f32, to: f32, r: f32| (0..=6).map(move |k| spot(CRANE, r, from + (to - from) * k as f32 / 6.0, 0.0));
+    let first = [spot(CRANE, WALL[1], LEDGE[0] + 0.5, 0.0)].into_iter().chain(edge(LEDGE[0] + 0.5, BAY[0], LEDGE[2] - 0.1)).chain(edge(BAY[0], BAY[1], BAY[2] - 0.1)).chain(edge(BAY[1], ENDS[0], LEDGE[2] - 0.1));
+    rail(l, &first.collect::<Vec<_>>(), RAIL);
+    let road = helix();
+    lane(l, &road, HALF);
+    for side in [-HALF, HALF] {
+        rail(l, &beside(&road, side), RAIL);
+    }
+}

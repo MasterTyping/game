@@ -1048,7 +1048,7 @@ impl World {
             std::array::from_fn(|i| floor?.zone(spot(self.players[i].as_ref()?), self.cameras[i].zone));
         // 둘이 떨어진 거리는 보지 않는다. 화면의 수는 방과, 함께 보겠다고 적은 구역만 정한다.
         let shared = match (floor, &self.players) {
-            (Some(f), [Some(a), Some(_)]) => f.shared.iter().find(|s| s.0 == f.room(spot(a))).map(|s| s.1),
+            (Some(f), [Some(a), Some(_)]) => f.shared.iter().find(|s| s.0 == f.room(spot(a))).map(|s| s.1).or_else(|| crate::summit::shared(self)),
             _ => None,
         };
         let pair = self.players.each_ref().map(|p| p.as_ref().map(spot));
@@ -1109,7 +1109,7 @@ impl World {
             // 그렝이가 걸어서 건너오는 동안은 그 자리의 화면 대신 오는 그를 본다.
             let coming = floor.is_some_and(|f| f.place == Place::Keep && f.stage.held);
             let field = || floor.filter(|f| !self.calm && !coming && f.boss.as_ref().is_some_and(|b| f.room(b.home) == f.room(p.pos))).and_then(|f| f.stage.field(f.stage.phase).filter(|f| f.holds(here))?.view);
-            let own = shared.or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::steeple::board::lead(self, i, crate::belfry::porch::lead(self, i, view)))).or_else(field);
+            let own = shared.or_else(|| crate::summit::shot(self, i)).or_else(|| zones[i].filter(|_| duo.is_none()).and_then(|n| self.view(n)).map(|view| crate::steeple::board::lead(self, i, crate::belfry::porch::lead(self, i, view)))).or_else(field);
             // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
             let mut camera = self.cameras[i];
@@ -1251,7 +1251,7 @@ impl World {
             camera.held = !camera.cut && p.held.stick.length() > TILT && (camera.held || zones[i] != camera.zone) && p.held.stick.angle_to(camera.grip).abs() < GRIP;
             // 바뀐 뒤에도 잡고 있으면 예전 방향을 지키되, 도는 화면에서는 함께 돈다.
             // 길을 따라 스스로 도는 화면은 구역마다 방향이 같아 지킬 것이 없다. 종탑에서는 미끄러지는 화면도 길이 가는 쪽을 본다.
-            camera.held &= camera.free.is_none() && !matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
+            camera.held &= camera.free.is_none() && !matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) && !matches!(own, Some(View::Chase { way: Way::Road(_) | Way::Stairs(_), .. }));
             camera.heading = if !camera.held { dir } else if turned { camera.heading } else { Quat::from_rotation_y(turn(was, camera.dir)) * camera.heading };
             // 종탑의 멎은 화면에서는 저마다 화면이 바라보는 곳의 벽 쪽이 앞이다. 앞만 눌러도 길의 끝에 닿는다.
             if let (Place::Belfry, Some(View::Fixed(pose))) = (self.place(), own) {
@@ -1263,6 +1263,10 @@ impl World {
             }
             // 첨탑의 길은 굽이가 많다. 화면이 둘의 가운데를 보아도 스틱은 저마다의 길을 따른다.
             if let (Place::Steeple, Some(View::Chase { .. }), None) = (self.place(), own, camera.free) && let Some(ahead) = crate::steeple::heading(self, i) {
+                camera.heading = ahead;
+            }
+            // 꼭대기에서는 마루의 멎은 화면에서도 앞이 저마다 갈 데다.
+            if let (Place::Summit, Some(_), None) = (self.place(), own, camera.free) && let Some(ahead) = crate::summit::heading(self, i, dir) {
                 camera.heading = ahead;
             }
             // 조금 돌린 동안에는 여전히 좌우로 걷는다.
@@ -1436,7 +1440,7 @@ mod tests {
     /// 설 수 있는 자리에서 두 번 뛰어도 화면이 돌지 않는다. 경계는 뛰어 닿는 높이보다 위에 있다.
     #[test]
     fn no_jump_turns_the_view() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             let solid: Vec<&Block> = level.blocks.iter().filter(|b| b.solid()).collect();
@@ -1491,7 +1495,7 @@ mod tests {
     /// 화면의 수는 방과, 둘이 함께 보겠다고 적은 구역이 정한다. 그 밖에는 붙어 있든 끝에서 끝까지 벌어지든 바뀌지 않는다.
     #[test]
     fn distance_never_changes_the_number_of_screens() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
             for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
@@ -1538,7 +1542,7 @@ mod tests {
     /// 한 화면인 방은 설 수 있는 곳이 모두 그 화면에 들어온다.
     #[test]
     fn shared_rooms_fit_on_one_screen() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             for &(room, view) in &floor.shared {
@@ -1575,7 +1579,7 @@ mod tests {
     /// 봇이 온 방을 지나는 동안 화면이 튀거나 홱 돌거나 뒤통수에 붙지 않는다.
     #[test]
     fn no_room_jolts_the_camera() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
             for (people, calm) in [(2, false), (1, false), (1, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -2141,7 +2145,7 @@ mod tests {
             assert_eq!(w.view(0).unwrap().dir(Vec3::X * 9.0), view.dir(Vec3::X * 9.0));
         }
         // 층마다 제 화면을 지키겠다고 적지 않은 구역은 모두 가까이에서, 적은 구역은 적은 그대로 본다.
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]) {
+        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
             let w = World::new(Level::of(place));
             for (n, zone) in w.level.floor.as_ref().unwrap().zones.iter().enumerate() {
                 let (view, shown) = (zone.view, w.view(n).unwrap());
