@@ -18,8 +18,8 @@ pub enum Deed {
     Lift(Vec3),
     /// 늘어진 줄을 두 손으로 쥔다. 줄이 지나는 한 점이고, 높이는 쓰지 않는다.
     Rope(Vec3),
-    /// 줄을 놓은 손을 편 채 그대로 둔다. 펴지지 않는 손은 쥔 모양으로 남는다.
-    Open,
+    /// 쥐던 줄(`Rope`의 점)에서 손을 펴 떼고 그대로 둔다. 펴지지 않는 손은 쥔 모양으로 가슴 앞에 남는다.
+    Open(Vec3),
     /// 짝의 등에 덮개를 씌운다. 덮개의 테의 가운데(`Lantern::rim`)다.
     Cover(Vec3),
     /// 말없이 고개를 숙인다.
@@ -35,6 +35,8 @@ pub use sim::summit::hoist::{BESIDE, ROPE, WINCH};
 const REACH: f32 = 10.0;
 /// 덮개의 24틱은 단추를 누른 틱에 시작한다. 손은 덮개가 걸이를 떠나기(`lantern::OVER`의 첫 값) 전에 닿는다.
 const SNATCH: f32 = 6.0;
+/// 쥐던 줄에서 손을 펴 떼는 틱.
+const LOOSEN: f32 = 22.0;
 /// 손목에서 쥔 것까지: 손끝 쪽과 손바닥 쪽(m). 두 사람의 손은 손가락이 굽은 채라 그 오목한 데에 쥘 것을 둔다.
 const GRIP: [f32; 2] = [0.082, 0.036];
 
@@ -54,6 +56,8 @@ pub fn linen(out: &mut Vec<Instance>, from: Vec3, to: Vec3) {
 pub struct Duo {
     last: Option<Deed>,
     much: f32,
+    /// 줄에서 떼는 손이 간 몫.
+    loose: f32,
     /// 펴지지 않는 손이 내려와 있는 몫.
     stiff: f32,
 }
@@ -76,6 +80,8 @@ impl Duo {
             (a.give, a.palms) = ([(Vec3::ZERO, 0.0); 2], None);
         }
         let same = match (deed, self.last) {
+            // 줄을 쥔 손은 내리지 않고 그 자리에서 편다.
+            (Some(Deed::Open(_)), Some(Deed::Rope(_))) => true,
             (Some(d), Some(l)) => std::mem::discriminant(&d) == std::mem::discriminant(&l),
             _ => true,
         };
@@ -85,6 +91,8 @@ impl Duo {
         if same && deed.is_some() || self.much == 0.0 {
             self.last = deed;
         }
+        self.loose = if matches!(self.last, Some(Deed::Open(_))) { toward(self.loose, true, LOOSEN) } else { 0.0 };
+        let clenched = stiff;
         self.stiff = toward(self.stiff, stiff, 20.0);
         (a.stoop, a.squat) = (0.0, 0.0);
         let feet = p.pos - Vec3::Y * RADIUS;
@@ -104,6 +112,12 @@ impl Duo {
             return;
         };
         let idle = (Vec3::ZERO, Quat::IDENTITY);
+        // 줄을 쥔 손. 오른손이 위다. 양옆에서 손바닥을 대고 손가락을 줄 너머로 감는다.
+        let roped = |at: Vec3, s: f32| {
+            let turn = fist(s, Vec3::new(-1.0 * s, 0.15, -0.25), Vec3::Y);
+            // 줄은 물레의 손잡이보다 굵다.
+            (grip(at.with_y(feet.y + if s > 0.0 { 1.08 } else { 0.94 }), s, turn) - world(turn * Vec3::NEG_Y) * 0.012, turn)
+        };
         // 허리와 무릎을 굽힌 각도, 두 손의 자리와 돌린 정도, 오른손의 몫.
         let (stoop, squat, hands, free) = match deed {
             Deed::Crank(at) => {
@@ -116,15 +130,7 @@ impl Duo {
                 };
                 (stoop, 0.0, [hand(1.0), hand(-1.0)], false)
             }
-            Deed::Rope(at) => {
-                // 오른손이 위다. 양옆에서 손바닥을 대고 손가락을 줄 너머로 감는다.
-                let hand = |s: f32, up: f32| {
-                    let turn = fist(s, Vec3::new(-1.0 * s, 0.15, -0.25), Vec3::Y);
-                    // 줄은 물레의 손잡이보다 굵다.
-                    (grip(at.with_y(feet.y + up), s, turn) - world(turn * Vec3::NEG_Y) * 0.012, turn)
-                };
-                (-0.04, 0.0, [hand(1.0, 1.08), hand(-1.0, 0.94)], false)
-            }
+            Deed::Rope(at) => (-0.04, 0.0, [roped(at, 1.0), roped(at, -1.0)], false),
             Deed::Lift(at) => {
                 let hand = |s: f32| {
                     let turn = fist(s, Vec3::new(-0.35 * s, 0.45, -1.0), Vec3::new(0.0, 1.0, 0.45).normalize());
@@ -146,9 +152,18 @@ impl Duo {
                 };
                 ((0.12 + 0.34 * front + 0.22 * low) * back, (1.35 - 0.3 * back) * low, [hand(1.0), hand(-1.0)], false)
             }
-            Deed::Open => {
-                let hand = |s: f32| (place(0.20 * s, 0.98, 0.30), fist(s, Vec3::new(0.25 * s, 0.25, -1.0), Vec3::X * s));
-                (0.06, 0.0, [hand(1.0), if stiff > 0.0 { claw } else { hand(-1.0) }], false)
+            Deed::Open(at) => {
+                let t = ease(self.loose);
+                let hand = |s: f32| {
+                    let (from, held) = roped(at, s);
+                    let (to, turn) = if s < 0.0 && clenched {
+                        (place(-0.15, 1.06, 0.25), held)
+                    } else {
+                        (place(0.29 * s, 1.00, 0.30), fist(s, Vec3::new(0.35 * s, 0.25, -1.0), Vec3::X * s))
+                    };
+                    (from.lerp(to, t), held.slerp(turn, t))
+                };
+                (0.06 * t, 0.0, [hand(1.0), hand(-1.0)], false)
             }
             Deed::Lend(at) => (0.12, 0.0, [idle, (at, fist(-1.0, Vec3::new(0.15, 0.05, -1.0), Vec3::X))], true),
             Deed::Bow => {
@@ -185,7 +200,7 @@ mod tests {
         let p = &*p;
         // 사람은 원점에서 -z를 본다.
         let crank = (0..8).map(|n| (n as f32 * 0.785).sin_cos()).map(|(y, z)| Deed::Crank(Vec3::new(0.0, 0.9 + y * 0.16, -WINCH + z * 0.16)));
-        let deeds: Vec<Deed> = crank.chain([Deed::Rope(Vec3::new(0.0, 0.0, -ROPE)), Deed::Lift(Vec3::new(0.0, 1.29, -0.38)), Deed::Open, Deed::Cover(Vec3::new(0.0, 0.80, -0.38)), Deed::Lend(Vec3::new(-0.12, 1.13, -0.39)), Deed::Bow]).collect();
+        let deeds: Vec<Deed> = crank.chain([Deed::Rope(Vec3::new(0.0, 0.0, -ROPE)), Deed::Lift(Vec3::new(0.0, 1.29, -0.38)), Deed::Open(Vec3::new(0.0, 0.0, -ROPE)), Deed::Cover(Vec3::new(0.0, 0.80, -0.38)), Deed::Lend(Vec3::new(-0.12, 1.13, -0.39)), Deed::Bow]).collect();
         let mut wrong = vec![];
         for (i, cast) in casts.iter().enumerate() {
             for &deed in &deeds {

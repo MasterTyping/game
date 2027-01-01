@@ -137,7 +137,7 @@ pub fn windows(out: &mut Vec<Instance>, world: &World) {
 }
 
 /// 마을의 불이 꺼지기 시작하는 틱.
-const LIGHTS_OUT: u32 = 130;
+const LIGHTS_OUT: u32 = hoist::FAR + 6;
 
 #[cfg(test)]
 mod tests;

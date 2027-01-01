@@ -208,7 +208,11 @@ pub(crate) fn shared(w: &World) -> Option<View> {
 pub(crate) fn heading(w: &World, i: usize, screen: Vec3) -> Option<Vec3> {
     let p = w.players[i].as_ref()?;
     let at = feet(p);
-    if room_of(at) == CRANE && hoist::view(w, i).is_some() {
+    let set = w.level.group_on(SET, w.tick);
+    if let Some(stone) = hoist::inward(w, i) {
+        return Some(stone);
+    }
+    if room_of(at) == CRANE && !set && hoist::view(w, i).is_some() {
         let goal = (hoist::rope(i) - at).with_y(0.0).normalize_or(screen);
         return Some(if w.level.group_on(SEATED, w.tick) && goal.dot(screen) > 0.5 { goal } else { screen });
     }

@@ -68,9 +68,11 @@ const LET: f32 = 0.6;
 /// 그렝이의 모형에서 도르래의 윗고리가 있는 자리와 바퀴의 굴대 쪽.
 const EYELET: Vec3 = Vec3::new(-0.40, 0.40, -0.67);
 const SHEAVE: Vec3 = Vec3::new(0.938, 0.0, 0.347);
-/// 1P의 통에 처음부터 감긴 바퀴와 돌이 팔 끝까지 오르는 동안 더 감기는 바퀴. 2P의 통은 그동안 풀리고, 돌을 끌어 내리는 동안 다시 감긴다.
+/// 1P의 통에 처음부터 감긴 바퀴와 돌이 팔 끝까지 오르는 동안 더 감기는 바퀴. 2P의 통에는 그동안 따라 감겼다가, 돌을 내리는 동안 그만큼 풀린다.
 const WOUND: [f32; 2] = [1.2, 6.2];
-const PAID: [f32; 3] = [6.4, 5.2, 1.7];
+const PAID: [f32; 3] = [1.4, 5.2, 1.7];
+/// 2P의 물레 뒤에 세운 가위다리의 도르래. 줄이 사람의 머리 위로 지나가게 높이 달았다. 통에서 (뒤로, 위로) 이만큼이다.
+const SHEARS: [f32; 2] = [0.42, 3.05];
 /// 마루에 쥐는 줄의 굵기.
 const LINE: f32 = 0.36;
 /// 돌이 테에 물리는 깊이. 규칙의 높이는 마루에 얹힌 것으로 세고, 그림은 내리는 동안 이만큼 더 내려간다.
@@ -111,7 +113,8 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
         put(out, SumRib, top, Quat::from_rotation_y((a + 22.5).to_radians()), Vec3::ONE);
         put(out, SumCentre, top, Quat::from_rotation_y(a.to_radians()), Vec3::ONE);
     }
-    put(out, SumRing, top, Quat::IDENTITY, Vec3::ONE);
+    // 돌 너머에서 두 사람을 볼 때 받침틀이 반쯤 비워지지 않는다.
+    solid(out, SumRing, top, Quat::IDENTITY);
     put(out, SumDeck, top, Quat::IDENTITY, Vec3::ONE);
     // 일곱 해의 볕에 바랜 널이라 사람의 어두운 옷보다 밝다.
     out.last_mut().into_iter().for_each(|i| i.color = Vec4::new(1.75, 1.70, 1.60, 1.0));
@@ -147,7 +150,7 @@ fn turns(works: &hoist::Works, t: f32) -> [f32; 2] {
     let y = works.was + (works.y - works.was) * t;
     let risen = (y - hoist::LOW) / (HIGH - hoist::LOW);
     let hauled = if works.stage >= Stage::Lower { ((HIGH - y) / (HIGH - HELD)).clamp(0.0, 1.0) } else { 0.0 };
-    [WOUND[0] + WOUND[1] * risen, PAID[0] - PAID[1] * if hauled > 0.0 { 1.0 } else { risen } + PAID[2] * hauled]
+    [WOUND[0] + WOUND[1] * risen, PAID[0] + PAID[1] * if hauled > 0.0 { 1.0 } else { risen } - PAID[2] * hauled]
 }
 
 /// `s`번째 손잡이의 나무 자루의 가운데.
@@ -186,11 +189,13 @@ pub fn deed(world: &World, i: usize, rim: Vec3) -> Option<Deed> {
         Stage::Rig if works.hold[i] == Some(0) => (rigging(works, 0) < LET).then(|| Deed::Lift(lifted(works) - Vec3::Y * 0.46 - winches()[0].1 * 0.03)),
         Stage::Rig | Stage::Raise | Stage::Swing | Stage::Lower => works.hold[i].map(|s| Deed::Crank(knob(world, s, 1.0))),
         Stage::Cover => (1..hoist::COVER).contains(&works.covers[1 - i]).then_some(Deed::Cover(rim)),
-        Stage::Grip => works.work[i].then(|| Deed::Rope(letting(i))),
+        Stage::Grip if works.work[i] => Some(Deed::Rope(letting(i))),
+        // 먼저 뗀 사람도 손을 내리지 않고 편 채 짝을 기다린다.
+        Stage::Grip => (works.hands.off > 0).then(|| Deed::Open(letting(i))),
         // 걸어 나가면 손을 거둔다.
         Stage::After if works.set < hoist::FAR => {
             let p = world.players[i].as_ref();
-            p.is_none_or(|p| p.pos.distance(p.prev_pos) < 0.02).then_some(Deed::Open)
+            p.is_none_or(|p| p.pos.distance(p.prev_pos) < 0.02).then(|| Deed::Open(letting(i)))
         }
         _ => None,
     }
@@ -198,7 +203,8 @@ pub fn deed(world: &World, i: usize, rim: Vec3) -> Option<Deed> {
 
 /// 줄을 놓은 1P의 왼손이 펴지지 않는 때. 볕뉘를 만날 때까지다.
 pub fn stiff(world: &World) -> bool {
-    world.room() == Some(CRANE) && works(world).set > 0
+    let works = works(world);
+    world.room() == Some(CRANE) && (works.set > 0 || works.hands.off > 0 && !works.work[0])
 }
 
 /// `who`가 찬 등에 덮개가 씌워진 몫.
@@ -240,9 +246,9 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     out.push(Instance { form: FACET, ..instance(SumHeart, at, lean, Vec3::ONE, (hex(0x8fb4c0) * 0.62 * fire).extend(1.0), CRYSTAL) });
     // 바구니는 돌이 테에 닿기 전에 위로 벗겨져 팔 끝에 걸린다.
     let bare = smooth(((HELD + 1.6 - works.y) / 1.5).clamp(0.0, 1.0) * f32::from(u8::from(works.stage >= Stage::Lower)));
-    // 등이 꺼지면 팔 끝까지 마저 올라간다. 테 위에는 놓는 줄 둘만 남는다.
-    let basket = at + Vec3::Y * (3.4 * bare + 3.1 * smooth((works.set as f32 / 120.0).min(1.0)));
-    put(out, SumBasket, basket, lean, Vec3::ONE);
+    // 팔 끝까지 걷혀 올라가, 줄 앞에 설 때는 테 위에 놓는 줄 둘만 남는다.
+    let basket = at + Vec3::Y * 5.6 * bare;
+    solid(out, SumBasket, basket, lean);
     let [one, two] = [0, 1].map(|s| {
         let (foot, turn) = frame(s);
         foot + turn * Vec3::new(coiled(turns(works, t)[s]), AXLE + COIL * 0.7, if s == 0 { COIL * 0.7 } else { -COIL * 0.7 })
@@ -250,21 +256,14 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     // 줄은 통에서 도르래로, 기둥의 꼭대기로, 팔 끝으로, 바구니로 차례로 나아간다.
     let crown = base + way * 0.3 + Vec3::Y * (JIB + 0.42);
     let path = [one, hook - Vec3::Y * 0.53, crown, tip + Vec3::Y * 0.45 - way * 0.2, basket + Vec3::Y * 2.55];
-    let long: f32 = path.windows(2).map(|p| p[0].distance(p[1])).sum();
-    let mut left = long * if works.rigged[1] { rigging(works, 1) } else { 0.0 };
-    for (n, pair) in path.windows(2).enumerate() {
-        let far = pair[0].distance(pair[1]);
-        if left > 0.05 {
-            let to = pair[0].lerp(pair[1], (left / far).min(1.0));
-            if n < 2 { held(out, pair[0], to, 0.5) } else { cord(out, CordRope, pair[0], to, ROPE) }
-        }
-        left -= far;
-    }
-    if works.rigged[1] && rigging(works, 1) >= 1.0 {
-        // 2P의 당김줄. 잡으면 팽팽하고 놓으면 처진다. 추가 돌보다 무거워 이 줄로 끌어 내린다.
-        let tight = works.stage < Stage::Ask && (works.work[1] || works.stage == Stage::Lower);
-        well::slack(out, two, basket + Vec3::Y * if works.stage >= Stage::Ask { 2.5 } else { 1.0 }, if tight { 0.05 } else { 0.9 });
-    } else {
+    thread(out, &path, if works.rigged[1] { rigging(works, 1) } else { 0.0 }, 0.0);
+    // 2P의 줄도 같은 팔 끝을 넘는다. 오르는 동안 따라 감기고, 쥐면 팽팽해져 흔들림을 잡고, 풀면 돌이 내려온다.
+    let (foot, turn) = frame(1);
+    let shears = foot + turn * Vec3::new(0.0, SHEARS[1], -SHEARS[0]);
+    let aside = way.cross(Vec3::Y) * 0.20;
+    let tight = works.work[1] || works.stage >= Stage::Lower;
+    thread(out, &[two, shears, crown + aside, tip + Vec3::Y * 0.45 - way * 0.2 + aside, basket + Vec3::Y * 2.55], if works.rigged[1] { rigging(works, 1) } else { 0.0 }, if tight { 0.06 } else { 0.55 });
+    if !works.rigged[1] || rigging(works, 1) < 1.0 {
         // 바구니에 아직 줄이 없다. 팔 끝의 헌 줄만 바람에 흔들린다.
         cord(out, CordRope, tip - Vec3::Y * 1.8, tip - Vec3::Y * 0.15, ROPE);
     }
@@ -279,6 +278,24 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     winch(out, world, t);
     lines(out, world, (tip, at), time);
     door(out, works.set as f32 + t);
+}
+
+/// 도르래들을 차례로 넘는 줄. `part`만큼 꿰였다. 가장 긴 것인 세 번째 도르래까지는 `sag`만큼 처진다.
+fn thread(out: &mut Vec<Instance>, path: &[Vec3; 5], part: f32, sag: f32) {
+    let long: f32 = path.windows(2).map(|p| p[0].distance(p[1])).sum();
+    let mut left = long * part;
+    for (n, pair) in path.windows(2).enumerate() {
+        let far = pair[0].distance(pair[1]);
+        let to = (left / far).min(1.0);
+        if left > 0.05 && n == 1 {
+            let on = |s: f32| pair[0].lerp(pair[1], s) - Vec3::Y * sag * 4.0 * s * (1.0 - s);
+            (0..10).for_each(|k| held(out, on(to * k as f32 / 10.0), on(to * (k + 1) as f32 / 10.0), 0.5));
+        } else if left > 0.05 {
+            let to = pair[0].lerp(pair[1], to);
+            held(out, pair[0], to, if n == 0 { 0.5 } else { ROPE });
+        }
+        left -= far;
+    }
 }
 
 /// `n`바퀴째 줄이 통의 어디에 있는지.
@@ -321,14 +338,16 @@ fn lines(out: &mut Vec<Instance>, world: &World, (tip, at): (Vec3, Vec3), time: 
         // 놓은 지 얼마나 됐는지. 무게에서 풀린 줄은 한 번 튀어 오르고, 흔들리다 바람에만 흔들린다.
         let loose = if works.set > 0 { works.set as f32 } else if tight { 0.0 } else { works.hands.off as f32 };
         let kick = if loose > 0.0 { 0.42 * (-loose / 26.0).exp() * (loose / 9.0).sin().abs() } else { 0.0 };
-        let sway = if tight { 0.0 } else { (time * TAU / period).sin() * if works.set > 0 { 0.10 + 0.12 * (loose / 120.0).min(1.0) } else { 0.05 } };
+        // 놓은 줄은 팔 끝의 밑으로 돌아가 돌 위에서 흔들리다 선다. 한 손만 뗀 동안에는 조금 늦춰질 뿐이다.
+        let back = if works.set > 0 { 1.0 - (-loose / 70.0).exp() * (loose / 24.0).cos() } else { 0.25 * (loose / 30.0).min(1.0) };
+        let sway = if tight { 0.0 } else { (time * TAU / period).sin() * if works.set > 0 { 0.07 } else { 0.05 } };
+        let to = to - away * 1.5 * back;
         // 쥔 손의 높이까지 비스듬히 오고 그 밑으로는 곧게 늘어진다.
         let hand = (to + Vec3::Y * (1.12 + kick) + (away.cross(Vec3::Y) + away * 0.3) * sway).lerp(top, 1.0 - down);
-        // 놓인 줄은 무게가 없어 가운데가 처진다.
-        let belly = top.lerp(hand, 0.5) + away * if works.set > 0 { 0.16 } else { 0.0 };
+        let belly = top.lerp(hand, 0.5);
         held(out, top, belly, LINE);
         held(out, belly, hand, LINE);
-        let end = (to + Vec3::Y * (0.12 + kick * 1.3) + away.cross(Vec3::Y) * sway * 1.6).lerp(top, 1.0 - down);
+        let end = (to + Vec3::Y * (if works.set > 0 { 0.12 + 0.55 * back.min(1.0) } else { 0.12 } + kick * 1.3) + away.cross(Vec3::Y) * sway * 1.6).lerp(top, 1.0 - down);
         if hand.distance(end) > 0.2 {
             held(out, end, hand, LINE);
         }

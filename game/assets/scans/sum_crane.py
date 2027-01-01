@@ -47,13 +47,13 @@ def rib():
 
 
 def ring():
-    """갈비들이 모이는 테. 구멍의 위 반지름이 .95이고 아래가 .80이다. 둘레에 나무 받침틀이 섰다."""
+    """갈비들이 모이는 테. 구멍의 위 반지름이 .88이고 아래가 .73이라 마감돌의 귀를 문다. 둘레에 나무 받침틀이 섰다."""
     m = []
     for n in range(10):
-        t = stone(0.52, 0.95, 2 * math.pi * 1.18 / 10 - 0.015, 80, 0.03, 0.10, 6)
+        t = stone(0.59, 0.95, 2 * math.pi * 1.18 / 10 - 0.015, 80, 0.03, 0.10, 6)
         t.p[..., 2] *= 1 + 0.30 * t.p[..., 0]
         t.p[..., 0] += np.where(t.p[..., 0] < 0, (t.p[..., 1] - 0.47) * 0.16, 0)
-        m.append(t.move(1.22, -0.48, 0).spin(36 * n))
+        m.append(t.move(1.185, -0.48, 0).spin(36 * n))
     for n in range(8):
         a, c = 45 * n, 45 * n + 45
         m += [beam(at(1.55, a, -0.3), at(1.55, a, 0.92), 0.16, 0.16, "Oak", (1, 0, 0), 1)]
@@ -385,6 +385,13 @@ def trestle():
     m += [log((-0.85, 0.44, -0.30), (0.85, 0.44, -0.30), 0.05), log((-0.85, 0.30, 0.40), (0.85, 0.30, 0.40), 0.045)]
     for r0, r1 in ((0.55, 0.265), (-0.55, -0.265)):  # 두 바퀴에 걸린 줄
         m.append(v.rope([(-0.50, AXLE + r0, 0.02), (-0.50, y + r1, z - 0.01)], 0.017).tint(*HEMP))
+    # 줄을 사람의 머리 위로 넘기는 가위다리. 꼭대기에서 엇대어 동여매고 작은 바퀴를 달았다.
+    for s in (-1, 1):
+        m += [log((s * 0.98, 0.0, -0.74), (-s * 0.11, 3.72, -0.40), 0.058), log((s * 0.66, 1.12, -0.26), (s * 0.64, 1.16, -0.70), 0.035)]
+        m += [v.rope([(s * 0.645 + 0.075 * math.cos(q), 1.10 + 0.008 * q, -0.625 + 0.075 * math.sin(q)) for q in np.linspace(0, 5 * math.pi, 36)], 0.016).tint(*HEMP)]
+    m += [v.rope([(0.13 * math.cos(q), 3.30 + 0.010 * q, -0.43 + 0.10 * math.sin(q)) for q in np.linspace(0, 6 * math.pi, 46)], 0.019).tint(*HEMP), v.rope([(0.03, 3.33, -0.42), (0, 3.17, -0.42)], 0.019).tint(*HEMP)]
+    m += [g.lathe([(-0.035, 0), (-0.035, 0.13), (0, 0.10), (0.035, 0.13), (0.035, 0)], "Brass", 18).spin(90).move(0, 3.02, -0.42), g.rod((-0.07, 3.02, -0.42), (0.07, 3.02, -0.42), 0.02)]
+    m += [beam((q, 2.99, -0.42), (q, 3.20, -0.42), 0.05, 0.02, "Iron", (1, 0, 0)) for q in (-0.055, 0.055)] + [block(0.15, 0.04, 0.06, "Iron").move(0, 3.19, -0.42)]
     m.append(v.heap(9, 0.24, 0.16, "Rubble", (0.16, 0.30)).move(0, 0.0, -0.62))  # 들리지 않게 누른 돌
     return b.wooden(m, seed)
 
@@ -427,14 +434,20 @@ def palm(x, z, size, thick):
     return f * size
 
 
-def marks(face):
-    """낯마다 새긴 식구의 표. 깎은 사람이 제 품을 셈하던 금이다."""
-    lines = (((-1, -1, 0, 1), (0, 1, 1, -1), (-0.6, -0.1, 0.6, -0.1)), ((-1, 0, 0, 1), (0, 1, 1, 0), (1, 0, 0, -1), (0, -1, -1, 0), (0, -1, 0, 1)), ((-1, 1, 1, -1), (-1, -1, 1, 1), (0, -1, 0, 1)), ((-1, 1, 1, 1), (0, 1, 0, -1), (-0.6, -1, 0.6, -1)), ((0, -1, 0, 1), (0, 1, 0.8, 0.4), (0, 0.3, 0.8, -0.3)), ((-0.8, -1, -0.8, 1), (0.8, -1, 0.8, 1), (-0.8, 0, 0.8, 0)))[face]
-    m = []
+# 여섯 식구의 표. 석수가 제 품을 셈하던 금이라 곧은 금 몇으로만 되어 있다: 마름모를 꿴 금, 마주 선 두 삿갓, 화살과 가로 금, 모래시계, 갈퀴, 갈래. 글자로 읽히지 않는다.
+MARKS = (((-0.7, 0, 0, 0.9), (0, 0.9, 0.7, 0), (0.7, 0, 0, -0.9), (0, -0.9, -0.7, 0), (-1.2, 0, 1.2, 0)), ((-0.9, 0.1, 0, 1), (0, 1, 0.9, 0.1), (-0.9, -0.9, 0, 0), (0, 0, 0.9, -0.9)),
+         ((0, -1.1, 0, 1.1), (0, 1.1, -0.7, 0.3), (0, 1.1, 0.7, 0.3), (-0.6, -0.5, 0.6, -0.8)), ((-0.8, 1, 0.8, 1), (0.8, 1, -0.8, -1), (-0.8, -1, 0.8, -1), (0.8, -1, -0.8, 1)),
+         ((-0.8, 0.9, 0.8, 0.9), (-0.8, 0.9, -0.8, -0.1), (0, 0.9, 0, -1.1), (0.8, 0.9, 0.8, -0.1)), ((0, -1.1, 0, 0), (0, 0, -0.9, 0.9), (0, 0, 0.9, 0.9), (0, 0, 0, 1.1)))
+
+
+def scored(x, y, lines):
+    """(x, y)에서 정으로 판 금까지의 거리."""
+    far = np.full(x.shape, 9.0)
     for x0, y0, x1, y1 in lines:
-        a, c = np.array((x0, y0)) * 0.075, np.array((x1, y1)) * 0.075
-        m.append(beam((a[0], a[1], 0), (c[0], c[1], 0), 0.017, 0.012, "Iron", (0, 0, 1)).tint(0.30, 0.25, 0.20))
-    return m
+        a, d = np.array((x0, y0)) * 0.074, np.array((x1 - x0, y1 - y0)) * 0.074
+        t = np.clip(((x - a[0]) * d[0] + (y - a[1]) * d[1]) / (d @ d), 0, 1)
+        far = np.minimum(far, np.hypot(x - a[0] - t * d[0], y - a[1] - t * d[1]))
+    return far
 
 
 def keystone():
@@ -449,7 +462,28 @@ def keystone():
     fine = v.refine(fine, 0.07)
     ring_ = np.abs(np.hypot(fine.p[..., 0], fine.p[..., 2]).mean(1) - 0.56) < 0.25  # 손이 새겨진 데만 촘촘하게
     fine = join([fine[~ring_], v.refine(fine[ring_], 0.018)])
-    m = g.skinned(join([v.refine(low, 0.11), v.refine(rest, 0.11), v.refine(heart, 0.3)]), "Hewn")
+    rest = v.refine(rest, 0.11)
+    spots = [(math.radians(90 - 45 * (k + (k > 2))), lines) for k, lines in enumerate(MARKS)]  # 식구의 표는 위의 돌띠의 여섯 낯에 있다
+    local = lambda p, q: (p[..., 0] * math.sin(q) - p[..., 2] * math.cos(q), p[..., 1] - 1.135, p[..., 0] * math.cos(q) + p[..., 2] * math.sin(q))
+    near = np.zeros(len(rest.p), bool)
+    for q, _ in spots:
+        x, y, z = local(rest.p.mean(1), q)
+        near |= (np.abs(x) < 0.17) & (np.abs(y) < 0.14) & (z > 0.7)
+    m = g.skinned(join([v.refine(low, 0.11), rest[~near], v.refine(rest[near], 0.019), v.refine(heart, 0.3)]), "Hewn")
+    m.c = np.ones_like(m.c)
+    # 돌띠마다 켜와 빛깔이 다르다. 볕을 받은 데는 누렇고 비가 흐른 데는 검으며, 이끼가 둥글게 앉았다.
+    warm, damp, rust = (g.solid_noise(m.p * (1, k, 1), f, n) for k, f, n in ((1.0, 1.7, 11872), (0.25, 4.2, 11873), (1.0, 2.9, 11874)))
+    g.blend(m, v.ease(-0.1, 0.6, warm), (1.0, 0.80, 0.54))
+    g.blend(m, v.ease(0.05, 0.55, damp) * 0.75, (0.50, 0.48, 0.45))
+    g.blend(m, v.ease(0.30, 0.52, rust + 0.25 * g.solid_noise(m.p, 14.0, 11875)) * 0.8, (0.92, 0.72, 0.30))
+    g.blend(m, v.ease(0.36, 0.50, g.solid_noise(m.p, 3.6, 11876) + 0.2 * g.solid_noise(m.p, 17.0, 11877)) * 0.8, (0.52, 0.62, 0.40))
+    for q, lines in spots:
+        x, y, z = local(m.p, q)
+        far = np.where((z > 0.7) & (m.p[..., 1] < 1.24), scored(x, y, lines), 9.0) + 0.0025 * g.solid_noise(m.p, 40.0, 11878)
+        out = np.array((math.cos(q), 0, math.sin(q)))
+        m.p -= (0.013 * v.ease(0.017, 0.006, far))[..., None] * out
+        g.blend(m, v.ease(0.018, 0.009, far), (0.24, 0.20, 0.15))
+        g.blend(m, np.exp(-((far - 0.025) / 0.006) ** 2) * 0.6, (1.3, 1.25, 1.12))
     m.p += 0.012 * g.solid_noise(m.p, 2.4, 11860)[..., None] * m.n + 0.004 * g.solid_noise(m.p, 11.0, 11862)[..., None] * m.n
     fine = g.skinned(fine, "Hewn", turn=False)
     x, z = fine.p[..., 0], fine.p[..., 2]
@@ -467,6 +501,8 @@ def keystone():
     split = v.ease(0.016, 0.003, crack) * (x > 0.02)
     fine.p[..., 1] += -0.020 * cut_ - 0.09 * hole - 0.016 * split + 0.005 * g.solid_noise(fine.p, 9.0, 11864) * (1 - cut_)
     fine.c = np.ones_like(fine.c)
+    g.blend(fine, v.ease(-0.1, 0.6, g.solid_noise(fine.p, 1.7, 11872)) * 0.7, (1.0, 0.82, 0.58))
+    g.blend(fine, v.ease(0.34, 0.50, g.solid_noise(fine.p, 3.6, 11876) + 0.2 * g.solid_noise(fine.p, 17.0, 11877)) * 0.7, (0.56, 0.64, 0.42))
     g.blend(fine, cut_ * 0.9, (0.40, 0.31, 0.22))  # 손자국에는 때와 이끼가 앉았다
     g.blend(fine, edge * 0.8, (1.18, 1.14, 1.02))
     g.blend(fine, rim * 0.7, (0.55, 0.46, 0.34))
@@ -481,8 +517,6 @@ def keystone():
     m = g.aged(m, 11861, moss=0.22, far=0.6, rays=14, dark=0.35, streak=0.35).tint(1.0, 0.91, 0.75)
     m.c = np.clip(m.c, 0, 1)
     more = []
-    for k in range(6):  # 식구의 표는 위의 돌띠에, 아래의 돌띠에는 연장 자국만 있다
-        more += [q_.spin(7, "x").move(0, 1.02, 0.836).spin(45 * (k + (k > 2))) for q_ in marks(k)]
     for k in range(4):  # 두 돌띠를 잇는 놋쇠 꺾쇠
         bar = [beam((0, 0.32, 0.815), (0, 0.93, 0.905), 0.075, 0.022, "Brass", (0, 0, 1))] + [block(0.10, 0.075, 0.045, "Brass").move(0, y, z_) for y, z_ in ((0.34, 0.812), (0.91, 0.893))]
         more += [q_.spin(22.5 + 90 * k) for q_ in bar]
