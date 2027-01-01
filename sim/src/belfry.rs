@@ -17,6 +17,8 @@ use crate::rooms::Bot;
 use crate::roof::THICK;
 use crate::{Input, RADIUS, World};
 
+pub(crate) use crate::glass::cross;
+
 pub mod dial;
 pub mod drum;
 pub mod lodge;
@@ -224,15 +226,6 @@ fn landing(room: usize, door: [f32; 2]) -> (Vec3, Vec3) {
 /// 문의 번호. 앞의 넷은 다리 `n + 1`을 지난다.
 pub(crate) const LOOP: usize = 4;
 pub(crate) const LAST: usize = 5;
-
-/// 함께하는 사람이 모두 문 앞에 섰으면 둘을 함께 건넨다. 누르는 것은 없다.
-pub(crate) fn cross(w: &mut World, passage: usize) {
-    let (at, inward) = w.level.floor_mut().passages[passage].ends[0];
-    let near = |p: &crate::Player| { let off = p.pos - at; p.active() && off.dot(inward) < 1.7 && off.with_y(0.0).length() < 4.7 && (-0.5..2.5).contains(&off.y) };
-    if w.players.iter().flatten().all(near) {
-        w.go(crate::shop::Way::Passage(passage, 1), Vec3::INFINITY, -inward);
-    }
-}
 
 pub(crate) fn level() -> Level {
     let mut l = Level::rooms(Place::Belfry, &SPANS, SPANS[DIAL][1]);

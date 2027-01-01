@@ -321,3 +321,19 @@ fn lamps_stand_beside_the_road() {
         assert!(ground.is_some_and(|d| d.abs() < 0.3), "{at} {ground:?}");
     }
 }
+
+/// 짝이 가만히 있어도 문 앞에 선 사람이 잠깐 뒤에 함께 데리고 넘어간다.
+#[test]
+fn an_idle_partner_holds_no_door() {
+    for (camp, passage, idle) in [(0, PORCH), (2, SCALE), (3, DRUM), (5, LODGE), (7, LOOP), (RETURN, LAST)].into_iter().flat_map(|(c, p)| [(c, p, 0), (c, p, 1)]) {
+        let mut w = wake(&[0, 1], camp, 0.0);
+        // 첫 문은 둘이 함께 태엽을 놓아야, 셋째 문은 함께 나무를 두드려야 풀리고, 넷째 방의 우리는 서로 들어 주어야 든다.
+        let solved = |w: &World| match passage {
+            PORCH => w.level.group_on(porch::PAWL, w.tick),
+            DRUM => w.level.floor.as_ref().unwrap().belfry.drum.split > 0,
+            LODGE => w.players[1 - idle].as_ref().is_some_and(|p| lodge::caged(p.pos)),
+            _ => true,
+        };
+        assert!(crate::glass::tests::leaves_without(&mut w, passage, idle, solved), "{camp} {idle} {:?}", places(&w));
+    }
+}

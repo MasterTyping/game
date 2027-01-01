@@ -1,4 +1,4 @@
-//! 새 5층 "볕뉘의 첨탑". 설계는 `docs/REMAKE.md` 8장이다. 마당에 문이 놓일 때까지 `--place=Steeple`로만 연다.
+//! 새 5층 "볕뉘의 첨탑". 설계는 `docs/REMAKE.md` 8장이다. 우물 마당의 다섯째 발코니에서 든다.
 //!
 //! 짓다 만 남탑이다. 발치에 붙은 밥집에서 들어가, 탑 속의 기둥을 감아 오르고, 등을 걸어 둔 둥근 방을 지나, 밖의 비계로 첨탑을 감아 지붕에 이른다.
 //! 각은 `belfry`와 같다: 동쪽이 0도이고 북쪽으로 잰다(도). 빌려 온 `throne`의 것은 다르므로 `south`로만 바꾼다. 높이는 방마다 0에서 시작하고, 성에서의 높이는 `RISE`를 더한 것이다.
@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use glam::Vec3;
 
-use crate::glass::{at_door, on_level};
+use crate::glass::on_level;
 use crate::camera::{Shot, Way, nearest};
 use crate::castle::{Floor, Place};
 use crate::folk::Pose;
@@ -18,7 +18,7 @@ use crate::rooms::Bot;
 use crate::{Input, RADIUS, World};
 
 pub use crate::glass::beside;
-pub(crate) use crate::glass::{camp, curve, lane, line, rail, stop};
+pub(crate) use crate::glass::{PATIENCE, camp, curve, lane, line, rail, stop};
 pub(crate) use crate::keep::{along, around, begin, end, shell, shut};
 
 pub mod board;
@@ -45,8 +45,6 @@ pub const STAGE: usize = 4;
 pub const CATCH: [f32; 4] = [2.5, 2.2, 2.5, 2.5];
 /// 문이 길을 가로막은 폭의 반.
 const GATE: f32 = 3.4;
-/// 쉬는 짝을 기다리는 틱. 장치의 그림자가 나서는 때와 같다.
-pub(crate) const PATIENCE: u32 = crate::throne::ferry::REST;
 /// 걷는 사람의 등 뒤.
 pub const IN: Shot = Shot { back: 7.6, up: 3.4, ahead: 5.0, aim: 1.0, lens: 62.0, solid: true };
 
@@ -58,8 +56,6 @@ pub struct Works {
     pub hush: hush::Works,
     pub stage: stage::Works,
     pub duel: duel::Works,
-    /// 한 사람이 문 앞에 섰는데 짝이 멀리서 가만히 있은 틱.
-    waited: u32,
     /// 그림자가 서 있던 데. 길의 꺾인 데에서 건너뛰지 않고 따라간다.
     shadow: Option<Vec3>,
 }
@@ -274,20 +270,9 @@ fn shade(w: &mut World, feet: Vec3, facing: Vec3) {
     crate::keep::shade(w, feet, facing.with_y(0.0).normalize_or(Vec3::X), Pose::Walk);
 }
 
-/// 나가는 문. 방의 길을 모두 걸었고 둘이 문 앞에 모였으면 다음 방으로 간다. 짝이 가만히 있으면 잠깐 기다렸다 함께 데려간다.
+/// 나가는 문. 방의 길을 모두 걸어야 열린다.
 fn cross(w: &mut World, room: usize) {
-    if !w.level.group_on(room, w.tick) {
-        return;
-    }
-    let end = w.level.floor_mut().passages[room].ends[0];
-    let here = |p: &crate::Player| at_door(end, p);
-    let (any, held) = (w.players.iter().flatten().any(here), w.players.iter().flatten().all(|p| here(p) || p.active() && p.ground.is_some() && p.speed() < 0.5));
-    let waited = &mut w.level.floor_mut().steeple.waited;
-    *waited = if any && held { *waited + 1 } else { 0 };
-    if *waited > PATIENCE {
-        *waited = 0;
-        w.go(crate::shop::Way::Passage(room, 1), Vec3::INFINITY, -end.1);
-    } else {
+    if w.level.group_on(room, w.tick) {
         crate::glass::cross(w, room);
     }
 }

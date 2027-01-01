@@ -1052,13 +1052,22 @@ impl World {
         let ready = self.level.floor.as_ref().is_none_or(|f| !matches!(f.place, Place::Hub | Place::Shop | Place::Well) && f.boss.as_ref().is_none_or(|b| b.hp <= 0.0 && f.signed));
         // 받은 상을 읽기 전에 완주 판이 가리지 않게 한다.
         let ready = ready && !self.notices.iter().any(|n| matches!(n.event, Event::Prize(..)));
+        let here = |p: &Player| p.active() && self.level.progress(p.pos) >= end;
+        let people = || self.players.iter().flatten();
+        // 새 층에서는 끝에 닿은 사람이 가만히 있는 짝을 오래 기다리지 않는다.
+        let held = self.place().remade() && people().any(here) && people().all(|p| here(p) || glass::resting(p));
+        let waited = self.level.floor.as_ref().map_or(0, |f| if held { f.waited + 1 } else { 0 });
+        let all = people().all(here) || waited > glass::PATIENCE;
+        if let Some(floor) = &mut self.level.floor {
+            floor.waited = waited;
+        }
         let arrived = match self.level.floor.as_ref().and_then(|f| f.last) {
             Some(bell) => self.level.group_on(bell, self.tick),
             // 옥좌의 마지막 문은 가만히 서야 열린다.
             None if self.place() == Place::Throne => self.level.floor.as_ref().is_some_and(|f| f.throne.still >= throne::spire::HUSH),
             // 옛 성은 두레박이 사람을 싣고 올라야 끝난다.
             None if self.place() == Place::Keep => self.level.floor.as_ref().is_some_and(|f| f.fort.foot.lift >= 1.0),
-            None => self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end) || self.level.floor.as_ref().is_some_and(|f| f.steeple.stage.waited > steeple::PATIENCE),
+            None => all || self.level.floor.as_ref().is_some_and(|f| f.steeple.stage.waited > steeple::PATIENCE),
         };
         // 출구에 선 채로 보스를 이기면, 진 보스의 말이 끝난 뒤에 층을 마친다. 그러지 않으면 마지막 대화가 사라진다.
         if ready && self.finished.is_none() && self.talk.is_none() && arrived {

@@ -667,3 +667,12 @@ fn leaping_off_the_road_gains_nothing() {
     assert!(skipped.iter().all(|&s| s < 45.0), "{skipped:?}");
     assert!(bad.is_empty(), "{} {:?}", bad.len(), &bad[..bad.len().min(40)]);
 }
+
+/// 짝이 가만히 있어도 문 앞에 선 사람이 잠깐 뒤에 함께 데리고 넘어간다.
+#[test]
+fn an_idle_partner_holds_no_door() {
+    for (room, idle) in (0..FOOT).flat_map(|room| [(room, 0), (room, 1)]) {
+        let mut w = wake(&[0, 1], FIRST[room], 0.0);
+        assert!(crate::glass::tests::leaves_without(&mut w, room, idle, |_| true), "{room} {idle} {:?}", places(&w));
+    }
+}

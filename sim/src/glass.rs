@@ -196,12 +196,26 @@ pub(crate) fn stairs(l: &mut Level, room: usize, lines: &'static [[Vec<Vec3>; 2]
 pub(crate) const LOOP: usize = 4;
 pub(crate) const LAST: usize = 5;
 
-/// 함께하는 사람이 모두 문 앞에 섰으면 둘을 함께 건넨다. 누르는 것은 없다.
+/// 쉬는 짝을 기다리는 틱. 장치의 그림자가 나서는 때와 같다.
+pub(crate) const PATIENCE: u32 = crate::throne::ferry::REST;
+
+/// 2층부터 5층까지 방의 나가는 문. 함께하는 사람이 모두 문 앞에 섰으면 둘을 함께 건넨다. 누르는 것은 없다.
+/// 한 사람이 섰는데 짝이 멀리서 가만히 있으면 잠깐 기다렸다 함께 데려간다. 걸어오는 짝은 기다린다.
 pub(crate) fn cross(w: &mut World, passage: usize) {
-    let end = w.level.floor_mut().passages[passage].ends[0];
-    if w.players.iter().flatten().all(|p| at_door(end, p)) {
+    let door = &mut w.level.floor_mut().passages[passage];
+    let end = door.ends[0];
+    let here = |p: &crate::Player| at_door(end, p);
+    let people = || w.players.iter().flatten();
+    door.waited = if people().any(here) && people().all(|p| here(p) || resting(p)) { door.waited + 1 } else { 0 };
+    if door.waited > PATIENCE || people().all(here) {
+        door.waited = 0;
         w.go(crate::shop::Way::Passage(passage, 1), Vec3::INFINITY, -end.1);
     }
+}
+
+/// 땅에 가만히 서 있는 사람인지.
+pub(crate) fn resting(p: &crate::Player) -> bool {
+    p.active() && p.ground.is_some() && p.speed() < 0.5
 }
 
 /// 나가는 문 앞에 선 사람인지.

@@ -40,7 +40,7 @@ pub struct Works {
 /// 갈고리를 배우는 구슬의 스위치 번호.
 const ORB: usize = 0;
 /// 멈춤쇠의 스위치 번호. 빠지면 종이 내려앉는다.
-const PAWL: usize = 1;
+pub(super) const PAWL: usize = 1;
 /// 눕힌 계단을 다 세우는 틱과, 종이 다 내려앉는 틱.
 pub const FOLD: u32 = 120;
 pub const SINK: u32 = 210;
