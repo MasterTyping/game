@@ -61,6 +61,8 @@ pub struct Works {
     /// 상마다 널이 끊긴 데를 막은 줄의 상자와, 줄이 걸린 거리. 다 이어졌으면 `None`이다.
     ropes: [usize; 2],
     pub edge: [Option<f32>; 2],
+    /// 덜 놓인 널에 올라앉은 틱.
+    perched: [u32; 2],
 }
 
 /// 가운데 선에서 잰 거리 `s`에서, `side`(0이면 1P, 1이면 2P)의 상 위의 자리. `by`는 상의 가운데에서 가는 쪽의 왼손으로 비킨 만큼이다.
@@ -228,7 +230,7 @@ pub(crate) fn level(l: &mut Level) {
         l.floor_mut().throne.lanes.push(Lane { parts, ferry: Some(Ferry { set, rope, far: 0.0, aboard: false }), ..lane });
     }
     let ropes = [0, 1].map(|_| l.wall(v(-0.1, SUNKEN, -WIDE / 2.0), v(0.1, SUNKEN + ROPE, WIDE / 2.0), Look::Unseen));
-    l.floor_mut().steeple.board = Works { ropes, edge: [None; 2] };
+    l.floor_mut().steeple.board = Works { ropes, edge: [None; 2], perched: [0; 2] };
     // 두 사람과 두 상이 늘 한 화면에 있어야 내 걸음이 무엇을 움직이는지 안다.
     let shot = Shot { back: 11.5, up: 6.6, ahead: 6.5, aim: 0.4, lens: 60.0, solid: false };
     l.both(v(west - 1.0, DEEP, -WALL), v(east + 1.0, 60.0, WALL), View::Chase { way: Way::Road(&CENTER), shot });
@@ -264,6 +266,7 @@ pub(crate) fn step(w: &mut World) {
     }
     crate::throne::steps::step(w);
     fence(w);
+    fetch(w);
     if w.solo() && let Some(p) = w.players.iter().position(Option::is_some) {
         let side = w.players[p].as_ref().map_or(p, |q| table(p, q.pos));
         let floor = w.level.floor.as_ref().expect("첨탑이다");
@@ -279,9 +282,7 @@ pub(crate) fn step(w: &mut World) {
         };
         super::shade(w, feet, dir);
     }
-    if fed(w) {
-        cross(w, BOARD);
-    }
+    cross(w, BOARD);
 }
 
 /// 널이 끊긴 데마다 줄 하나가 걸려 있다. 앞만 누르는 사람이 허공으로 걸어 나가지 않고, 눕는 널에 깔리지도 않는다. 뛰어넘을 수는 있다.
@@ -316,6 +317,27 @@ fn fence(w: &mut World) {
     }
 }
 
+/// 줄을 뛰어넘어 세워 둔 널에 올라앉은 사람을 데려온다. 거기서는 앞을 눌러도 널을 타고 오르내릴 뿐이다.
+fn fetch(w: &mut World) {
+    let (solo, edge) = (w.solo(), w.level.floor_mut().steeple.board.edge);
+    // 널이 끊긴 데에 걸친 자리면 그 앞의 성한 자리.
+    let back = |p: Vec3| (0..2).find_map(|side| {
+        let (s, by) = measure(side, p);
+        edge[side].filter(|e| (e - 0.9..e + CELL).contains(&s) && by.abs() < WIDE / 2.0 + 0.5).map(|e| at(side, e - 2.0, 0.0) + Vec3::Y * RADIUS)
+    });
+    for i in 0..2 {
+        let Some(p) = &mut w.players[i] else { continue };
+        let over = p.active() && back(p.pos).is_some();
+        // 세워 둔 널을 디뎠어도 거기로 돌려보내지 않는다.
+        p.safe = back(p.safe).unwrap_or(p.safe);
+        let perched = &mut w.level.floor.as_mut().expect("첨탑이다").steeple.board.perched[i];
+        *perched = if over { *perched + 1 } else { 0 };
+        if *perched > super::PATIENCE {
+            p.catch(solo);
+        }
+    }
+}
+
 /// `i`가 선 상. 짝의 상에 올라섰으면 그 상이고, 둑에서는 제 상이다.
 fn table(i: usize, feet: Vec3) -> usize {
     let on = |n: usize| { let (s, by) = measure(n, feet); (0.0..LONG).contains(&s) && by.abs() < WIDE / 2.0 };
@@ -325,6 +347,10 @@ fn table(i: usize, feet: Vec3) -> usize {
 /// 제 상을 걷고, 앞이 비었으면 서서 기다린다. 걷지 않고 지나친 데가 있으면 되돌아간다.
 pub(super) fn bot(b: &Bot) -> Option<Input> {
     let (w, feet) = (b.w, b.feet());
+    // 화덕의 어깨에 올라섰으면 먼저 내려선다.
+    if feet.y > 1.0 {
+        return Some(b.walk(feet + super::heading(w, b.i)? * 4.0));
+    }
     let side = table(b.i, feet);
     let (s, _) = measure(side, feet);
     let lanes = &w.level.floor.as_ref()?.throne.lanes;
@@ -440,6 +466,31 @@ mod tests {
             assert!(run(&mut w, 60 * 60, |_, _| super::super::forward(), over), "{who:?} {:?} {:?}", places(&w), lanes(&w));
             assert_eq!(w.falls, 0, "{who:?}");
             println!("{who:?} {}틱", w.time());
+        }
+    }
+
+    /// 둘이 옆으로 벗어나 섞인 뒤에도, 줄을 뛰어넘어 세워 둔 널에 올라앉은 뒤에도 앞만 누르면 문 앞까지 간다.
+    #[test]
+    fn forward_alone_mends_a_bad_start() {
+        use glam::Vec2;
+        for (side, hold) in [Vec2::NEG_X, Vec2::X].into_iter().flat_map(|s| [60, 120, 180, 240].map(|t| (s, t))) {
+            let mut w = wake(&[0, 1], 0, 0.0);
+            w.reveal = None;
+            (0..hold).for_each(|_| w.step([Input { stick: side, ..Input::IDLE }; 2]));
+            assert!(run(&mut w, 60 * 60, |_, _| super::super::forward(), over), "{side} {hold} {:?} {:?}", places(&w), lanes(&w));
+        }
+        for (me, k, press) in [(1, 0.0, Vec2::NEG_Y), (1, 0.0, Vec2::X), (0, 0.0, Vec2::NEG_Y)] {
+            let mut w = wake(&[me], 0, 0.0);
+            (0..300).for_each(|_| w.step([w.bot(0), w.bot(1)]));
+            let way = Quat::from_rotation_y(k) * Vec3::X;
+            for t in 0..80 {
+                let p = w.players[me].as_ref().unwrap();
+                let mut input = Bot::new(&w, me, p).walk(p.pos + way * 8.0);
+                (input.jump, input.dash) = ((4..16).contains(&t) || (26..38).contains(&t), t == 48);
+                w.step([input; 2]);
+            }
+            (0..60).for_each(|_| w.step([Input { stick: press, ..Input::IDLE }; 2]));
+            assert!(run(&mut w, 60 * 60, |_, _| super::super::forward(), over), "{me} {press} {:?} {:?}", places(&w), lanes(&w));
         }
     }
 

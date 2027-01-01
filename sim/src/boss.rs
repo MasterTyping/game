@@ -800,7 +800,7 @@ impl World {
                 Place::Keep if dazed > 0 => duel::slump(&mut boss),
                 Place::Belfry if dazed > 0 => dial::slump(&mut boss, &mut arena),
                 Place::Throne => throne::attack(&mut boss, &mut arena, &throne::PHASES),
-                Place::Steeple => throne::attack(&mut boss, &mut arena, &crate::steeple::duel::PHASES),
+                Place::Steeple => crate::steeple::duel::attack(&mut boss, &mut arena),
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),

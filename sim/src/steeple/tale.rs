@@ -68,7 +68,8 @@ pub(crate) const CAUGHT: &[Line] = &[say(One, "잡았나."), say(Two, "잡았다
 /// 놀이를 멈추지 않는 외침.
 const PLANK: &[Line] = &[wonder(One, "내 앞은 안 나오는데."), say(Two, "제 상은 제가 못 편다. 네 앞은 내가 편다.")];
 const RAFTS: [&[Line]; 2] = [&[say(One, "타라. 이번엔 내가 걷는다.")], &[say(Two, "내 차례다. 타.")]];
-const FOLDS: &[Line] = &[say(Byeotnwi, "뒤는 접힌다. 돌아올 때는 내가 놓아 주마.")];
+/// 계단의 첫 칸이 접힐 때 `stair`가 부른다.
+pub(crate) const FOLDS: &[Line] = &[say(Byeotnwi, "뒤는 접힌다. 돌아올 때는 내가 놓아 주마.")];
 const HEART: &[Line] = &[tease(Two, "아까 화냈다. 아직 난다."), say(One, "안다.")];
 const SWAPPED: &[Line] = &[tease(Two, "네 계단 삐걱거린다."), say(One, "안 떨어진다. 내가 놓았다.")];
 /// 쇠판에 선 사람이 짝을 보낸다. 쇠판을 짓는 갈래가 부른다.
@@ -111,10 +112,6 @@ pub(crate) fn step(w: &mut World) {
         }
         STAIR => {
             let high = |f: Vec3| f.y;
-            // shortcut: 뒤의 계단이 물러나는 것은 방을 짓는 갈래가 잇는다, 그때 첫 칸이 접히는 틱으로 옮긴다
-            if any(&|f| high(f) > 2.5) {
-                call(w, FOLDS);
-            }
             if any(&|f| (high(f) - stair::HEART).abs() < 0.5 && super::polar(STAIR, f)[0] < 6.0) {
                 call(w, HEART);
             }

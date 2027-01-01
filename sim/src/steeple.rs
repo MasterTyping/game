@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use glam::Vec3;
 
-use crate::glass::on_level;
+use crate::glass::{at_door, on_level};
 use crate::camera::{Shot, Way, nearest};
 use crate::castle::{Floor, Place};
 use crate::folk::Pose;
@@ -18,7 +18,7 @@ use crate::rooms::Bot;
 use crate::{Input, RADIUS, World};
 
 pub use crate::glass::beside;
-pub(crate) use crate::glass::{camp, cross, curve, lane, line, rail, stop};
+pub(crate) use crate::glass::{camp, curve, lane, line, rail, stop};
 pub(crate) use crate::keep::{along, around, begin, end, shell, shut};
 
 pub mod board;
@@ -45,6 +45,8 @@ pub const STAGE: usize = 4;
 pub const CATCH: [f32; 4] = [2.5, 2.2, 2.5, 2.5];
 /// 문이 길을 가로막은 폭의 반.
 const GATE: f32 = 3.4;
+/// 쉬는 짝을 기다리는 틱. 장치의 그림자가 나서는 때와 같다.
+pub(crate) const PATIENCE: u32 = crate::throne::ferry::REST;
 /// 걷는 사람의 등 뒤.
 pub const IN: Shot = Shot { back: 7.6, up: 3.4, ahead: 5.0, aim: 1.0, lens: 62.0, solid: true };
 
@@ -56,6 +58,10 @@ pub struct Works {
     pub hush: hush::Works,
     pub stage: stage::Works,
     pub duel: duel::Works,
+    /// 한 사람이 문 앞에 섰는데 짝이 멀리서 가만히 있은 틱.
+    waited: u32,
+    /// 그림자가 서 있던 데. 길의 꺾인 데에서 건너뛰지 않고 따라간다.
+    shadow: Option<Vec3>,
 }
 
 /// 이정표를 저장하는 번호의 차례로 잇는다: 밥상 0 1, 계단 2 3 4, 등의 방 5 6, 바깥 나선 7. 무대의 8은 `stage::level`이 적는다. 저장되므로 늘리거나 옮기지 않는다.
@@ -261,16 +267,56 @@ pub fn goal(room: usize) -> Option<Vec3> {
 
 /// 혼자일 때 옅게 비치는 짝. 길의 `s`에서 `next`를 보고 걷는다.
 fn shade(w: &mut World, feet: Vec3, facing: Vec3) {
+    let was = &mut w.level.floor_mut().steeple.shadow;
+    // 방을 옮겼으면 그 자리에서 나타난다.
+    let feet = was.filter(|at| at.distance(feet) < 8.0).map_or(feet, |at| at + (feet - at).clamp_length_max(0.35));
+    *was = Some(feet);
     crate::keep::shade(w, feet, facing.with_y(0.0).normalize_or(Vec3::X), Pose::Walk);
 }
 
-/// 장치가 없는 데에서 그림자는 사람의 곁을 한 걸음 뒤에서 걷는다.
+/// 나가는 문. 방의 길을 모두 걸었고 둘이 문 앞에 모였으면 다음 방으로 간다. 짝이 가만히 있으면 잠깐 기다렸다 함께 데려간다.
+fn cross(w: &mut World, room: usize) {
+    if !w.level.group_on(room, w.tick) {
+        return;
+    }
+    let end = w.level.floor_mut().passages[room].ends[0];
+    let here = |p: &crate::Player| at_door(end, p);
+    let (any, held) = (w.players.iter().flatten().any(here), w.players.iter().flatten().all(|p| here(p) || p.active() && p.ground.is_some() && p.speed() < 0.5));
+    let waited = &mut w.level.floor_mut().steeple.waited;
+    *waited = if any && held { *waited + 1 } else { 0 };
+    if *waited > PATIENCE {
+        *waited = 0;
+        w.go(crate::shop::Way::Passage(room, 1), Vec3::INFINITY, -end.1);
+    } else {
+        crate::glass::cross(w, room);
+    }
+}
+
+/// 장치가 없는 데에서 그림자는 짝의 길을 사람과 같은 만큼 가서, 한 걸음 앞의 곁에 선다. 화면과 사람 사이에 들지 않는다.
 fn beside_me(w: &mut World, room: usize) {
     let Some(i) = w.players.iter().position(|p| p.as_ref().is_some_and(|p| p.active() && p.ground.is_some())) else { return };
-    let (Some(p), Some(road)) = (&w.players[i], own(room, 1 - i, w.players[i].as_ref().map_or(Vec3::ZERO, |p| p.pos))) else { return };
-    let (_, near) = nearest(road, p.pos - Vec3::Y * RADIUS);
-    let dir = Way::Road(road).dir(near, p.facing);
-    shade(w, near + dir.cross(Vec3::Y) * [-0.8, 0.8][1 - i] - dir, dir);
+    let (Some(p), lines) = (&w.players[i], roads(room)) else { return };
+    let [mine, other] = [i, 1 - i].map(|i| &lines[i % lines.len()][0]);
+    let long = |road: &[Vec3]| road.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
+    let (n, near) = nearest(mine, p.pos - Vec3::Y * RADIUS);
+    let gone = (long(&mine[..=n]) + mine[n].distance(near)) / long(mine);
+    let (at, dir) = walk(other, gone * long(other) + 1.6);
+    let at = at + dir.with_y(0.0).normalize_or_zero().cross(Vec3::Y) * [-0.8, 0.8][1 - i];
+    // 층계에서는 디딤판에 발을 댄다.
+    let feet = w.level.ground_below(at + Vec3::Y * 0.9).filter(|g| g.dist < 1.8).map_or(at, |g| at + Vec3::Y * (0.9 - g.dist));
+    shade(w, feet, dir);
+}
+
+/// 길을 `s`만큼 간 자리와 가는 쪽.
+fn walk(road: &[Vec3], mut s: f32) -> (Vec3, Vec3) {
+    for p in road.windows(2) {
+        let leg = p[0].distance(p[1]);
+        if s <= leg && leg > 0.0 {
+            return (p[0].lerp(p[1], s / leg), p[1] - p[0]);
+        }
+        s -= leg;
+    }
+    (road[road.len() - 1], road[road.len() - 1] - road[road.len() - 2])
 }
 
 #[cfg(test)]

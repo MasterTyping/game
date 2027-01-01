@@ -198,11 +198,16 @@ pub(crate) const LAST: usize = 5;
 
 /// 함께하는 사람이 모두 문 앞에 섰으면 둘을 함께 건넨다. 누르는 것은 없다.
 pub(crate) fn cross(w: &mut World, passage: usize) {
-    let (at, inward) = w.level.floor_mut().passages[passage].ends[0];
-    let near = |p: &crate::Player| { let off = p.pos - at; p.active() && off.dot(inward) < 1.7 && off.with_y(0.0).length() < 4.7 && (-0.5..2.5).contains(&off.y) };
-    if w.players.iter().flatten().all(near) {
-        w.go(crate::shop::Way::Passage(passage, 1), Vec3::INFINITY, -inward);
+    let end = w.level.floor_mut().passages[passage].ends[0];
+    if w.players.iter().flatten().all(|p| at_door(end, p)) {
+        w.go(crate::shop::Way::Passage(passage, 1), Vec3::INFINITY, -end.1);
     }
+}
+
+/// 나가는 문 앞에 선 사람인지.
+pub(crate) fn at_door((at, inward): (Vec3, Vec3), p: &crate::Player) -> bool {
+    let off = p.pos - at;
+    p.active() && off.dot(inward) < 1.7 && off.with_y(0.0).length() < 4.7 && (-0.5..2.5).contains(&off.y)
 }
 
 /// 장미창 방 바깥의 허공까지 떨어진 사람을 받는다. 무대는 이보다 동쪽이다.

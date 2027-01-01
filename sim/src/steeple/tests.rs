@@ -126,27 +126,27 @@ fn every_camp_leads_on() {
 #[test]
 fn forward_alone_reaches_every_door() {
     std::thread::scope(|all| (0..CAMPS - 1).step_by(3).for_each(|first| drop(all.spawn(move || {
-        for (camp, off, calm) in (first..(first + 3).min(CAMPS - 1)).flat_map(|c| [(c, 0.0, false), (c, -1.5, false), (c, 1.5, false), (c, 0.0, true)]) {
-            let mut w = wake(&[0], camp, off);
+        for (camp, off, calm, me) in (first..(first + 3).min(CAMPS - 1)).flat_map(|c| [(c, 0.0, false, 0), (c, -1.5, false, 0), (c, 1.5, false, 0), (c, 0.0, true, 0), (c, 0.0, false, 1)]) {
+            let mut w = wake(&[me], camp, off);
             w.calm = calm;
             w.reveal = None;
             let home = w.room();
-            let what = format!("이정표 {camp} {off} {calm}");
+            let what = format!("이정표 {camp} {off} {calm} {me}");
             let (mut all, mut hidden, mut run) = (0, 0, 0);
             let (mut turned, mut moved) = ((0f32, vec![]), (0f32, vec![]));
             while w.room() == home {
-                w.step([forward(), Input::IDLE]);
-                let p = w.players[0].as_ref().unwrap();
+                w.step([forward(); 2]);
+                let p = w.players[me].as_ref().unwrap();
                 assert!(p.active() && w.time() < 60 * 60, "{what} {:?}", places(&w));
                 if w.paused() || w.fade.is_some() {
                     continue;
                 }
-                let (new, old) = (w.cameras[0].pose(), w.prev_cameras[0].pose());
+                let (new, old) = (w.cameras[me].pose(), w.prev_cameras[me].pose());
                 let (t, m) = ((new.target - new.eye).angle_between(old.target - old.eye), new.eye.distance(old.eye));
                 if t > turned.0 { turned = (t, places(&w)) }
                 if m > moved.0 { moved = (m, places(&w)) }
                 all += 1;
-                if let Some(at) = hides(&w, 0) {
+                if let Some(at) = hides(&w, me) {
                     (hidden, run) = (hidden + 1, run + 1);
                     assert!(run <= 20, "{what} {:?} 눈 {} {at}에 가렸다", places(&w), new.eye);
                 } else {
@@ -155,7 +155,7 @@ fn forward_alone_reaches_every_door() {
             }
             println!("{what}: {all}틱, 가림 {hidden}, 돎 {:.3}, 눈 {:.2}", turned.0, moved.0);
             assert_eq!(w.falls, 0, "{what}");
-            assert!(turned.0 < 0.085, "{what} {turned:?}");
+            assert!(turned.0 < 0.08, "{what} {turned:?}");
             assert!(moved.0 < 1.5, "{what} {moved:?}");
             assert!(hidden * 100 <= all * 3, "{what} {hidden}/{all}");
         }
@@ -219,6 +219,15 @@ fn partner_may_join_or_leave() {
             w.leave(first);
             assert!(finish(&mut w), "{camp} {first} {:?}", places(&w));
         }
+    }
+}
+
+/// 짝이 가만히 있어도 문 앞에 선 사람이 잠깐 뒤에 함께 데리고 넘어간다. 걷는 짝은 기다린다.
+#[test]
+fn an_idle_partner_holds_no_door() {
+    for (room, idle) in (0..STAGE).flat_map(|room| [(room, 0), (room, 1)]) {
+        let mut w = wake(&[0, 1], FIRST[room], 0.0);
+        assert!(run(&mut w, 60 * 60, |w, i| if i == idle { Input::IDLE } else { w.bot(i) }, |w| w.room() != Some(room)), "{room} {idle} {:?}", places(&w));
     }
 }
 

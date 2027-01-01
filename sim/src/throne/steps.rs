@@ -55,6 +55,8 @@ const NEAR: f32 = 2.0;
 const SPILL: f32 = 6.0;
 /// 길의 끝에서 이만큼 앞까지만 걸으면 다 걸은 것이다.
 const END: f32 = 1.0;
+/// 나란히 휜 두 상에서는 널이 끊긴 데를 막은 줄 앞에 선 것도 다 걸은 것이다.
+const ROPED: f32 = 1.5;
 /// 길을 떠난 뒤 그대로 있는 틱: 둘일 때와 혼자일 때. 그 뒤에는 이만큼(m/틱)씩 풀린다.
 const HOLD: [u32; 2] = [120, 600];
 const EBB: f32 = CELL / 180.0;
@@ -98,8 +100,8 @@ pub struct Lane {
     pub raft: Option<Raft>,
     /// 탈 사람이 오를 때까지 기다렸다가, 길을 다 걸은 만큼 그를 건네주는 판. `raft` 대신이다.
     pub ferry: Option<ferry::Ferry>,
-    /// 다 놓인 조각을 벌에서 풀지 않는다. 뒤에 다시 걷을 계단이다.
-    pub folds: bool,
+    /// 뒤에 다시 걷을 계단이면, 다 걸은 뒤 조각이 머물 값이다(1이면 놓인 채, 0이면 걷힌 채). 벌에서 풀지 않아 값을 바꾸면 따라 움직인다. `None`이면 굳는다.
+    pub folds: Option<f32>,
     /// 주인이 잇따라 걷는 길에서 몇째인지. 있으면 짝이 없을 때 메아리가 이 길을 걷는다.
     pub rank: Option<usize>,
     /// 다 걸으면 켜지는 스위치의 자리.
@@ -151,7 +153,7 @@ impl Coil {
 impl Lane {
     /// 아직 아무도 걷지 않은 길. 놓을 것과 박힌 데는 지은 뒤에 적는다.
     pub(crate) fn new(owner: usize, from: Vec3, way: Vec3, long: f32, switch: usize) -> Self {
-        Self { owner, from, way, long, coil: None, under: vec![], parts: vec![], raft: None, ferry: None, folds: false, rank: None, switch, lit: 0.0, idle: 0, lead: None }
+        Self { owner, from, way, long, coil: None, under: vec![], parts: vec![], raft: None, ferry: None, folds: None, rank: None, switch, lit: 0.0, idle: 0, lead: None }
     }
 
     /// 길의 처음에서 `far`만큼 간 자리와 그쪽을 보는 각도.
@@ -187,7 +189,8 @@ impl Lane {
         // 휘어 나란한 두 상에서는 앞만 눌러도 걷도록 상의 폭이 모두 길이다.
         let wide = if self.curved() { WIDE } else { LANE };
         let on = if p.ground.is_some() { up.abs() < 0.4 && side < wide / 2.0 } else { (-0.4..sky).contains(&up) && side < WIDE / 2.0 };
-        let at = if far > self.long - END { self.long } else if far < END && self.raft.is_some() { 0.0 } else { far.max(0.0) };
+        let end = if self.curved() { ROPED } else { END };
+        let at = if far > self.long - end { self.long } else if far < END && self.raft.is_some() { 0.0 } else { far.max(0.0) };
         (p.active() && on && self.laid(far, sets) && (-SPILL..=self.long + SPILL).contains(&far)).then_some(at)
     }
 
@@ -236,14 +239,20 @@ pub(crate) fn step(w: &mut World) {
     let mut lanes = std::mem::take(&mut works.lanes);
     let rest = away;
     let (who, away) = seats(w, &lanes, away);
+    // 오래 멎은 사람이 걷지 않고 뛰어 지나친 길. 그의 그림자가 대신 걷는다. 그러지 않으면 앞만 누르는 사람이 줄 앞에서 영영 기다린다.
+    let skipped = |lane: &Lane| lane.curved() && (0..2).any(|i| rest[i] && w.players[i].as_ref().is_some_and(|p| lanes.iter().any(|l| l.curved() && l.owner == lane.owner && l.rank >= lane.rank && {
+        let (far, by, _) = l.measure(p.pos);
+        by < WIDE / 2.0 && (if l.rank == lane.rank { lane.lit + 0.5 } else { 0.0 }..l.long * 4.0).contains(&far)
+    })));
     // 이번 틱에 메아리가 가도 되는 데. 앞의 길이 끝났으면 같은 차례의 길을 걷는 사람보다 조금 앞서 간다.
     let bound: Vec<Option<f32>> = lanes.iter().map(|lane| {
         // 혼자면 첫 칸도 함께 걸어, 첫걸음부터 제 앞의 계단이 놓인다.
-        let rank = lane.rank.filter(|&n| solo || n > 0 && echo[lane.owner] || away[lane.owner])?;
+        let skipped = skipped(lane);
+        let rank = lane.rank.filter(|&n| solo || n > 0 && echo[lane.owner] || away[lane.owner] || skipped)?;
         let group = |l: &Lane| w.level.switches[l.switch].group;
         let find = |owner: usize, rank: usize| lanes.iter().find(|l| l.owner == owner && l.rank == Some(rank) && group(l) == group(lane)).expect("두 사람의 길은 칸마다 짝을 이룬다");
         let mate = find(1 - lane.owner, rank);
-        ((rank == 0 || find(lane.owner, rank - 1).done(w)) && (mate.done(w) || mate.lead.is_some())).then_some(if mate.done(w) { lane.long } else { mate.lit + AHEAD })
+        ((rank == 0 || find(lane.owner, rank - 1).done(w)) && (skipped || mate.done(w) || mate.lead.is_some())).then_some(if skipped || mate.done(w) { lane.long } else { mate.lit + AHEAD })
     }).collect();
     for (lane, bound) in lanes.iter_mut().zip(bound) {
         if lane.done(w) {
@@ -348,10 +357,10 @@ fn settle(w: &mut World, lane: &Lane, first: bool) {
     }
     let mut there = lane.ferry.as_ref().is_none_or(|f| f.dock(w, speed(CROSS * 2)));
     for &(n, ..) in &lane.parts {
-        there &= bring(w, lane.owner, n, 1.0, speed(COME));
+        there &= bring(w, lane.owner, n, lane.folds.unwrap_or(1.0), speed(COME));
     }
     // 다시는 움직이지 않으니 벌에서 푼다. 그래야 떨어진 사람이 돌아올 단단한 바닥이 된다.
-    for n in lane.parts.iter().map(|p| p.0).chain(lane.raft.as_ref().map(|r| r.set)).chain(lane.ferry.as_ref().map(|f| f.set)).filter(|_| !lane.folds) {
+    for n in lane.parts.iter().map(|p| p.0).chain(lane.raft.as_ref().map(|r| r.set)).chain(lane.ferry.as_ref().map(|f| f.set)).filter(|_| lane.folds.is_none()) {
         let set = &mut w.level.floor_mut().sets[n];
         if there && set.value == set.was {
             set.blocks.clear();

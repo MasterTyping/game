@@ -144,43 +144,66 @@ static LANDINGS: Lines = Lines::new(|| LINES.iter().map(|[road, _]| line(road.it
 
 pub(crate) fn step(w: &mut World) {
     crate::throne::steps::step(w);
-    if w.solo() && let Some(me) = w.players.iter().position(|p| p.is_some()) && let Some(p) = w.players[me].as_ref() {
-        // 짝은 기둥의 건너편에서 같은 높이를 오른다.
-        let feet = p.pos - Vec3::Y * crate::RADIUS;
-        let (mine, other) = (&LINES[me][0], &LINES[1 - me][0]);
-        let long = |road: &[Vec3]| road.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
-        let (n, near) = crate::camera::nearest(mine, feet);
-        let gone = (long(&mine[..=n]) + mine[n].distance(near)) / long(mine);
-        let (at, dir) = walk(other, gone * long(other));
-        super::shade(w, at, dir);
+    // 짝은 기둥의 건너편에서 같은 높이를 오른다.
+    super::beside_me(w, STAIR);
+    // shortcut: 뒤의 계단은 아직 접히지 않는다, 계단을 짓는 갈래가 첫 칸이 접히는 틱으로 이 말을 옮긴다
+    if w.players.iter().flatten().any(|p| p.ground.is_some() && p.pos.y > 3.0) {
+        crate::keep::tale::call(w, super::tale::FOLDS);
     }
     cross(w, STAIR);
 }
 
 /// 계단 밖의 마루에 내려선 사람이 첫 단의 발치로 돌아가는 쪽. 오르는 계단의 옆구리를 밀지 않게 계단 밖으로 돌아간다.
 pub(super) fn back(road: &[Vec3], feet: Vec3) -> Option<Vec3> {
-    let flat = road.iter().take_while(|p| p.y < 0.05).count();
-    let (_, near) = crate::camera::nearest(&road[..flat], feet);
-    if feet.y > 0.3 || flat == road.len() || near.distance(feet) < 1.5 || crate::glass::on_level(road, feet).0 < 1.2 {
+    let flat = &road[..road.iter().take_while(|p| p.y < 0.05).count()];
+    let (n, near) = crate::camera::nearest(flat, feet);
+    if feet.y > 0.05 || flat.len() == road.len() || near.distance(feet) < 0.5 || crate::glass::on_level(road, feet).0 < 0.5 {
         return None;
     }
     let ([r, a], [_, b]) = (polar(STAIR, feet), polar(STAIR, near));
     let turn = (b - a + 180.0).rem_euclid(360.0) - 180.0;
     if turn.abs() < 12.0 {
-        return (near - feet).with_y(0.0).try_normalize();
+        // 멀리 겨누면 모퉁이를 질러 층계의 옆구리로 든다. 한 걸음 앞만 겨눈다.
+        let ahead = flat[n + 1..].iter().find(|p| p.distance(near) > 1.0).unwrap_or(&flat[flat.len() - 1]);
+        return (*ahead - feet).with_y(0.0).try_normalize();
     }
     let out = around(1.0, a, 0.0);
     (Vec3::Y.cross(out) * turn.signum() + out * ((OUTSIDE - r) * 0.5).clamp(-1.0, 1.0)).try_normalize()
 }
 
-/// 길을 `s`만큼 간 자리와 가는 쪽.
-fn walk(road: &[Vec3], mut s: f32) -> (Vec3, Vec3) {
-    for p in road.windows(2) {
-        let leg = p[0].distance(p[1]);
-        if s <= leg && leg > 0.0 {
-            return (p[0].lerp(p[1], s / leg), p[1] - p[0]);
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{places, run, wake};
+    use super::*;
+
+    /// 마루의 어디에 섰든 앞만 눌러 첫 단에 오른다. 계단의 옆구리를 끝없이 밀지 않는다.
+    #[test]
+    fn forward_alone_finds_the_first_step() {
+        for (me, a, r) in (0..2).flat_map(|i| (0..36).flat_map(move |a| [12.7, 13.5, 17.0].map(|r| (i, a as f32 * 10.0, r)))) {
+            let mut w = wake(&[me], 2, 0.0);
+            w.reveal = None;
+            let at = spot(STAIR, r, a, crate::RADIUS);
+            if w.level.blocks.iter().any(|b| b.solid() && b.push_out(at + Vec3::Y * 0.1, 0.4).is_some()) {
+                continue;
+            }
+            w.players[me].as_mut().unwrap().seat(at, Vec3::X);
+            w.cut_cameras();
+            assert!(run(&mut w, 60 * 20, |_, _| super::super::forward(), |w| w.players[me].as_ref().unwrap().pos.y > 2.0), "{me} {a} {r} {:?}", places(&w));
         }
-        s -= leg;
     }
-    (road[road.len() - 1], road[road.len() - 1] - road[road.len() - 2])
+
+    /// 접는 길은 다 걸은 뒤에도 값을 따라 움직이고, 굳는 길은 그렇지 않다.
+    #[test]
+    fn a_folding_cell_follows_its_value() {
+        let mut w = wake(&[0], 2, 0.0);
+        let lanes = &mut w.level.floor_mut().throne.lanes;
+        let n = lanes.iter().position(|l| l.rank == Some(3) && l.coil.is_some_and(|c| c.rise > 0.0)).unwrap();
+        lanes[n].folds = Some(1.0);
+        let set = lanes[n].parts[0].0;
+        for goal in [1.0, 0.0, 1.0] {
+            w.level.floor_mut().throne.lanes[n].folds = Some(goal);
+            (0..90).for_each(|_| w.step([crate::Input::IDLE; 2]));
+            assert_eq!(w.level.floor_mut().sets[set].value, goal);
+        }
+    }
 }

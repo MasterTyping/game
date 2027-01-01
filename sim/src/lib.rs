@@ -1058,7 +1058,7 @@ impl World {
             None if self.place() == Place::Throne => self.level.floor.as_ref().is_some_and(|f| f.throne.still >= throne::spire::HUSH),
             // 옛 성은 두레박이 사람을 싣고 올라야 끝난다.
             None if self.place() == Place::Keep => self.level.floor.as_ref().is_some_and(|f| f.fort.foot.lift >= 1.0),
-            None => self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end),
+            None => self.players.iter().flatten().all(|p| p.active() && self.level.progress(p.pos) >= end) || self.level.floor.as_ref().is_some_and(|f| f.steeple.stage.waited > steeple::PATIENCE),
         };
         // 출구에 선 채로 보스를 이기면, 진 보스의 말이 끝난 뒤에 층을 마친다. 그러지 않으면 마지막 대화가 사라진다.
         if ready && self.finished.is_none() && self.talk.is_none() && arrived {

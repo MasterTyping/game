@@ -2,7 +2,7 @@
 
 use super::tale;
 use crate::World;
-use crate::boss::Beat;
+use crate::boss::{Arena, Beat, Boss};
 use crate::keep::tale::call;
 
 /// 동작의 새 이름. 번호와 규칙은 `throne::act`의 것이다.
@@ -53,6 +53,11 @@ pub(crate) const PHASES: [&[Beat]; 10] = {
         &[&[(PAIR, 2), (WHIRL, 1)], &[(TOLL, 3), (LINES, 1)], &[(MAUL, 3), (CHAIN, 2), (SILL, 1)], &[(ROPE, 3), (GLINT, 1)], &[(SWING, 3), (TOLL, 1)], &[(LINES, 3), (FAN, 1)]],
     ]
 };
+
+/// 한 틱의 공격. 옛 옥좌의 것을 새 단계표로 부른다.
+pub(crate) fn attack(b: &mut Boss, a: &mut Arena) {
+    crate::throne::attack(b, a, &PHASES);
+}
 
 pub(crate) fn step(w: &mut World) {
     let Some(b) = w.level.floor.as_ref().and_then(|f| f.boss.as_ref()) else { return };

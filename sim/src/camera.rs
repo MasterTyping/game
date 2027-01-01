@@ -664,6 +664,8 @@ pub struct Camera {
     going: Vec3,
     /// 옆벽에서 비켜선 만큼.
     aside: Vec3,
+    /// 첨탑에서 머리 위와 눈 사이가 트인 비율. 얇은 디딤판이 스칠 때 눈이 튀지 않게 천천히 따라간다.
+    gap: f32,
     /// 모형 성에서 올려다볼 거인과, 그를 담으려고 몸을 가운데 두고 옆으로 돌고 위로 든 각(라디안).
     giant: Option<Vec3>,
     gaze: Vec2,
@@ -697,7 +699,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, giant: None, gaze: Vec2::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, gap: 1.0, giant: None, gaze: Vec2::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -863,7 +865,9 @@ impl Camera {
             let right = dir.cross(Vec3::Y);
             let [left, right_gap] = [-right, right].map(|side| level.gap(pose.eye, side * ASIDE).min(level.gap(head, side * ASIDE)));
             let aside = right * ASIDE * if left < 1.0 && right_gap < 1.0 { (right_gap - left) / 2.0 } else { right_gap - left };
-            self.aside += (aside - self.aside) * ease(0.1);
+            // 첨탑의 좁은 속에서는 옆벽이 금세 바뀐다. 비켜서는 것이 눈에 튀지 않게 한다.
+            let soft = !snap && level.floor.as_ref().is_some_and(|f| f.place == Place::Steeple);
+            self.aside += ((aside - self.aside) * ease(0.1)).clamp_length_max(if soft { 0.12 } else { f32::MAX });
             pose.eye += self.aside;
             if let View::Chase { way: Way::Stairs(_), .. } = view {
                 // 벽에 등을 대면 가장 가까이 다가간 눈도 벽 속이다. 머리 위에서 벽까지만 물러선다.
@@ -872,7 +876,11 @@ impl Camera {
                 let (chest, up) = (head - Vec3::Y * CLEARANCE, over.y - head.y + CLEARANCE + UNDER_LID);
                 let over = if up > UNDER_LID { chest + Vec3::Y * (level.gap(chest, Vec3::Y * up) * up - UNDER_LID).max(0.0) } else { over };
                 pose.eye.y = over.y;
-                pose.eye = over + (pose.eye - over) * level.sight(over, pose.eye);
+                let (open, off) = (level.sight(over, pose.eye), pose.eye - over);
+                let next = self.gap + (open - self.gap).clamp(-0.10, 0.05);
+                let walled = || level.blocks.iter().any(|b| b.solid() && b.push_out(over + off * next, 0.15).is_some());
+                self.gap = if soft && !(open < next && walled()) { next } else { open };
+                pose.eye = over + off * self.gap;
             }
         } else {
             if let (View::Chase { way: Way::Hall(_), .. }, Some(f)) = (view, &level.floor) {
