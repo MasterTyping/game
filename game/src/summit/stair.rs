@@ -208,10 +208,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, t: f32) {
     // 마감돌의 둘레로 새어 가운데를 내려오는 볕.
     fx::beam(out, c + Vec3::Y * 18.6, c + Vec3::Y * 0.1, 0.85, Style::Tint(hex(0xffe8c0)), 0.16);
     // 다 내려온 사람들이 올려다볼 때 돌이 한 번 반짝인다.
-    let part = (works.look as f32 + t - 34.0) / 34.0;
+    let part = (works.look as f32 + t - 104.0) / 40.0;
     if (0.0..1.0).contains(&part) {
         let much = (part * TAU / 2.0).sin();
-        let at = c + Vec3::new(0.30, 18.85, -0.45);
+        let at = c + Vec3::new(0.20, 18.2, 0.35);
         fx::sprite(out, at, 2.2 * much, (hex(0xfff2c8), 0.9 * much), (1, 0.0, 0.0));
         fx::sprite(out, at, 3.4, (hex(0xffe2a0), 0.45 * much), (0, 0.0, 0.0));
     }

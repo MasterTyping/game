@@ -50,7 +50,7 @@ const BESIDE: f32 = 4.6;
 const STEP: f32 = 0.06;
 const LED: u32 = 90;
 /// 계단을 다 내려와 꼭대기의 돌을 올려다보는 틱.
-pub const LOOK: u32 = 120;
+pub const LOOK: u32 = 150;
 
 /// 눈이 축에서 이보다 멀어지지 않는다. 벽기둥의 낯이 그 밖이다.
 const EYE: f32 = 9.5;
@@ -304,11 +304,11 @@ fn tend(w: &mut World) {
     }
 }
 
-/// 계단이 끝난 데의 맞은편에서, 다 내려온 사람들을 보던 눈이 꼭대기의 돌로 고개를 든다.
+/// 계단이 끝난 데의 맞은편, 테 속의 돌이 들여다보이게 가운데에 가까운 데에서, 다 내려온 사람들을 보던 눈이 꼭대기의 돌로 고개를 든다.
 fn upward() -> View {
-    let eye = spot(DOWN, 8.2, -82.0, 0.5);
+    let eye = spot(DOWN, 4.6, -82.0, 0.5);
     let ahead = (AXIS[DOWN] - eye).with_y(0.0).normalize();
-    View::Rail { run: [Vec3::ZERO; 2], eye: [eye; 2], look: [0.25, 1.05].map(|rise| eye + (ahead + Vec3::Y * rise) * 10.0), lens: 80.0 }
+    View::Rail { run: [Vec3::ZERO; 2], eye: [eye; 2], look: [0.25, 2.4].map(|rise| eye + (ahead + Vec3::Y * rise) * 10.0), lens: 66.0 }
 }
 
 /// `i`가 걷는 빠르기의 몫.
@@ -331,14 +331,19 @@ pub(crate) fn step(w: &mut World) {
     // 다 내려온 사람들이 한 번 위를 본다. 흔들림이 적은 설정에서는 화면을 두고 돌만 반짝인다.
     let down = w.players.iter().flatten().all(|p| feet(p).y < 0.03);
     let works = &super::floor(w).summit.stair;
-    if works.look > 0 || works.open == 0 && down && (w.moment(upward(), LOOK) || w.calm) {
+    let (looked, due) = (works.look > 0, works.open == 0 && down);
+    if looked || due && (w.moment(upward(), LOOK) || w.calm) {
+        if let Some(r) = w.reveal.as_mut().filter(|_| !looked) {
+            // 발이 묶인 사람들이 화면 밑으로 벗어나도 꼭대기까지 고개를 든다.
+            r.2[1] += 1;
+        }
         w.level.floor_mut().summit.stair.look += 1;
     }
     let people: Vec<(bool, bool)> = w.players.iter().flatten().map(|p| (feet(p).distance(door()) < NEAR && p.active(), idle(p))).collect();
     let here = people.iter().any(|p| p.0) && people.iter().all(|p| p.0 || p.1);
     let all = people.iter().all(|p| p.0);
-    // 올려다보는 동안에는 문도 기다린다.
-    let gazing = (1..LOOK).contains(&super::floor(w).summit.stair.look);
+    // 올려다보고 눈이 제자리로 내려올 때까지 문도 기다린다.
+    let gazing = (1..LOOK + 60).contains(&super::floor(w).summit.stair.look);
     let works = &mut w.level.floor_mut().summit.stair;
     works.waited = if here { works.waited + 1 } else { 0 };
     if works.open == 0 && !gazing && (all || works.waited > PATIENCE) {
@@ -394,16 +399,16 @@ mod tests {
     #[test]
     fn hands_and_bows_on_the_way_down() {
         for players in ALL {
-            let (mut w, mut eyes) = (landing(players), false);
+            let (mut w, mut eyes) = (landing(players), 0);
             for _ in 0..60 * 90 {
                 w.step([w.bot(0), w.bot(1)]);
-                eyes |= w.revealing();
+                eyes += u32::from(w.revealing());
                 if w.finished.is_some() {
                     break;
                 }
             }
             let works = &super::super::floor(&w).summit.stair;
-            assert!(works.bound >= BOUND && works.bow >= BOW && works.look >= LOOK && eyes, "{players:?} {works:?} {eyes}");
+            assert!(works.bound >= BOUND && works.bow >= BOW && works.look >= LOOK && eyes >= LOOK - 1, "{players:?} {works:?} {eyes}");
             assert!(w.finished.is_some(), "{players:?}");
         }
     }
