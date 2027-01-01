@@ -112,7 +112,7 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
         mood.density *= 0.3;
         mood.far = 2200.0;
     }
-    if let Some(at) = goal(&world.level, room).map(|at| at + Vec3::Y * board::wound(world, room)) {
+    if let Some(at) = goal(&world.level, room).map(|at| at + Vec3::Y * (board::wound(world, room) + hush::wound(world, room))) {
         // 볕뉘의 등은 방의 어디서나 읽히는 하나뿐인 흰 빛이다.
         glows.push(hall::Lamp { at, radius: 22.0, color: hex(WHITE) * 34.0, seed: 3.0 });
     }
@@ -144,7 +144,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let (foot, ahead) = frame(room, sill, inward);
         worn::fire(out, foot + ahead.cross(Vec3::Y) * 2.95 + Vec3::Y * 3.35 + ahead * 0.4 + facing(ahead) * (WICK - Vec3::Y * 0.1), 0.24, 1.0, time, 3);
     }
-    if let Some(at) = goal(&world.level, room).map(|at| at + Vec3::Y * board::wound(world, room)) {
+    if let Some(at) = goal(&world.level, room).map(|at| at + Vec3::Y * (board::wound(world, room) + hush::wound(world, room))) {
         white(out, at, time);
     }
     doors(out, world, room);
@@ -278,11 +278,16 @@ pub fn sconce(out: &mut Vec<Instance>, at: Vec3, ahead: Vec3) {
 
 /// 줄에 매달린 볕뉘의 등.
 fn white(out: &mut Vec<Instance>, at: Vec3, time: f32) {
+    hoisted(out, at, 9.0, time);
+}
+
+/// 위로 `long`만큼 떨어진 데에 매달린 볕뉘의 등.
+fn hoisted(out: &mut Vec<Instance>, at: Vec3, long: f32, time: f32) {
     let sway = Quat::from_rotation_z(0.03 * (time * 0.9).sin()) * Quat::from_rotation_x(0.02 * (time * 0.7).cos());
     let foot = at - sway * FLAME;
     put(out, VilLamp, foot, sway, Vec3::ONE);
     out.push(instance(VilLampGlass, foot, sway, Vec3::ONE, (hex(WHITE) * 3.0).extend(1.0), GLOW));
-    cord(out, CordRope, foot + sway * Vec3::Y * 2.3, at + Vec3::Y * 9.0, 1.0);
+    cord(out, CordRope, foot + sway * Vec3::Y * 2.3, at + Vec3::Y * long, 1.0);
     for (size, strength) in [(6.5, 0.45), (2.0, 0.9)] {
         fx::sprite(out, at, size, (hex(WHITE), strength), (0, 0.0, 0.0));
     }
