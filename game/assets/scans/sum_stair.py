@@ -207,9 +207,13 @@ def gate():
     for n in range(7):  # 돌집으로 오르는 단. 벽을 따라 굽는다
         a = math.radians(3 + 3.4 * n)
         m.append(stone(2.7, 0.46, 0.62, 70, 0.02, 0.07, 5, "Hewn").tint(0.9 * 0.72 ** n).spin(math.degrees(a)).move(0, 0, 0).turn(np.eye(3), (8.4 * math.cos(a), -0.05 + 0.20 * n, -8.4 * math.sin(a))))
-    back = k.dark(4.6, 5.0, 0.2, 8.4 * math.cos(0.44), 2.4, -8.4 * math.sin(0.44), 0.02)
+    back = k.dark(4.6, 5.0, 0.2, 8.4, 2.4, 0, 0.02).spin(24)
     back.m = np.full_like(back.m, v.SLOTS.index("Canvas"))
-    m += [back] + [k.dark(0.3, 5.0, 4.4, 8.4 + s * 1.55 - 0.45, 2.3, -2.3, 0.12).spin(4) for s in (-1, 1)] + [k.dark(3.4, 0.3, 4.2, 8.1, 3.4, -2.4, 0.08)]
+    m += [back] + [k.dark(0.3, 5.0, 3.35 + 0.65 * s, 8.4 + s * 1.55 - 0.45, 2.3, -1.72 - 0.32 * s, 0.12) for s in (-1, 1)] + [k.dark(3.4, 0.3, 2.7, 8.1, 3.4, -1.45, 0.08)]
+    # 계단 쪽에서 올려다보이는 뒤와 밑. 문 속의 계단을 돌로 싸고 벽에서 내민 마룻돌이 받친다.
+    rear = (k.straight(5.66)[0] - (8.56, 0), k.straight(5.66)[1])
+    m.append(loft.clad(rear, -0.7, lambda s: 4.9, None, (), (0.34, 0.62), (0.5, 1.3), (-0.02, 0.07)).spin(180 + 26.8))
+    m += [stone(5.5, 0.34, 0.95, 90, 0.02, 0.07, 5, "Hewn").move(8.5, -0.62, 0).spin(2.0 + 4.6 * n) for n in range(6)]
     # 안쪽 끝. 칸막이를 벽으로 되돌리는 굽은 낯이다.
     inner = k.curved(5.78, 14.0, True)
     m.append(loft.clad(inner, -0.5, lambda s: 5.4, None, (), (0.34, 0.62), (0.5, 1.3), (-0.02, 0.07)).spin(13.6))

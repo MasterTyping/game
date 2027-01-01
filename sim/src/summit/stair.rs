@@ -45,7 +45,7 @@ pub const SPLINT: u32 = 40;
 pub const BOUND: u32 = 150;
 pub const BOW: u32 = 50;
 /// 이만큼 가까우면 손을 내밀거나 고개를 숙일 수 있다.
-const BESIDE: f32 = 4.2;
+const BESIDE: f32 = 4.6;
 /// 손을 내미는 자리까지 걷는 빠르기(m/틱)와, 막혀도 이때는 가 있는 틱.
 const STEP: f32 = 0.06;
 const LED: u32 = 90;
@@ -203,7 +203,9 @@ fn asked(w: &World, i: usize, feet: Vec3) -> Option<Vec3> {
     if i == 0 {
         near(lending().2).filter(|_| works.led == 0)
     } else {
-        near(sipping()).filter(|_| works.bow == 0 && w.told.contains(&Scene::Sight(Place::Summit, 1)))
+        // 서기의 곁까지 와서 벽 쪽으로 돌아서야 숙인 것이 등 뒤의 화면에 보인다.
+        let beside = (polar(DOWN, feet)[1] - polar(DOWN, sipping())[1]).abs() < 5.0;
+        near(sipping()).filter(|_| beside && works.bow == 0 && w.told.contains(&Scene::Sight(Place::Summit, 1)))
     }
 }
 
@@ -353,11 +355,11 @@ pub(crate) fn step(w: &mut World) {
             _ => {}
         }
     }
-    // 혼자면 짝이 곁에서 나란히 내려온다.
+    // 혼자면 짝이 곁에서 나란히 내려온다. 창가에 앉은 식구의 손을 지나지 않게 되도록 난간 쪽이다.
     if let Some(p) = w.players.iter().flatten().next().filter(|_| w.solo()) {
         let (at, [r, a]) = (feet(p), polar(DOWN, p.pos));
         let facing = Way::Road(&ROAD).dir(at, p.facing);
-        let to = if at.y > 0.1 { spot(DOWN, if r > ROUND { r - 1.7 } else { r + 1.7 }, a, at.y) } else { at + facing.cross(Vec3::Y) * 1.5 };
+        let to = if at.y > 0.1 { spot(DOWN, if r > ROUND - 0.5 { r - 1.7 } else { r + 1.7 }, a, at.y) } else { at + facing.cross(Vec3::Y) * 1.5 };
         let moving = p.speed() > 0.5;
         let (lent, way, _) = lending();
         let works = &super::floor(w).summit.stair;
@@ -366,6 +368,7 @@ pub(crate) fn step(w: &mut World) {
             1 if busy(works, 1) => (super::floor(w).summit.shadow.unwrap_or(to), (sipping() - to).with_y(0.0).normalize_or(facing)),
             _ => (to, facing),
         };
+        let moving = moving && !busy(works, usize::from(w.players[0].is_some()));
         super::mate(w, to, facing, if moving { Pose::Walk } else { Pose::Rest });
     }
 }
