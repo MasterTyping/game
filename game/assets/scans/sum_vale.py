@@ -29,7 +29,7 @@ k.BARE = len(v.SLOTS)  # 그림이 없는 칸은 늘 맨 뒤다
 LAND = np.load(os.environ["VALE"])
 STEP, SPOKES = len(LAND["near"]) - 1, LAND["far"].shape[1] // 8
 TAU = math.tau
-WARM = (1.28, 1.02, 0.72)  # 볕에 누렇게 바랜 석회석
+WARM = (1.14, 0.98, 0.78)  # 볕에 누렇게 바랜 석회석
 
 
 # --- 땅 --------------------------------------------------------------------------
@@ -66,25 +66,29 @@ def twigs():
     """잎 뭉치의 그림 넷: 왼쪽 둘은 넓은 잎, 오른쪽 둘은 솔가지다. 빛깔은 나무마다 정점이 물들이므로 밝기만 담는다."""
     dice = np.random.default_rng(9970)
     out = np.zeros((1024, 1024, 4), "f4")
-    out[..., :3] = 0.35
+    out[..., :3] = 0.55  # 오린 가장자리로 번지는 빛깔이다. 잎보다 어두우면 나무마다 검은 테가 선다
     for tile in range(4):
         ox, oy, pine = 512 * (tile % 2), 512 * (tile // 2), tile % 2 == 1
-        for n in range(900 if pine else 620):
+        if not pine:  # 잔가지의 뭉치. 뭉치마다 위가 밝고 밑이 어두워 멀리서도 속이 읽힌다
+            r, q = 205 * dice.random(44) ** 0.65, dice.uniform(0, TAU, 44)
+            tufts = np.stack([256 + r * np.cos(q), 256 + r * np.sin(q), dice.uniform(18, 46, 44)], -1)
+        for n in range(900 if pine else 44 * 34):
             # 속의 어두운 잎부터 겉의 밝은 잎까지 포갠다.
-            top = n / (900 if pine else 620)
+            top, lit = n / (900 if pine else 44 * 34), 1.0
             if pine:  # 가운데 줄기에서 아래로 처진 바늘가지
                 t = dice.random()
                 cx, cy, turn = 256 + dice.normal(0, 1) * 105 * (0.25 + 0.75 * t), 50 + 410 * t, dice.normal(1.57, 0.55)
                 long, wide = dice.uniform(16, 32), dice.uniform(3.0, 5.5)
             else:
-                r, q = 205 * math.sqrt(dice.random()), dice.uniform(0, TAU)
-                r *= 0.80 + 0.22 * math.sin(3 * q + tile) + 0.12 * math.sin(7 * q)
-                cx, cy, turn, long, wide = 256 + r * math.cos(q), 256 + r * math.sin(q), dice.uniform(0, TAU), dice.uniform(13, 24), dice.uniform(7, 13)
+                ox_, oy_, size = tufts[n // 34]
+                r, q = size * math.sqrt(dice.random()), dice.uniform(0, TAU)
+                cx, cy, turn, long, wide = ox_ + r * math.cos(q), oy_ + r * math.sin(q), dice.uniform(0, TAU), dice.uniform(8, 14), dice.uniform(4, 7)
+                lit = 1.0 - 0.45 * r * math.sin(q) / size
             x0, x1, y0, y1 = (int(np.clip(a, 2, 509)) for a in (cx - long - 2, cx + long + 2, cy - long - 2, cy + long + 2))
             y, x = np.mgrid[y0:y1, x0:x1].astype(float)
             a, b = (x - cx) * math.cos(turn) + (y - cy) * math.sin(turn), (y - cy) * math.cos(turn) - (x - cx) * math.sin(turn)
             inside = (a / long) ** 2 + (b / wide) ** 2 < 1
-            shade = (0.30 + 0.60 * top) * dice.uniform(0.75, 1.15) * (1 - 0.18 * (b > 0))
+            shade = (0.38 + 0.50 * top) * lit * dice.uniform(0.75, 1.15) * (1 - 0.18 * (b > 0))
             part = out[oy + y0:oy + y1, ox + x0:ox + x1]
             part[inside] = np.stack([shade, shade, shade * 0.94, np.ones_like(shade)], -1)[inside]
     return out
@@ -95,11 +99,11 @@ def woods():
     dice = np.random.default_rng(9960)
     all_ = LAND["trees"].astype(float)
     r = np.hypot(all_[:, 0], all_[:, 2])
-    all_, m = all_[(r > 330) | (np.cumsum(r <= 330) <= 1500)], []
+    all_, m = all_[(r > 330) | (np.cumsum(r <= 330) <= 5200)], []
     for x, y, z, kind, luck in all_:
         close = math.hypot(x, z) < 330
-        pine, tall = kind > -0.05, (8.5 if close else 9.5) + 6.0 * luck
-        count = (9 if pine else 11) if close else (6 if pine else 7)
+        pine, tall = kind > -0.05, 7.5 + 7.5 * (luck * 7.3 % 1)
+        count = (9 if pine else 18) if close else (6 if pine else 7)
         h, q = (np.arange(count) + 0.5) / count, np.arange(count) * 2.4 + dice.uniform(0, TAU)
         if pine:
             wide, size = tall * 0.13 * (1.15 - h), tall * (0.36 - 0.17 * h)
@@ -108,7 +112,7 @@ def woods():
             way = np.stack([np.cos(q), 0 * h + 0.55, np.sin(q)], -1)
         else:
             lift = 1.75 * h - 0.75
-            wide, size = tall * 0.24 * np.sqrt(1 - lift ** 2), tall * dice.uniform(0.24, 0.32, count)
+            wide, size = tall * 0.25 * np.sqrt(1 - lift ** 2) * dice.uniform(0.75, 1.3, count), tall * dice.uniform(0.17, 0.27, count) * (1 if close else 1.25)
             at = np.stack([wide * np.cos(q), tall * (0.55 + 0.27 * lift), wide * np.sin(q)], -1)
             up = dice.normal(0, 1, (count, 3))
             way = np.stack([np.cos(q) * np.sqrt(1 - lift ** 2), lift + 0.25, np.sin(q) * np.sqrt(1 - lift ** 2)], -1)
@@ -122,7 +126,7 @@ def woods():
         n /= np.linalg.norm(n, axis=-1, keepdims=True)
         tile = dice.integers(0, 2, count)
         uv = np.stack([np.stack([0 * tile + (e + int(pine)) * 0.5 + 0.004 * (1 - 2 * e), (tile + f) * 0.5 + 0.004 * (1 - 2 * f)], -1) for e, f in ((0, 1), (1, 1), (1, 0), (0, 0))], 1)
-        tone = np.array((0.070, 0.094, 0.050) if pine else ((0.230, 0.172, 0.066), (0.150, 0.158, 0.062), (0.200, 0.122, 0.062), (0.275, 0.215, 0.082))[int(luck * 3.99)])
+        tone = np.array((0.070, 0.094, 0.050) if pine else ((0.205, 0.160, 0.066), (0.145, 0.146, 0.060), (0.178, 0.122, 0.060), (0.232, 0.184, 0.076))[int(luck * 3.99)])
         shade = tone * (0.62 + 0.55 * np.clip(corner[..., 1:2] / tall, 0, 1.1)) * dice.uniform(0.82, 1.18, (count, 1, 1))
         pick = np.array((0, 1, 2, 0, 2, 3))
         fan = lambda a: a[:, pick].reshape(count * 2, 3, -1)
@@ -188,12 +192,13 @@ def rim(x, z, r0, r1, y, slot="Hewn", sides=20, tile=5.0, y1=None, tone=1.0, spa
     return join(m)
 
 
-def window(w, y0, y1, glow=0.10):
+def window(w, y0, y1, glow=0.045):
     """뾰족한 홍예창. 원점은 벽의 낯이고 +z를 본다. 둘레의 돌테와 문살이 있다."""
     rise = w * 1.15
     edge = lambda w, y0, y1: [(-w, y0, 0), (w, y0, 0), (w, y1 - rise, 0), (w * 0.62, y1 - rise * 0.42, 0), (0, y1, 0), (-w * 0.62, y1 - rise * 0.42, 0), (-w, y1 - rise, 0)]
     fan = [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 5), (0, 5, 6)]
-    hole = quads(edge(w, y0, y1), fan, "Slate", [(x / 5, -y / 5) for x, y, _ in edge(w, y0, y1)]).tint(glow).move(0, 0, 0.16)
+    hole = quads(edge(w, y0, y1), fan, "Slate", [(x / 5, -y / 5) for x, y, _ in edge(w, y0, y1)]).move(0, 0, 0.16)
+    hole.m[:], hole.c[:] = k.BARE, glow * np.array((0.50, 0.55, 0.62))  # 그림을 입히면 어둠에 벽돌 무늬가 비친다
     frame = quads(edge(w + 0.45, y0 - 0.5, y1 + 0.6), fan, "Hewn", [(x / 5, -y / 5) for x, y, _ in edge(w, y0, y1)]).tint(1.1).move(0, 0, 0.10)
     bars = [v.block(0.22, y1 - y0 - rise * 0.5, 0.2, "Hewn").move(0, (y0 + y1 - rise * 0.5) / 2, 0.22)] + [v.block(2 * w, 0.18, 0.16, "Hewn").move(0, y, 0.20) for y in np.arange(y0 + 3.2, y1 - rise, 3.4)]
     return join([frame, hole] + bars)
@@ -374,22 +379,113 @@ def catcher():
         for r, y in ((15.5, 60.5), (13.8, 58.7)):
             m.append(v.beamlet((x + r * math.cos(a), y, z - r * math.sin(a)), (x + r * math.cos(b), y - 0.3, z - r * math.sin(b)), 0.07, "Canvas"))
         m.append(v.beamlet((x + 15.5 * math.cos(a), 60.5, z - 15.5 * math.sin(a)), (x + 12 * math.cos(b), 57, z - 12 * math.sin(b)), 0.06, "Canvas"))
-    # 회랑의 지붕은 낮아졌다 솟으며 탑을 감는다. 북탑 쪽의 끝이 성벽에 닿는다.
-    n, a0, a1 = 40, math.radians(-150), math.radians(150)
-    top = lambda t: 34 + 7 * math.cos(3.1 * t)
-    for i in range(n):
-        t, u = i / n, (i + 1) / n
-        a, b = a0 + (a1 - a0) * t, a0 + (a1 - a0) * u
-        at = lambda r, q, y: (x + r * math.cos(q), y, z - r * math.sin(q))
-        m += [q.tint(1.35, 1.02, 0.78) for q in (slates(at(33, a, top(t) - 5.5), at(33, b, top(u) - 5.5), at(27, b, top(u)), at(27, a, top(t)), 0.08), slates(at(21, b, top(u) - 5.5), at(21, a, top(t) - 5.5), at(27, a, top(t)), at(27, b, top(u)), 0.08))]
-        for r, flip in ((30, False), (24, True)):
-            low = 0 if i % 4 == 0 else top(t) - 11
-            p = [at(r, a, low), at(r, b, low), at(r, b, top(u) - 2.5), at(r, a, top(t) - 2.5)]
-            m.append(face([p[1], p[0], p[3], p[2]] if flip else p, "Hewn", 5.0))
-        if i % 4 == 0:
-            for q, w in ((a, -1), (b, 1)):
-                p = [at(24, q, 0), at(30, q, 0), at(30, q, top(t) - 8), at(24, q, top(t) - 8)]
-                m.append(face(p if w < 0 else [p[1], p[0], p[3], p[2]], "Hewn", 5.0))
+    # 회랑은 북탑의 벽에서 나와 홍예다리를 타고 탑을 한 바퀴 감은 뒤 탑의 벽으로 든다. 지붕은 낮아졌다 솟는다.
+    way = LAND["gallery"].astype(float)
+    far_ = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))])
+    bays, part = round(far_[-1] / 9.2), 10
+    steps = np.linspace(0, far_[-1], bays * part + 1)
+    way = np.stack([np.interp(steps, far_, way[:, k_]) for k_ in (0, 1)], -1)
+    ahead = np.gradient(way, axis=0)
+    ahead /= np.linalg.norm(ahead, axis=1, keepdims=True)
+    out = np.stack([-ahead[:, 1], ahead[:, 0]], -1)
+    top = 35 + 5 * np.cos(2 * TAU * steps / far_[-1])
+    at = lambda i, r, y: (way[i, 0] + out[i, 0] * r, y, way[i, 1] + out[i, 1] * r)
+
+    def low(i, e):
+        """벽의 밑선. 기둥은 땅까지 내려가고 그 사이는 홍예다."""
+        u = (i % part + e) / part
+        return -1.0 if u < 0.199 or u > 0.801 else top[i + e] - 13.5 + 5.5 * math.sqrt(max(1 - ((u - 0.5) / 0.3) ** 2, 0))
+
+    for i in range(bays * part):
+        j, pier = i + 1, i % part in (0, 1, part - 2, part - 1)
+        y0, y1 = (-1.0, -1.0) if pier else (low(i, 0) if i % part != 2 else top[i] - 13.5, low(i, 1) if i % part != part - 3 else top[j] - 13.5)
+        m += [q.tint(1.35, 1.02, 0.78) for q in (slates(at(j, 5.4, top[j] - 5.2), at(i, 5.4, top[i] - 5.2), at(i, 0, top[i]), at(j, 0, top[j]), 0.08), slates(at(i, -5.4, top[i] - 5.2), at(j, -5.4, top[j] - 5.2), at(j, 0, top[j]), at(i, 0, top[i]), 0.08))]
+        m += [face([at(j, 3, y1), at(i, 3, y0), at(i, 3, top[i] - 2.5), at(j, 3, top[j] - 2.5)], "Hewn", 5.0), face([at(i, -3, y0), at(j, -3, y1), at(j, -3, top[j] - 2.5), at(i, -3, top[i] - 2.5)], "Hewn", 5.0)]
+        if not pier:
+            m.append(face([at(i, 3, y0), at(j, 3, y1), at(j, -3, y1), at(i, -3, y0)], "Hewn", 5.0, 0.7))
+        if i % part in (2, part - 2) :
+            p = [at(i, 3, -1.0), at(i, -3, -1.0), at(i, -3, top[i] - 13.5), at(i, 3, top[i] - 13.5)]
+            m.append(face(p if i % part == part - 2 else [p[1], p[0], p[3], p[2]], "Hewn", 5.0, 0.9))
+        if i % part == part // 2:
+            turn = math.degrees(math.atan2(out[i, 0], out[i, 1]))
+            m += [window(0.75, top[i] - 7.0, top[i] - 3.4).spin(turn + e).move(*at(i, r, 0)) for e, r in ((0, 3), (180, -3))]
+            m += [box(-0.9, 0.9, -1, top[i] - 9, 0, 1.3).spin(turn + e).move(*at(i - part // 2, r, 0)) for e, r in ((0, 3), (180, -3))]  # 기둥의 버팀벽
+    return m
+
+
+def northtower():
+    """2층의 북탑. 다 지은 탑이라 꼭대기에 속이 비치는 돌 첨탑이 섰다. 비계에서 80m 앞이므로 살과 돌고리와 잎돌까지 짓는다. 가운데는 (0, -96)이다."""
+    m, c = [], -96.0
+
+    def prism(a, b, w0, w1, slot="Hewn", tone=1.0):
+        """위로 가늘어지는 네모난 돌살."""
+        a, b = np.array(a, float), np.array(b, float)
+        d = (b - a) / np.linalg.norm(b - a)
+        e = np.cross(d, (0.0, 1.0, 0.0) if abs(d[1]) < 0.95 else (1.0, 0.0, 0.0))
+        e /= np.linalg.norm(e)
+        f = np.cross(d, e)
+        ring = [(e * p + f * q) for p, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        return join([face([a + ring[(n + 1) % 4] * w0, a + ring[n] * w0, b + ring[n] * w1, b + ring[(n + 1) % 4] * w1], slot, 4.0, tone, 3.0) for n in range(4)])
+
+    def crocketed(x, y, z, w, h):
+        """잎돌이 돋은 뾰족탑."""
+        out = [spike(x, y, z, w, h, tone=1.0), v.block(w * 0.9, w * 0.35, w * 0.9, "Hewn").move(x, y + h * 0.97, z)]
+        for t in np.arange(0.12, 0.9, 1.5 / h):
+            out += [v.block(0.34, 0.30, 0.34, "Hewn").spin(45).move(x + s * w * (1 - t), y + h * t, z + q * w * (1 - t)) for s in (-1, 1) for q in (-1, 1)]
+        return out
+
+    for y0, y1, w in ((0, 30, 17.4), (30, 58, 17.0), (58, 82, 16.6), (82, 102, 15.6)):
+        m += [box(-w, w, y0, y1, c - w, c + w), box(-w - 0.7, w + 0.7, y1 - 1.3, y1 + 0.1, c - w - 0.7, c + w + 0.7, tone=1.1)]
+        for turn in range(4):
+            side = []
+            for s in (-1, 1):
+                if y0 != 58:
+                    side.append(window(3.3, y0 + 4, y1 - 4).move(s * 6.0, 0, w))
+                    side += [prism((s * 6.0 - 4.4, y1 - 9.5, w + 0.3), (s * 6.0, y1 - 0.5, w + 0.3), 0.32, 0.32), prism((s * 6.0 + 4.4, y1 - 9.5, w + 0.3), (s * 6.0, y1 - 0.5, w + 0.3), 0.32, 0.32)]  # 창 위의 박공
+                else:
+                    side.append(window(1.6, y0 + 4, y1 - 4).move(s * 10.0, 0, w))
+                out_ = 4.4 - y0 / 34
+                side += [box(s * (w - 2.3) - 2.0, s * (w - 2.3) + 2.0, y0, y1 - 5, w, w + out_), box(s * (w - 2.3) - 2.0, s * (w - 2.3) + 2.0, y1 - 5, y1 - 4.5, w - 0.2, w + out_ + 0.3, tone=1.1)]
+                side += crocketed(s * (w - 2.3), y1 - 4.5, w + out_ * 0.55, 1.25, 9.0)
+            side += crenels(-w, w + 0.4, w, w + 0.4, y1 + 0.1, 1.6, 0.10, 1.0)
+            m.append(join(side).spin(90 * turn).move(0, 0, c))
+    # 여덟모의 종루. 비늘창 뒤에 종이 걸렸다.
+    r = 12.4
+    for j in range(8):
+        half = r * math.tan(math.pi / 8)
+        one = [face([(-half, 102, r), (half, 102, r), (half, 126, r), (-half, 126, r)], "Hewn", 6.0), window(3.1, 105, 123).move(0, 0, r)]
+        one += [v.block(6.0, 0.14, 0.9, "Dark").tint(0.75).spin(28, "x").move(0, y, r + 0.45) for y in np.arange(106.2, 117.5, 1.5)]
+        one += [prism((s * 4.6, 119, r + 0.7), (0, 130.5, r + 0.7), 0.36, 0.30) for s in (-1, 1)] + [v.block(0.9, 1.5, 0.5, "Hewn").move(0, 131, r + 0.7)]
+        one += [box(-half - 0.9, -half + 0.9, 102, 127, r - 0.9, r + 1.1)] + crocketed(-half, 127, r + 0.1, 0.95, 8.0)
+        m.append(join(one).spin(45 * j).move(0, 0, c))
+    m.append(box(-10.5, 10.5, 125.4, 126.2, c - 10.5, c + 10.5, tone=0.8))
+    for a, b in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        x, z = a * 13.6, c + b * 13.6
+        m += [box(x - 1.9, x + 1.9, 102, 117, z - 1.9, z + 1.9)] + crocketed(x, 117, z, 2.0, 15.0)
+        m += [window(0.9, 104, 114).spin(q).move(x + 1.9 * math.sin(math.radians(q)), 0, z + 1.9 * math.cos(math.radians(q))) for q in (0, 90, 180, 270)]
+    # 속이 비치는 첨탑: 여덟 갈비, 단마다의 두 띠, 칸마다의 돌고리와 세로살.
+    foot, peak, wide = 126.0, 198.0, 11.6
+    at = lambda j, t, k_=1.0: np.array((wide * (1 - t) * k_ * math.cos(TAU * (j + 0.5) / 8), foot + (peak - foot) * t, c + wide * (1 - t) * k_ * math.sin(TAU * (j + 0.5) / 8)))
+    tiers = [0.0, 0.15, 0.28, 0.40, 0.51, 0.61, 0.70, 0.78]
+    for j in range(8):
+        for t0, t1 in zip([*tiers, 0.87], [*tiers[1:], 0.87, 0.99]):
+            m.append(prism(at(j, t0), at(j, t1), 0.62 - 0.36 * t0, 0.62 - 0.36 * t1))
+        for t in np.arange(0.03, 0.94, 0.030):
+            m.append(v.block(0.55 - 0.2 * t, 0.42, 0.75 - 0.3 * t, "Hewn").spin(-45 * (j + 0.5) + 90).move(*at(j, t, 1.0 + 0.055 / (1.02 - t))))
+        for t0, t1 in zip(tiers, tiers[1:]):
+            gap = (t1 - t0) * 0.10
+            m += [prism(at(j, t), at(j + 1, t), 0.30, 0.30) for t in (t0 + gap * 0.3, t1 - gap)]
+            a, b, d, e = at(j, t0 + gap * 0.3), at(j + 1, t0 + gap * 0.3), at(j + 1, t1 - gap), at(j, t1 - gap)
+            on = lambda u, q: (a * (1 - u) + b * u) * (1 - q) + (e * (1 - u) + d * u) * q
+            high, span = np.linalg.norm(on(0.5, 1) - on(0.5, 0)), np.linalg.norm(on(1, 0.68) - on(0, 0.68))
+            ring = lambda q, size: on(0.5 + size * math.cos(q) / span, 0.68 + size * math.sin(q) / high)
+            size = min(span * 0.40, high * 0.27)
+            m += [prism(ring(q, size), ring(q + TAU / 12, size), 0.17, 0.17) for q in np.arange(12) * TAU / 12]
+            m += [prism(ring(q + 0.78, size * 0.98), ring(q + 0.78, size * 0.45), 0.13, 0.10) for q in np.arange(4) * TAU / 4]  # 네 잎
+            m += [prism(on(u, 0), on(u, 0.68 - size / high * (0.97 if u == 0.5 else 0.62)), 0.15, 0.15) for u in (0.27, 0.5, 0.73)]
+            m += [prism(on(u, 0.95), on(u * 0.4 + 0.3, 0.68 + size / high * 0.8), 0.12, 0.12) for u in (0.12, 0.88)]
+    m += [v.block(2.2, 0.9, 2.2, "Hewn").move(0, peak - 0.8, c), v.block(1.0, 4.6, 1.0, "Hewn").move(0, peak + 1.6, c)]
+    m += [v.block(1.1, 0.8, 1.1, "Hewn").spin(45).move(1.3 * math.cos(q), peak + 2.2, c + 1.3 * math.sin(q)) for q in np.arange(4) * TAU / 4] + [spike(0, peak + 3.9, c, 0.6, 1.8)]
     return m
 
 
@@ -437,7 +533,7 @@ def shaft():
 
 def dial():
     """2층의 큰 시계판. 북탑의 남쪽 낯에 걸렸다. 바늘은 멎어 있다."""
-    y, z, m = 66.0, -96 + 16.6, []
+    y, z, m = 70.0, -96 + 16.4, []
     ring = lambda r0, r1, slot, tone, off: join([quads([(r * math.cos(a), y + r * math.sin(a), z + off) for r, a in ((r0, t), (r1, t), (r1, t + TAU / 32), (r0, t + TAU / 32))], [(0, 1, 2, 3)], slot, [(0, 0), (0.2, 0), (0.2, 0.2), (0, 0.2)]) for t in np.arange(32) * TAU / 32]).tint(tone)
     m += [ring(0.01, 5.4, "Plaster", 0.9, 0.30), ring(5.3, 6.1, "Brass", 1.0, 0.45), ring(3.6, 3.8, "Brass", 0.9, 0.36)]
     m += [v.block(0.34, 1.1, 0.1, "Iron").move(0, 4.5, 0).spin(30 * n, "z").move(0, y, z + 0.40) for n in range(12)]
@@ -474,7 +570,7 @@ def old(parts, seed):
     g.blend(m, stone[:, None] * ease(0.05, 0.6, fine) * (1 - ease(0.3, 0.7, np.abs(up))) * 0.8, (0.52, 0.50, 0.44))
     g.blend(m, stone[:, None] * ease(0.2, 0.7, -fine) * 0.5, (1.22, 1.18, 1.08))
     green = ease(0.0, 0.6, g.solid_noise(p, 0.10, seed + 2) + 0.35 * ease(0.2, -0.6, m.n[..., 2]) + 0.3 * ease(0.4, 0.9, up) - 0.2)
-    g.blend(m, (stone[:, None] * 0.75 + slate[:, None] * 0.55) * green, (0.66, 0.78, 0.40))
+    g.blend(m, (stone[:, None] * 0.55 + slate[:, None] * 0.55) * green, (0.68, 0.72, 0.48))
     g.blend(m, (1 - ease(0, 16, p[..., 1])) * stone[:, None] * 0.5, (0.62, 0.66, 0.46))
     m.c = np.clip(m.c, 0, 1)
     m.c[glass] = own[glass]
@@ -483,7 +579,7 @@ def old(parts, seed):
 
 MODELS = {
     **{f"SumNear{n}": (lambda n=n: near(n)) for n in range(4)}, **{f"SumFar{n}": (lambda n=n: far(n)) for n in range(8)},
-    "SumWoods": woods, "SumChurch": lambda: old(nave() + wellhead() + dial(), 12100), "SumHalls": lambda: old(glasshall() + oldkeep() + catcher() + bridge(), 12200), "SumShaft": lambda: old(shaft(), 12300),
+    "SumWoods": woods, "SumChurch": lambda: old(nave() + wellhead() + dial(), 12100), "SumHalls": lambda: old(glasshall() + oldkeep() + catcher() + bridge() + northtower(), 12200), "SumShaft": lambda: old(shaft(), 12300),
 }
 
 

@@ -47,10 +47,6 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
     for (shape, _) in PARTS {
         put(out, *shape, at(room, [0.0; 3]), Quat::IDENTITY, Vec3::ONE);
     }
-    // 2층의 북탑은 마당의 창으로 보던 그 모형이다. 한 단위가 7.6이다.
-    let side = Quat::from_rotation_y(-FRAC_PI_2);
-    let warm = Vec3::new(1.30, 1.14, 0.90).extend(1.0);
-    out.push(instance(CastleNorth, at(room, [0.0, 98.8, -96.0]) + side * Vec3::new(2.6, 0.0, -7.6) * 7.6, side, Vec3::splat(7.6), warm, PLAIN));
     // 우물 마당의 네 덮개가 다 열렸다.
     for (n, shape) in [WellCover, WellCoverB, WellCoverC, WellCoverB].into_iter().enumerate() {
         let turn = Quat::from_rotation_y((n as f32 + 0.5) * FRAC_PI_2);
@@ -69,19 +65,23 @@ pub fn surround(out: &mut Vec<Instance>, room: usize) {
     }
 }
 
-/// 불이 켜진 창. 남탑에서 가까운 데부터 꺼진다.
-fn panes() -> &'static [([f32; 3], f32)] {
-    static ALL: std::sync::LazyLock<Vec<([f32; 3], f32)>> = std::sync::LazyLock::new(|| {
-        let mut all: Vec<_> = HALLS.iter().map(|p| (*p, 2.4)).collect();
+/// 불이 켜진 창과 크기, 꺼지는 차례. 남탑에서 가까운 집부터고 한집의 불은 함께 꺼진다.
+fn panes() -> &'static [([f32; 3], f32, u32)] {
+    static ALL: std::sync::LazyLock<Vec<([f32; 3], f32, u32)>> = std::sync::LazyLock::new(|| {
+        let far = |p: Vec3| p.length() as u32;
+        let mut all: Vec<_> = HALLS.iter().map(|p| (*p, 2.4, far(Vec3::from(*p)))).collect();
         for (n, &(x, z, turn, kind)) in HOMES.iter().enumerate() {
             let turn = Quat::from_rotation_y(turn.to_radians());
             // 앞의 창 하나와 문 앞의 등 하나.
             for (k, off) in [Vec3::new(1.8, 2.6, if kind == 3 { 11.0 } else { 4.6 }), Vec3::new(-2.6, 2.2, if kind == 3 { 12.0 } else { 6.4 })].into_iter().enumerate() {
                 let p = Vec3::new(x, VILLAGE, z) + turn * off;
-                all.push((p.into(), if k == 0 { 2.1 } else { 1.5 } + 0.5 * random((n * 2 + k) as u32 + 63300)));
+                all.push((p.into(), if k == 0 { 2.1 } else { 1.5 } + 0.5 * random((n * 2 + k) as u32 + 63300), far(Vec3::new(x, VILLAGE, z))));
             }
         }
-        all.sort_by_key(|(p, _)| Vec3::from(*p).length() as u32);
+        let mut turns: Vec<u32> = all.iter().map(|p| p.2).collect();
+        turns.sort_unstable();
+        turns.dedup();
+        all.iter_mut().for_each(|p| p.2 = turns.partition_point(|t| *t < p.2) as u32);
         all
     });
     &ALL
@@ -89,12 +89,19 @@ fn panes() -> &'static [([f32; 3], f32)] {
 
 /// 성과 마을의 불빛과 굴뚝의 연기. 불빛은 마루의 등이 다 꺼진 다음 가까운 데부터 하나씩 꺼지고 연기만 남는다.
 pub fn windows(out: &mut Vec<Instance>, world: &World, room: usize, works: &hoist::Works) {
-    let gone = works.set.saturating_sub(LIGHTS_OUT) as usize;
     let eye = at(room, [0.0, RISE + 20.0, 0.0]);
-    for (p, size) in panes().iter().skip(gone) {
+    let last = panes().iter().map(|p| p.2).max().unwrap_or(1);
+    for (p, size, turn) in panes() {
+        // 불은 한 번 밝아졌다가 사그라든다.
+        let age = works.set as f32 - LIGHTS_OUT as f32 - (*turn * FADING / last) as f32;
+        let lit = if age < 5.0 { 1.0 + 0.5 * (age / 5.0).max(0.0) } else { 1.5 * (1.0 - (age - 5.0) / 9.0) };
+        if lit <= 0.0 {
+            continue;
+        }
         // 백 미터 밑이라 처마에 가리고 점보다 작다. 꼭대기 쪽으로 처마만큼 당겨 그린다.
         let p = at(room, *p);
-        fx::sprite(out, p + (eye - p).normalize() * 4.0, size * 1.5, (hex(0xffb050) * 1.3, 0.9), (0, 0.0, 0.0));
+        fx::sprite(out, p + (eye - p).normalize() * 4.0, size * 1.9 * lit, (hex(0xffb050) * 1.6, 1.0), (0, 0.0, 0.0));
+        fx::sprite(out, p, size * 4.2 * lit, (hex(0xff9838), 0.40), (0, 0.0, 0.0));
     }
     let time = if world.calm { 0.0 } else { world.tick as f32 / 900.0 };
     for (n, &(x, z, turn, kind)) in HOMES.iter().enumerate().filter(|(n, h)| n % 3 == 1 && h.3 < 2) {
@@ -108,8 +115,9 @@ pub fn windows(out: &mut Vec<Instance>, world: &World, room: usize, works: &hois
     }
 }
 
-/// 마을의 불이 꺼지기 시작하는 틱.
-pub const LIGHTS_OUT: u32 = 130;
+/// 마을의 불이 꺼지기 시작하는 틱과, 첫 집에서 마지막 집까지 걸리는 틱.
+pub const LIGHTS_OUT: u32 = 106;
+const FADING: u32 = 114;
 
 /// 마을의 집: 성의 바닥에서 잰 동쪽과 남쪽(m), 문이 보는 쪽(도), 생김새(이엉, 슬레이트, 헛간, 교회).
 pub const HOMES: &[(f32, f32, f32, usize)] = &[

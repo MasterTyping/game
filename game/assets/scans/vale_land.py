@@ -41,6 +41,21 @@ def fbm(x, z, size, seed, octaves=4, keep=0.5):
     return sum(keep ** k * noise(x, z, size / 2.03 ** k, seed + k) for k in range(octaves))
 
 
+def solid(p, size, seed, octaves=1, keep=0.5):
+    """세 축으로 읽는 얼룩. 위에서 눌러 찍은 무늬는 절벽에서 세로로 늘어지므로 바위에는 이것을 쓴다."""
+    out = 0
+    for k in range(octaves):
+        dice = np.random.default_rng(seed + k)
+        turn = np.linalg.qr(dice.normal(0, 1, (3, 3)))[0]
+        out = out + keep ** k * map_coordinates(dice.uniform(-1, 1, (48, 48, 48)).astype("f4"), np.moveaxis(p @ turn * (2.03 ** k / size) + 24, -1, 0), order=2, mode="grid-wrap")
+    return out
+
+
+def grit(shape, seed):
+    """화소만 한 알갱이. 격자에서 읽은 얼룩은 이 크기에서 천의 올처럼 비친다."""
+    return np.clip(gaussian_filter(np.random.default_rng(seed).normal(0, 1, shape), 0.8) * 2.2, -1.5, 1.5)
+
+
 def curve(points, step=4.0):
     """점들을 부드럽게 잇는다."""
     p = np.array([points[0], *points, points[-1]], float)
@@ -135,8 +150,8 @@ def land():
     sharp = 1 - np.abs(fbm(x, z, 300, 17, 4))
     mass = ease(285, 560, bend) * (70 + 60 * lump) + ease(520, 900, bend) * (80 + 90 * lump + 60 * sharp) + ease(900, 1350, bend) * (70 + 130 * sharp + 90 * noise(x, z, 500, 23))
     gap = np.minimum(river * 1.0, road * 1.5)
-    mass = np.maximum(mass, 45 * ease(330, 600, bend)) * (0.10 + 0.90 * ease(40, 330 + 0.10 * far, gap + 25 * noise(x, z, 90, 24)))
-    base = (bend < 270) | (far > 1760) | (river < 9)
+    mass = np.maximum(mass, 45 * ease(330, 600, bend)) * (0.10 + 0.90 * np.maximum(ease(40, 330 + 0.10 * far, gap + 25 * noise(x, z, 90, 24)), ease(1060, 1330, far)))  # 내와 길은 먼 산 뒤로 굽어 숨는다
+    base = (bend < 270) | (far > 1760) | (river < 9) & (far < 1150)
     mass = np.where(base, 0, mass * (1 + 0.5 * fbm(x, z, 110, 25, 5)))
     # 낮은 데서 솟게 해야 골이 나뭇가지처럼 이어진다. 성긴 격자에서 큰 골을 내고 촘촘한 격자에서 잔골을 낸다.
     up, cell = np.where(base, 0, np.maximum(mass, 3)), 2 * HALF / (CELLS - 1)
@@ -162,7 +177,11 @@ def homes():
 
 
 # 성의 덩어리: (가운데 x, z, 반폭 x, z, 높이). 그림자만 드리운다. 모형은 `sum_vale.py`가 짓는다.
-CASTLE = [(0, 0, 15, 15, 150), (0, -96, 15, 15, 120), (0, -48, 20, 20, 50), (92, -48, 76, 9, 53), (92, -48, 76, 21, 24), (92, -48, 9, 32, 50), (100, -104, 15, 15, 54), (204, -50, 22, 24, 32), (80, -176, 12, 12, 62)]
+CASTLE = [(0, 0, 15, 15, 150), (0, -96, 17, 17, 102), (0, -96, 12, 12, 126), (0, -96, 6, 6, 160), (0, -48, 20, 20, 50), (92, -48, 76, 9, 53), (92, -48, 76, 21, 24), (92, -48, 9, 32, 50), (100, -104, 15, 15, 54), (204, -50, 22, 24, 32), (80, -176, 12, 12, 62)]
+
+
+# 1층의 회랑이 지나는 길: 북탑에서 나와 너새의 둥근 탑을 감고 그 벽으로 든다. 모형도 이것을 읽는다.
+GALLERY = [(14, -108), (34, -116), (47, -134), (52, -155)] + [(80 + r * math.cos(math.radians(a)), -176 - r * math.sin(math.radians(a))) for a, r in [(180, 27), (150, 27), (120, 27), (90, 27), (60, 27), (30, 27), (0, 27), (-30, 27), (-60, 27), (-88, 26), (-108, 22), (-124, 16), (-134, 11)]]
 
 
 def shade(height, x, z, y, reach, step, blocks=None):
@@ -202,6 +221,8 @@ class Vale:
         ground = top.copy()
         for cx, cz, hx, hz, high in CASTLE:
             top = np.where((np.abs(x - cx) < hx) & (np.abs(z - cz) < hz), np.maximum(top, high), top)
+        for gx, gz in curve(GALLERY, 3.0):
+            top = np.where(np.hypot(x - gx, z - gz) < 5, np.maximum(top, 34), top)
         self.built = np.zeros(x.shape, "f4")
         for hx, hz, turn, kind in self.homes:
             q = math.radians(turn)
@@ -235,7 +256,7 @@ class Vale:
         river, road = self.river(x, z), np.minimum.reduce([r(x, z) for r in self.road])
         steep, wood = self.steep(x, z), self.woods(x, z, y)
         blend = lambda c, a, to: c + (np.asarray(to) - c) * a[..., None]
-        fuzz, grain = fbm(x, z, 9, 61, 3), fbm(x, z, 1.9, 161, 2)
+        fuzz, grain = fbm(x, z, 9, 61, 3), grit(x.shape, int(abs(x[0, 0]) + 3 * abs(z[0, 0])))
         # 풀밭과 밭. 밭은 큰 덩어리마다 이랑의 쪽이 다르다.
         tone = np.array((0.125, 0.120, 0.045)) * (1 + 0.30 * fbm(x, z, 46, 62, 4) + 0.16 * fuzz)[..., None]
         tone = blend(tone, ease(-0.2, 0.6, noise(x, z, 95, 63)) * 0.6, (0.190, 0.155, 0.062))
@@ -246,7 +267,7 @@ class Vale:
         iu, iw = np.floor(u).astype(int), np.floor(w).astype(int)
         luck = np.random.default_rng(67).random((2, 64, 64))[:, iu % 64, iw % 64]
         crops = np.array(((0.34, 0.235, 0.085), (0.115, 0.075, 0.042), (0.130, 0.140, 0.045), (0.27, 0.185, 0.072), (0.155, 0.135, 0.055), (0.085, 0.100, 0.034), (0.21, 0.150, 0.065)))
-        crop = crops[(luck[0] * 7).astype(int)] * (0.86 + 0.24 * luck[1] + 0.10 * fuzz + 0.10 * np.sin(w * 25 * math.tau / 2.6) + 0.16 * grain)[..., None]
+        crop = crops[(luck[0] * 7).astype(int)] * (0.86 + 0.24 * luck[1] + 0.16 * fuzz + 0.14 * (luck[0] * 7 % 1 > 0.5) * np.sin((w * 25 + 1.2 * fuzz) * math.tau / 3.4) + 0.12 * grain)[..., None]
         tilled = ease(290, 235, far + 30 * noise(x, z, 60, 68)) * ease(0.16, 0.10, steep) * ease(16, 24, river) * ease(70, 105, np.hypot(np.maximum(np.abs(x - 76) - 76, 0), np.maximum(np.abs(z + 62) - 60, 0)) + 50) * (luck[1] > 0.22)
         tone = blend(tone, np.clip(tilled, 0, 1), crop)
         edge = np.minimum(np.abs(u - np.round(u)) * 52, np.abs(w - np.round(w)) * 25)
@@ -256,12 +277,13 @@ class Vale:
         hedge = ease(2.0, 1.0, edge + 1.3 * noise(x, z, 6, 69)) * tilled * (noise(x, z, 26, 70) > 0.05) * (clump < 0.95) * open_
         # 바위. 기운 켜가 띠로 드러나고 골에는 부서진 돌이 흘러내렸다.
         layer = (y + 0.16 * x - 0.10 * z + 7 * noise(x, z, 60, 71)) / 15
+        spot = np.stack([x, y * 1.25, z], -1)
         band = 0.5 + 0.5 * np.sin(layer * math.tau + 2 * noise(x, z, 130, 72)) * np.cos(layer * 2.7)
-        rock = np.array((0.152, 0.138, 0.118)) * (0.70 + 0.42 * band + 0.30 * fbm(x, z, 15, 73, 4) + 0.22 * grain)[..., None]
+        rock = np.array((0.152, 0.138, 0.118)) * (0.82 + 0.22 * band + 0.34 * solid(spot, 17, 73, 4) + 0.14 * grain)[..., None]
         rock = blend(rock, ease(0.0, 0.7, noise(x, z, 75, 74)) * 0.5, (0.178, 0.142, 0.100))
         scree = ease(3.0, 5.2, self.water(x, z) + 0.6 * fuzz) * ease(0.95, 0.60, steep)
         rock = blend(rock, scree * 0.75, np.array((0.200, 0.184, 0.158)))
-        bare = ease(0.52, 0.84, steep + 0.20 * fbm(x, z, 26, 75, 4) + 0.0012 * np.maximum(y - 120, 0))
+        bare = ease(0.52, 0.84, steep + 0.20 * solid(spot, 26, 75, 4) + 0.0012 * np.maximum(y - 120, 0))
         turf = np.array((0.150, 0.130, 0.060)) * (1 + 0.25 * fuzz)[..., None]
         tone = blend(tone, ease(20, 90, y), turf)
         tone = tone + (rock - tone) * bare[..., None]
@@ -272,24 +294,25 @@ class Vale:
         tone = blend(tone, ease(12.5, 8.5, river + 1.5 * noise(x, z, 12, 76)) * 0.7 * ease(1200, 800, far), (0.235, 0.205, 0.150))
         # 숲. 우듬지마다 볕 드는 쪽과 그늘이 있다.
         big = np.clip(0.55 * max(fine), 0, 1)  # 화소보다 작은 나무는 뭉갠다
-        size = 7.4 + 3.2 * big
+        size = 5.2 + 3.2 * big
         gone, pick = crowns(x + 1.5 * noise(x, z, 5, 77), z + 1.5 * noise(x, z, 5, 78), size, 79)
         thick = wood > 0.35 + 0.35 * (pick - 0.5)
         kind = noise(x, z, 85, 80) + 0.9 * (pick - 0.5) + 0.004 * (y - 40)
         pine, gold = np.array((0.034, 0.046, 0.022)), np.array(((0.100, 0.076, 0.028), (0.066, 0.070, 0.026), (0.088, 0.053, 0.026), (0.122, 0.096, 0.036)))[(pick * 3.999).astype(int)]
         leaf = gold + (pine - gold) * ease(-0.25, 0.10, kind)[..., None]
-        leaf = leaf * (0.80 + 0.45 * pick + 0.16 * fbm(x, z, 2.6, 81, 2))[..., None]
-        dome = np.where(thick, 6.5 * np.sqrt(np.clip(1 - gone ** 2, 0, 1)), 0)
+        # 나무 밑은 그늘지고 빛깔이 고르다. 모형으로 세운 나무가 그 위에서 읽힌다.
+        leaf = blend(leaf, np.full(x.shape, 0.55), (0.052, 0.050, 0.026)) * (0.66 + 0.30 * pick + 0.16 * fbm(x, z, 2.6, 81, 2))[..., None]
+        dome = np.where(thick, 4.0 * np.sqrt(np.clip(1 - gone ** 2, 0, 1)), 0)
         forest = np.where(thick, 1.0, 0.0)
         tone = tone + (leaf - tone) * forest[..., None]
         tone = blend(tone, hedge, (0.062, 0.064, 0.028)) * (1 - 0.35 * hedge * clump)[..., None]
         # 잔 굴곡의 법선. 화소의 두 변으로 바로 잰다.
         rough = bare * (1 - forest)
-        crack = 1 - np.abs(fbm(x, z, 46, 82, 6, 0.58))
+        crack = 1 - np.abs(solid(spot, 52, 82, 6, 0.58))
         tone = tone * (1 - rough * ease(0.55, 0.98, crack) * 0.45)[..., None]
-        cragged = -11.0 * crack * rough + 2.2 * np.abs(((layer * 2) % 1) - 0.5) * rough
-        bump = y + dome + cragged + 0.25 * fuzz + 2.0 * hedge * np.sqrt(np.clip(1.05 - clump ** 2, 0, 1)) + 0.12 * grain
-        p = np.stack([x, bump, z], -1)
+        cragged = -6.5 * crack * rough + 1.6 * np.abs(((layer * 2) % 1) - 0.5) * rough
+        bump = y + dome + 0.25 * fuzz + 2.0 * hedge * np.sqrt(np.clip(1.05 - clump ** 2, 0, 1)) + 0.12 * grain
+        p = np.stack([x, bump, z], -1) + mesh * cragged[..., None]  # 바위는 제 낯에서 파인다
         du, dv = np.gradient(p, axis=1), np.gradient(p, axis=0)
         n = np.cross(dv, du)
         n *= np.sign(n[..., 1:2])
@@ -304,8 +327,11 @@ class Vale:
         vis = vis * (1 - 0.65 * cast)
         light = lambda n, sun: (LOW + (HIGH - LOW) * (n[..., 1:2] * 0.5 + 0.5), KEY * np.maximum(n @ SUN, 0)[..., None] * sun)
         ambient, direct = light(n, vis[..., None])
-        flat, full = light(mesh, 1.0)
-        out = tone * (ambient * hole[..., None] + direct) / (flat + full) / 1.15
+        # 셰이더의 `VALE`도 해를 등지는 비탈의 볕을 같은 곡선으로 거둔다.
+        dusk = ease(-0.05, 0.30, mesh @ SUN)[..., None]
+        flat, full = light(mesh, dusk)
+        # 모형은 해를 등졌는데 잔 굴곡만 해를 보는 데가 희게 타지 않게 누른다.
+        out = tone * np.minimum((ambient * hole[..., None] + direct * dusk) / (flat + full) / 1.15, 1.45)
         # 내는 하늘을 비춘다.
         glint = np.array((0.155, 0.205, 0.240)) * (0.80 + 0.25 * noise(x, z, 14, 83) + 0.12 * fuzz)[..., None]
         out = out + (glint * (0.55 + 0.45 * vis[..., None]) - out) * water[..., None]
@@ -358,13 +384,13 @@ def make(path, size=SIZE):
         print("far", k, flush=True)
     # 나무가 설 자리: 숲의 가장자리와 산등성이에 더 많다.
     dice, trees = np.random.default_rng(91), []
-    for count, lo, hi in ((9000, 60, 330), (90000, 330, 900)):
+    for count, lo, hi in ((36000, 60, 330), (130000, 330, 900)):
         r, a = np.sqrt(dice.uniform(lo ** 2, hi ** 2, count)), dice.uniform(0, math.tau, count)
         x, z = r * np.cos(a), r * np.sin(a)
         y = vale.y(x, z)
         ridge = ease(1.5, 7.0, y - vale.wide(x, z))
         wood = vale.woods(x, z, y)
-        keep = dice.random(count) < ease(0.35, 0.6, wood) * (0.55 if hi < 400 else 0.10 + 0.9 * ridge) * (1 if hi < 400 else 0.75)
+        keep = dice.random(count) < ease(0.35, 0.6, wood) * (0.55 if hi < 400 else 0.22 + 0.78 * ridge) * (1 if hi < 400 else 0.75)
         keep &= vale.built(x, z) < 0.2 if hi < 400 else True
         kind = noise(x, z, 85, 80) + dice.uniform(-0.45, 0.45, count) + 0.004 * (y - 40)
         trees.append(np.stack([x, y, z, kind, dice.random(count)], -1)[keep])
@@ -372,6 +398,7 @@ def make(path, size=SIZE):
     out["trees"] = np.concatenate(trees)
     print("나무", [len(t) for t in trees], "산", float(out["far"][..., 1].max()))
     out["homes"] = np.array([(x, float(vale.y(x, z)), z, turn, kind) for x, z, turn, kind in vale.homes])
+    out["gallery"] = curve(GALLERY, 1.0)
     np.savez(path, **{k: v.astype("f4") for k, v in out.items()})
 
 
