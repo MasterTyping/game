@@ -4,10 +4,10 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use glam::{Quat, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use sim::World;
 use sim::level::{Level, Switch};
-use sim::steeple::stair::{BRIDGED, CLEFT, CLIMB, CROWN, HALF, HEART, LAMP, LONG, SKIRT, SPANDREL, SPARES, TOP, WALL, out as way_out, panel};
+use sim::steeple::stair::{BRIDGED, CLEFT, CLIMB, COT, CROWN, DAVITS, HALF, HEART, LAMP, LONG, SKIRT, SPANDREL, SPARES, TOP, WALL, out as way_out, panel};
 use sim::steeple::{AXIS, STAIR, beside, lamps, spot};
 use sim::throne::organ::{BRIDGE, CASE, DEEP, SILL, stair_at};
 use sim::throne::steps::{Lane, PART};
@@ -92,7 +92,8 @@ fn parts(level: &Level) -> Vec<(&Lane, usize, usize, f32, bool)> {
 /// 움직이지 않는 것.
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let c = AXIS[STAIR];
-    let from = out.len();
+    let room = out.len();
+    let from = room;
     ring(out, STAIR, WALL[0] + 0.2, (-0.6, 5), &[Hole { at: CLEFT, sill: None }, Hole { at: [CLIMB[1], leaf(WALL[0])], sill: Some(TOP) }, Hole { at: [180.0, leaf(WALL[0])], sill: Some(0.0) }], false);
     // 밑은 젖어 누렇게 배었고 위로 갈수록 볕에 바랬다.
     dye(&mut out[from..], |n, at| Vec3::new(1.20, 0.98, 0.74).lerp(Vec3::new(1.62, 1.42, 1.12), (at.y / 34.0).clamp(0.0, 1.0)) * (0.88 + 0.24 * random(n * 13 + 3)));
@@ -112,6 +113,7 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     pillar(out, c);
     heart(out, c);
     boards(out, c + Vec3::Y * (CROWN + 0.01), [0.0, CASE + 0.5]);
+    watch(out, c);
     for (side, s) in (0..2).flat_map(|side| (0..(LONG / PART) as usize).map(move |n| (side, (n as f32 + 0.5) * PART))) {
         let (foot, turn) = face(side, s);
         let n = (side * 97) as u32 + s as u32;
@@ -134,6 +136,11 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
             let arm = foot + flat * Vec3::X * ARM[1] + Vec3::Y * ARM[0];
             put(out, SteCathead, arm, flat, Vec3::ONE);
             put(out, SteSheave, arm + flat * RING, flat, Vec3::splat(0.9));
+            if s > DAVITS[0] {
+                let foot = |by: f32| (arm + flat * Vec3::new(by, 0.0, 0.18)).with_y(CROWN);
+                beam(out, foot(0.0) - Vec3::Y * 0.3, foot(0.0).with_y(arm.y + 0.35), 1.15);
+                beam(out, foot(-PART * 0.45) + Vec3::Y * 1.1, foot(PART * 0.45) + Vec3::Y * 1.1, 0.7);
+            }
         }
     }
     // 층계 밑의 널벽과 그 끝.
@@ -150,6 +157,10 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
         let off = (at - c).with_y(0.0);
         if (off.length() - sim::steeple::stair::HOOK[0]).abs() < 0.05 && at.y > 1.0 {
             let ahead = off.normalize();
+            if at.y + 2.0 > CROWN {
+                let post = c + ahead * (CASE - 0.1);
+                beam(out, post.with_y(CROWN - 0.3), post.with_y(at.y + 2.6), 1.15);
+            }
             put(out, SteSconce, at + FLAME - facing(ahead) * WICK, facing(ahead), Vec3::ONE);
         } else {
             lamp(out, at);
@@ -171,12 +182,26 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     let post = spot(STAIR, 5.6, 320.0, CROWN);
     beam(out, post, post + Vec3::Y * 1.3, 1.3);
     cord(out, CordRope, post + Vec3::Y * 0.9, LAMP + Vec3::Y * 7.9, 1.0);
+    // 이 방의 각재는 비를 맞지 않아 잿빛으로 바래지 않았다.
+    for (n, i) in out[room..].iter_mut().enumerate().filter(|(_, i)| i.shape == GlaTimber as u32) {
+        i.color = (Vec3::new(1.55, 1.20, 0.82) * (0.8 + 0.35 * random(n as u32 * 11 + 7))).extend(1.0);
+    }
+}
+
+/// 꼭대기에서 등을 지키며 밤을 새운 자리: 눕던 침상과 앉던 걸상, 갈아 댈 부목.
+fn watch(out: &mut Vec<Instance>, c: Vec3) {
+    let at = |r, a| spot(STAIR, r, a, CROWN);
+    put(out, LodBedUsed, at(COT[0], COT[1]), facing(c - spot(STAIR, 1.0, COT[1], 0.0)), Vec3::ONE);
+    put(out, CelStool, at(5.0, 142.0), Quat::from_rotation_y(0.7), Vec3::ONE);
+    put(out, LodSplints, at(6.4, 92.0), facing(c - spot(STAIR, 1.0, 92.0, 0.0)), Vec3::ONE);
 }
 
 /// 둥근 마루. 널마다 빛깔이 다르고, 계단에서 먼 데일수록 먼지가 앉았다.
 fn boards(out: &mut Vec<Instance>, c: Vec3, size: [f32; 2]) {
     let from = out.len() + 1;
     floorboards(out, c, size);
+    // 밑에 댄 판이 들쭉날쭉한 널 끝 밖으로 비어져 나오지 않게 들인다.
+    out[from - 1].model *= Mat4::from_scale(Vec3::new(1.0 - 0.6 / size[1], 1.0, 1.0 - 0.6 / size[1]));
     dye(&mut out[from..], |n, at| oak(n * 3 + at.y as u32) * 0.92);
 }
 
@@ -285,6 +310,9 @@ pub fn mood(_: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     for y in [5.0, 15.0, 25.0, 36.0] {
         glows.push(Lamp { at: spot(STAIR, WALL[0] - 4.5, CLEFT[0], y), radius: 27.0, color: hex(0xffc080) * 42.0, seed: 5.0 });
     }
+    // 나가는 문은 벽 층계 끝에서 멀리서도 환하다.
+    let (sill, inward) = way_out();
+    glows.push(Lamp { at: sill + inward * 2.2 + Vec3::Y * 3.0, radius: 11.0, color: hex(0xffb060) * 12.0, seed: 4.0 });
     // 기둥 속의 두 등이 겹쳐 환하다.
     glows.push(Lamp { at: AXIS[STAIR] + Vec3::Y * (HEART + 4.2), radius: 10.0, color: hex(0xffb060) * 9.0, seed: 6.0 });
 }

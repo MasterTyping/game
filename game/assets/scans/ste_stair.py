@@ -203,7 +203,7 @@ def drape():
     p = np.stack([x * (1 - 0.05 * ease(0, -4, y)), low, z], -1)
     n = x.shape[1]
     faces = [(i * n + j, i * n + j + 1, (i + 1) * n + j + 1, (i + 1) * n + j) for i in range(x.shape[0] - 1) for j in range(n - 1)]
-    uv = np.stack([x / 2.2, y / 2.2], -1).reshape(-1, 2)
+    uv = np.stack([x / 0.9, y / 0.9], -1).reshape(-1, 2)
     sail = smooth(quads(p.reshape(-1, 3), faces, "Canvas", uv), 80)
     if sail.n[:, 0, 2].mean() < 0:
         sail = v.Mesh(sail.p[:, ::-1], -sail.n[:, ::-1], sail.u[:, ::-1], sail.m, sail.c)

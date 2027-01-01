@@ -57,6 +57,13 @@ pub const HOOK: [f32; 2] = [CASE + 0.92, 2.65];
 /// 벽에 갈아 끼울 널을 기대어 둔 각.
 pub const SPARES: [f32; 3] = [88.0, 232.0, 338.0];
 
+/// 널을 끄는 팔이 기둥 꼭대기보다 높아지는 거리. 거기부터는 꼭대기 가에 선 기둥이 팔을 받치고 난간이 된다.
+pub const DAVITS: [f32; 2] = [112.0, 136.0];
+/// 꼭대기의 난간이 트여 벽 층계로 나가는 각.
+const GAP: f32 = 238.4;
+/// 꼭대기에서 밤을 새우는 볕뉘의 자리.
+pub const COT: [f32; 2] = [5.6, 118.0];
+
 /// 이 방의 장치가 기억하는 것.
 #[derive(Clone, Default, Debug)]
 pub struct Works {
@@ -177,6 +184,11 @@ pub(crate) fn level(l: &mut Level) {
     for a in SPARES {
         l.blocks.push(Block { center: spot(STAIR, WALL[0] - 0.8, a, 1.2), half: Vec3::new(2.0, 1.2, 0.8), rot: Quat::from_rotation_y((a - 90.0).to_radians()), look: Look::Stage });
     }
+    for (side, s) in (0..2).flat_map(|side| (0..((DAVITS[1] - DAVITS[0]) / PART) as usize).map(move |n| (side, DAVITS[0] + (n as f32 + 0.5) * PART))) {
+        let out = (tread(side, s) - c).with_y(0.0).normalize();
+        l.blocks.push(Block { center: c + out * (CASE - 0.2) + Vec3::Y * (CROWN + 0.6), half: Vec3::new(0.85, 0.6, 0.12), rot: panel(side, s).1, look: Look::Stage });
+    }
+    l.blocks.push(Block { center: spot(STAIR, COT[0], COT[1], CROWN + 0.35), half: Vec3::new(1.1, 0.35, 0.6), rot: Quat::from_rotation_y((COT[1] - 90.0).to_radians()), look: Look::Stage });
     let ropes = [0, 1].map(|_| l.wall(Vec3::new(-0.1, SUNKEN, -DEEP / 2.0), Vec3::new(0.1, SUNKEN + ROPE, DEEP / 2.0), Look::Unseen));
     l.floor_mut().steeple.stair.ropes = ropes;
     lane(l, &BRIDGED[6..], HALF);
@@ -187,9 +199,9 @@ pub(crate) fn level(l: &mut Level) {
     l.shot(c + Vec3::new(-4.6, HEART - 1.0, -7.4), c + Vec3::new(4.6, HEART + 6.0, 7.4), View::Chase { way: Way::Stairs(&LINES), shot: close });
     // 단에서 뛰어올라도 여섯 길 위의 짝의 계단을 따라 돌지 않게 단 높이의 길만 본다.
     for z in [-1.0f32, 1.0] {
-        l.shot(c + Vec3::new(-4.6, HEART - 0.6, (z * 10.0) - 3.5), c + Vec3::new(4.6, HEART + 5.6, (z * 10.0) + 3.5), View::Chase { way: Way::Stairs(&LANDINGS), shot: Shot { back: 6.8, up: 2.4, ..IN } });
+        l.shot(c + Vec3::new(-4.6, HEART - 0.6, (z * 10.0) - 3.5), c + Vec3::new(4.6, HEART + 5.6, (z * 10.0) + 3.5), View::Chase { way: Way::Stairs(&LANDINGS), shot: Shot { back: 6.8, up: 2.1, ..IN } });
     }
-    l.shot(low(-2.0), Vec3::new(east + 1.0, 60.0, 24.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.8, up: 2.4, ..IN } });
+    l.shot(low(-2.0), Vec3::new(east + 1.0, 60.0, 24.0), View::Chase { way: Way::Stairs(&LINES), shot: Shot { back: 6.8, up: 2.1, ..IN } });
     // 홈의 빛을 따라 기둥 꼭대기의 흰 등까지 올려다본다.
     l.floor_mut().reveals.push((STAIR, View::Rail { run: [Vec3::ZERO; 2], eye: [c + around(17.0, 200.0, 9.0), c + around(20.0, 183.0, 4.0)], look: [LAMP - Vec3::Y * 2.0, c + Vec3::Y * 9.0], lens: 64.0 }));
 }
@@ -353,13 +365,19 @@ fn fetch(w: &mut World) {
 }
 
 /// 계단 밖의 마루에 내려선 사람이 첫 단의 발치로 돌아가는 쪽. 오르는 계단의 옆구리를 밀지 않게 계단 밖으로 돌아간다.
+/// 꼭대기에서는 난간을 밀지 않고 난간이 트인 데로 나간다.
 pub(super) fn back(road: &[Vec3], feet: Vec3) -> Option<Vec3> {
+    let [r, a] = polar(STAIR, feet);
+    if (feet.y - CROWN).abs() < 0.5 && r < CASE && crate::glass::on_level(road, feet).0 > 1.5 {
+        let past = r > 5.5 && (a - GAP).abs() < 14.0;
+        return (spot(STAIR, if past { 10.0 } else { 6.6 }, GAP, CROWN) - feet).with_y(0.0).try_normalize();
+    }
     let flat = &road[..road.iter().take_while(|p| p.y < 0.05).count()];
     let (n, near) = crate::camera::nearest(flat, feet);
     if feet.y > 0.05 || flat.len() == road.len() || near.distance(feet) < 0.5 || crate::glass::on_level(road, feet).0 < 0.5 {
         return None;
     }
-    let ([r, a], [_, b]) = (polar(STAIR, feet), polar(STAIR, near));
+    let [_, b] = polar(STAIR, near);
     let turn = (b - a + 180.0).rem_euclid(360.0) - 180.0;
     if turn.abs() < 12.0 {
         // 멀리 겨누면 모퉁이를 질러 층계의 옆구리로 든다. 한 걸음 앞만 겨눈다.
