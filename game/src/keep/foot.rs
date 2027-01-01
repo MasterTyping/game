@@ -1,14 +1,16 @@
 //! 방5 "밑둥"의 모습. 자리와 규칙은 `sim::keep::foot`과 옛 `heart::isles`, 모형은 `assets/scans/kee_foot.py`가 정한다. 싸움이 세우는 턱도 여기서 그린다.
 //!
 //! 네 자리는 저마다 다른 해에 무너진 데다: 바람에 쓰러진 거중기의 회전 받침, 불탄 마루, 물막이가 터진 물길, 물에 잠겨 있던 주춧돌 둘레의 고리.
-//! 다리는 규칙에서 밑에서 솟지만 그림에서는 천장에 매단 것이 내려온다. 자리에 앉을 때 둘이 같아진다.
+//! 다리는 천장에 매단 것이 내려오고, 널이 앉아야 다리목의 차단목이 들린다.
+
+use std::f32::consts::FRAC_PI_2;
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::heart::isles::{BRIDGES, FIRE, FIRE_HALF, GATE, RING, ROCKS, SHORE, TILE, WATER, WATER_HALF, WIND, menhirs};
+use sim::heart::isles::{FIRE, FIRE_HALF, GATE, RING, ROCKS, SHORE, TILE, WATER, WATER_HALF, WIND, menhirs};
 use sim::keep::duel::LINED;
-use sim::keep::foot::{BED, BUCKET, CISTERN, CRACK, DECKS, HAUL, KINDLE, LAND, LIGHTS, LOWER, PLUNGE, SEAT};
-use sim::keep::{AXIS, FOOT, HOLE, around, turn};
+use sim::keep::foot::{ASIDE, BARS, BED, CISTERN, CRACK, DECKS, FUNNEL, GANG, HAUL, HOIST, KINDLE, LAND, LIGHTS, LOWER, PAN, PLUNGE, SEAT, SLUNG, bridges, pan};
+use sim::keep::{AXIS, FOOT, around, turn};
 use sim::level::Switch;
 
 use super::{AMBER, EMBER, paved};
@@ -52,11 +54,6 @@ const WET: f32 = -4.0;
 const TOP: f32 = 21.0;
 /// 저수조의 기둥이 선 자리의 반지름과 각. 싸움의 화면이 지나지 않는 데다.
 const PILLARS: [[f32; 2]; 11] = [[55.0, 88.0], [55.0, 70.0], [56.5, 104.0], [55.0, 1.0], [52.0, 345.0], [55.0, 326.0], [55.0, 236.0], [50.0, 220.0], [55.0, 205.0], [57.0, 252.0], [56.0, 16.0]];
-/// 매단 다리가 기다리는 높이.
-const SLUNG: f32 = 13.0;
-/// 다리마다 비켜 매달린 거리. 둘째 것은 불탄 마루를 내려다보는 화면의 앞을 비운다. 내려오며 제자리로 끌려온다.
-const ASIDE: [f32; 5] = [0.0, 0.0, 22.0, 0.0, 0.0];
-
 /// 움직이지 않는 것.
 pub fn decor(out: &mut Vec<Instance>) {
     let c = AXIS[FOOT];
@@ -96,7 +93,38 @@ pub fn decor(out: &mut Vec<Instance>) {
             beam(out, foot(-1.0) + Vec3::Y * 1.8, at + side - Vec3::Y * 1.0, 0.6);
         }
     }
+    // 다리목의 문턱. 물에 박은 네 기둥이 널을 받치고, 바깥의 둘이 높이 솟아 차단목을 문다.
+    for (at, dir, half) in BARS.into_iter().take(3).map(|(at, dir, half)| (c + at, dir, half)) {
+        let side = dir.cross(Vec3::Y);
+        boards(out, &[at - side * half, at + side * half], 0.26);
+        for s in [-1.0, 1.0] {
+            let post = at + side * s * (half + 0.1);
+            beam(out, post.with_y(c.y + BED), post + Vec3::Y * 1.5, 1.25);
+            beam(out, (post - side * s * 1.9).with_y(c.y + BED), post - side * s * 1.9 - Vec3::Y * 0.4, 1.0);
+            beam(out, post - Vec3::Y * 2.6, post - side * s * 1.9 - Vec3::Y * 0.6, 0.7);
+        }
+    }
     put(out, FooKeystone, c, Quat::IDENTITY, Vec3::ONE);
+    // 잠긴 기둥마다 둘러 박은 말뚝 틀. 기둥이 물속에 서 있다는 것을 알리고, 올라온 고리의 밑을 받친다.
+    for at in menhirs().map(|at| c + at) {
+        let spot = |k: usize, y: f32| at + turn(60.0 * k as f32 + 12.0) * Vec3::X * 1.75 + Vec3::Y * y;
+        for k in 0..6 {
+            beam(out, spot(k, BED), spot(k, -2.15 - 0.25 * random(k as u32 + 70)), 1.25);
+            beam(out, spot(k, -2.75), spot(k + 1, -2.75), 1.0);
+            beam(out, spot(k, -3.9), spot(k + 1, -3.9), 0.9);
+        }
+    }
+    // 거중기의 굵은 밧줄 끝에 매달린 도르래. 돌을 기다린다.
+    let block = c + Vec3::Y * 5.55;
+    put(out, PorSheave, block, turn(28.0), Vec3::splat(1.15));
+    for s in [-1.0, 1.0] {
+        let cheek = block + turn(28.0) * Vec3::X * 0.34 * s;
+        beam(out, cheek - Vec3::Y * 0.75, cheek + Vec3::Y * 0.85, 1.0);
+    }
+    for y in [-0.66, 0.78] {
+        let bolt = turn(28.0) * Vec3::X * 0.5;
+        beam(out, block + Vec3::Y * y - bolt, block + Vec3::Y * y + bolt, 0.9);
+    }
     for x in [-0.95, -2.55] {
         beam(out, c + Vec3::new(x, -3.6, 0.0), c + Vec3::new(x, 0.1, 0.0), 1.1);
     }
@@ -152,16 +180,16 @@ fn trough() -> Vec3 {
 
 /// 다리마다의 번호와 길. 널은 긴 쪽을 따라 간다.
 fn spans() -> impl Iterator<Item = (usize, [Vec3; 2])> {
-    BRIDGES.iter().enumerate().map(|(n, ([west, east], [north, south], _))| {
+    bridges().into_iter().enumerate().map(|(n, ([west, east], [north, south], _))| {
         let (x, z) = ((west + east) / 2.0, (north + south) / 2.0);
-        let road = if east - west > south - north { [Vec3::new(*west, 0.0, z), Vec3::new(*east, 0.0, z)] } else { [Vec3::new(x, 0.0, *north), Vec3::new(x, 0.0, *south)] };
+        let road = if east - west > south - north { [Vec3::new(west, 0.0, z), Vec3::new(east, 0.0, z)] } else { [Vec3::new(x, 0.0, north), Vec3::new(x, 0.0, south)] };
         (n, road.map(|p| AXIS[FOOT] + p))
     })
 }
 
 /// 다리의 반폭.
 fn wide(n: usize) -> f32 {
-    let ([west, east], [north, south], _) = &BRIDGES[n];
+    let ([west, east], [north, south], _) = &bridges()[n];
     (east - west).min(south - north) / 2.0
 }
 
@@ -190,7 +218,7 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
     let pieces = &floor.stage.pieces;
     for (n, piece) in pieces.iter().enumerate() {
         let (rot, off) = piece.place();
-        if n >= DECKS && n < DECKS + BRIDGES.len() - 1 {
+        if n >= DECKS && n < DECKS + ASIDE.len() {
             deck(out, n - DECKS, (piece.part, floor.fort.foot.reeled[n - DECKS]), floor.stage.phase < piece.phases.end, piece.strain(), time);
             continue;
         }
@@ -230,7 +258,22 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
             }
         }
     }
-    bucket(out, floor.fort.foot.bucket);
+    for n in 0..BARS.len() {
+        // 두레박 앞의 것은 단에 실려 물에서 올라온다.
+        let off = if n == 3 { pieces[DECKS + 5].place().1 } else { Vec3::ZERO };
+        bar(out, n, off, floor.fort.foot.open[n]);
+    }
+    for (at, rot, lit) in guides(floor) {
+        put(out, KeeAmber, at, rot, Vec3::ONE);
+        out.push(instance(KeeAmberGlass, at, rot, Vec3::ONE, (hex(EMBER) * (0.05 + 2.55 * lit)).extend(1.0), GLOW));
+        if lit > 0.0 {
+            fx::sprite(out, at + rot * AMBER, 3.2, (hex(EMBER), 0.5 * lit), (0, 0.0, 0.0));
+        }
+        // 등을 문 말뚝
+        let foot = at - rot * Vec3::Z * 0.06;
+        beam(out, foot - Vec3::Y * 2.9, foot + Vec3::Y * 0.3, 0.75);
+    }
+    bucket(out, pan(floor, t), floor.fort.foot.bucket);
     for (n, pair) in LIGHTS.iter().enumerate() {
         let lit = floor.fort.foot.lit[n];
         for at in pair.map(|p| c + p) {
@@ -242,14 +285,69 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
     sills(out, floor);
-    let _ = t;
+}
+
+/// 다리가 기다리는 데에서 지금 내려온 자리까지.
+fn slung(n: usize, part: f32) -> Vec3 {
+    (Vec3::Y * SLUNG + Vec3::X * ASIDE[n]) * part
+}
+
+/// 차단목. 한쪽 기둥에 꿴 긴 장대이고, 꼬리의 돌추가 널이 앉은 뒤 장대를 세운다.
+fn bar(out: &mut Vec<Instance>, n: usize, off: Vec3, open: f32) {
+    let (at, dir, half) = BARS[n];
+    let at = AXIS[FOOT] + at + off;
+    let side = dir.cross(Vec3::Y);
+    let pin = at - side * (half + 0.1) + Vec3::Y * 1.05 - dir * 0.2;
+    let soft = open * open * (3.0 - 2.0 * open);
+    let way = Quat::from_axis_angle(side.cross(Vec3::Y), FRAC_PI_2 * 0.94 * soft) * side;
+    let up = way.cross(side.cross(Vec3::Y)) * -1.0;
+    let tip = 2.0 * half + 0.35;
+    beam(out, pin - way * 1.3, pin + way * tip, 0.85);
+    beam(out, pin + way * 0.5 - up * 0.5, pin + way * (tip - 0.3) - up * 0.5, 0.55);
+    for k in 0..6 {
+        let on = pin + way * (0.5 + (tip - 0.8) * k as f32 / 5.0);
+        beam(out, on - up * 0.72, on + up * 0.1, 0.42);
+    }
+    // 줄로 동여맨 돌추
+    put(out, FooRock, pin - way * 1.15 - Vec3::Y * 0.42, Quat::from_rotation_y(n as f32), Vec3::new(0.26, 0.15, 0.26));
+    devices::cord(out, CordRope, pin - way * 1.15 - Vec3::Y * 0.45, pin - way * 1.15 + Vec3::Y * 0.1, 1.6);
+    if n == 3 {
+        // 단 위에 선 것은 제 기둥을 싣고 다닌다.
+        for s in [-1.0, 1.0] {
+            beam(out, at + side * s * (half + 0.1) - Vec3::Y * 0.3, at + side * s * (half + 0.1) + Vec3::Y * 1.5, 1.1);
+            // 두레박으로 모으는 난간
+            let [from, to] = FUNNEL.map(|p| AXIS[FOOT] + off + p * Vec3::new(1.0, 1.0, s));
+            for y in [0.55, 1.05] {
+                beam(out, from + Vec3::Y * y, to + Vec3::Y * y, 0.6);
+            }
+            for k in 0..3 {
+                let foot = from.lerp(to, k as f32 / 2.0);
+                beam(out, foot - Vec3::Y * 0.3, foot + Vec3::Y * 1.2, 0.8);
+            }
+        }
+    }
+}
+
+/// 지금 건널 다리의 먼 끝에, 긴 다리면 가운데에도 달려 함께 내려오는 등들: 자리와 보는 쪽과 켜진 정도.
+fn guides(floor: &sim::castle::Floor) -> impl Iterator<Item = (Vec3, Quat, f32)> {
+    spans().take(ASIDE.len()).skip(1).filter_map(|(n, road)| {
+        let piece = &floor.stage.pieces[DECKS + n];
+        // 셋째 다리만 남쪽에서 북쪽으로 건넌다. 넷째는 동쪽에서 서쪽이다.
+        let far = if n == 3 || n == 4 { road[0] } else { road[1] };
+        let dir = (road[1] - road[0]).normalize();
+        let lit = if piece.part < 1.0 { 1.0 } else { 0.0 };
+        (floor.stage.phase < piece.phases.end).then(move || [(-1.0, far), (1.0, far), (-1.0, road[0].midpoint(road[1])), (1.0, road[0].midpoint(road[1]))].into_iter().take(if road[0].distance(road[1]) > 20.0 { 4 } else { 2 }).map(move |(s, at)| {
+            let side = dir.cross(Vec3::Y) * s;
+            (at + slung(n, piece.part) + side * (wide(n) - 0.1) + Vec3::Y * 2.8, facing(-side), lit)
+        }))
+    }).flatten()
 }
 
 /// 천장에 매단 널다리. `part`가 1이면 매달려 있고 0이면 버팀틀에 앉았다. 앉으면 줄은 천장으로 걷혀 건너는 눈앞을 비운다. 제 단계가 지나면 가운데가 꺼져 물로 떨어진다. `ahead`는 아직 제 단계가 지나지 않은 다리다.
 fn deck(out: &mut Vec<Instance>, n: usize, (part, reeled): (f32, f32), ahead: bool, strain: f32, time: f32) {
     let (_, road) = spans().nth(n).expect("다리의 번호다");
     let half = wide(n);
-    let down = if ahead { (Vec3::Y * SLUNG + Vec3::X * ASIDE[n]) * part } else { Vec3::NEG_Y * 9.0 * part };
+    let down = if ahead { slung(n, part) } else { Vec3::NEG_Y * 9.0 * part };
     let shake = Vec3::Y * 0.04 * strain * (time * 55.0).sin();
     let road = road.map(|p| p + down + shake);
     if !ahead && part >= 1.0 {
@@ -335,13 +433,11 @@ fn race(out: &mut Vec<Instance>, mid: Vec3, lean: Quat, time: f32, flow: f32) {
     gutter::mist(out, lip - Vec3::new(0.8, 2.1, 0.0), 2.6, 0.35 * flow, (77, (time * 0.6).fract()));
 }
 
-/// 이기면 천장의 들창에서 내려오는 두레박. 거기까지가 이 층이다.
-fn bucket(out: &mut Vec<Instance>, down: f32) {
-    let at = AXIS[FOOT] + BUCKET;
-    let top = at.with_y(at.y + TOP);
-    let soft = down * down * (3.0 - 2.0 * down);
-    let foot = at + Vec3::Y * (HOLE - 4.9) * (1.0 - soft);
+/// 이기면 천장의 들창에서 내려와 사람을 싣고 오르는 두레박. `down`은 내려온 정도다.
+fn bucket(out: &mut Vec<Instance>, foot: Vec3, soft: f32) {
+    let top = foot.with_y(AXIS[FOOT].y + TOP);
     put(out, FooBucket, foot, Quat::IDENTITY, Vec3::ONE);
+    boards(out, &GANG.map(|p| foot + p), PAN[0] - 0.2);
     devices::cord(out, CordRope, foot + Vec3::Y * 4.7, top, 3.0);
     // 짐판 밑에 매단 등이 타는 데를 비춘다.
     let lamp = foot + Vec3::new(0.0, 4.3, -0.95);
@@ -375,7 +471,7 @@ fn sills(out: &mut Vec<Instance>, floor: &sim::castle::Floor) {
 pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: f32) {}
 
 /// 이 방의 장치가 바꾸는 빛. 매 프레임 불리고, 방의 날씨에서 처음 값이 온다.
-pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
+pub fn mood(world: &World, t: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     let c = AXIS[FOOT];
     // 하늘이 없다. 푸르게 도는 빛을 누런 돌에 되비친 등불의 빛으로 바꾸고, 물의 어둠은 남긴다.
     mood.low = mood.low * 0.9 + Vec3::new(0.045, 0.032, 0.018);
@@ -389,10 +485,14 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
         }
     }
     // 맨 밑의 작업등은 이 층 내내 켜져 있다.
+    // 건널 다리의 등은 널과 함께 내려와 닿을 데를 먼저 비춘다.
+    for (at, rot, lit) in guides(floor).filter(|g| g.2 > 0.0) {
+        glows.push(Lamp { at: at + rot * (AMBER + Vec3::Z * 0.3), radius: 22.0, color: hex(EMBER) * 42.0 * lit, seed: 5.0 });
+    }
     glows.push(Lamp { at: c + super::BOTTOM + Vec3::Y * 0.6, radius: 26.0, color: hex(EMBER) * 42.0, seed: 3.0 });
     let down = floor.fort.foot.bucket;
     if down > 0.0 {
-        glows.push(Lamp { at: c + BUCKET + Vec3::new(-0.6, 3.6, 0.0), radius: 14.0, color: hex(EMBER) * 26.0 * down, seed: 9.0 });
+        glows.push(Lamp { at: pan(floor, t) + Vec3::new(-0.6, 3.6, 0.0), radius: 14.0, color: hex(EMBER) * 26.0 * down, seed: 9.0 });
     }
 }
 
@@ -440,7 +540,8 @@ pub const SOUNDS: [super::Sound; 8] = [
     (0.35, &[Note::new(&IRON, 0.0, 0.08, 760.0, 720.0, 0.5), Note::new(&HISS, 0.06, 0.5, 300.0, 900.0, 0.6), Note::new(&IRON, 0.12, 0.3, 392.0, 390.0, 0.3)]),
     // 두레박이 단에 닿는다.
     (0.45, &[Note::new(&WOOD, 0.0, 0.3, 140.0, 92.0, 0.9), Note::new(&TAIKO, 0.0, 0.35, 88.0, 56.0, 0.6), Note::new(&IRON, 0.08, 0.3, 330.0, 318.0, 0.4)]),
-    super::QUIET,
+    // 줄이 팽팽해지며 두레박이 뜬다.
+    (0.5, &[Note::new(&WOOD, 0.0, 0.35, 120.0, 170.0, 0.6), Note::new(&IRON, 0.14, 0.08, 410.0, 430.0, 0.4), Note::new(&IRON, 0.34, 0.08, 420.0, 440.0, 0.4), Note::new(&IRON, 0.54, 0.08, 430.0, 450.0, 0.4), Note::new(&HISS, 0.0, 0.8, 300.0, 460.0, 0.3)]),
 ];
 
 /// `Event::Cue(8 * 5 + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
@@ -465,7 +566,7 @@ pub fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
             fx::puff(out, at + edge + Vec3::Y * (WET + 0.6 + 1.2 * part), 2.4, SPRAY, (seed + k, part));
         },
         KINDLE => fx::sparks(out, at - Vec3::Y * 0.5, age, (10, 2.5), seed),
-        LAND => for k in 0..8 {
+        LAND | HOIST => for k in 0..8 {
             fx::puff(out, at + around(k, 8.0) * (1.8 + part), 0.8, DUST, (seed + k, part));
         },
         LOWER => fx::rubble(out, at + Vec3::Y * SLUNG, age, (6, 0.14), 0x6a5040, seed),
@@ -508,6 +609,15 @@ mod tests {
         for mid in [Vec3::new(0.0, 0.0, -24.0), Vec3::new(27.0 + ASIDE[2], 0.0, 7.0)] {
             assert!(out.iter().any(|i| i.shape == GlaPlank0 as u32 && (i.model.w_axis.truncate() - c - mid - Vec3::Y * SLUNG).length() < 1.5), "{mid}");
         }
+        // 내려오는 널과 타는 두레박은 그리는 자리가 규칙의 자리다.
+        let floor = world.level.floor_mut();
+        (floor.stage.phase, floor.stage.pieces[DECKS + 1].part) = (3, 0.4);
+        let mut out = vec![];
+        scene(&mut out, &world, 0.0, 1.0);
+        let floor = world.level.floor.as_ref().unwrap();
+        let tall = floor.stage.pieces[DECKS + 1].place().1.y;
+        assert!(out.iter().any(|i| i.shape == GlaPlank0 as u32 && (i.model.w_axis.y - c.y - tall).abs() < 0.05));
+        assert!(out.iter().any(|i| i.shape == FooBucket as u32 && i.model.w_axis.truncate().distance(pan(floor, 1.0)) < 1e-3));
         // 잠긴 고리의 윗면은 물낯 밑이다.
         assert!(out.iter().filter(|i| i.shape == FooRing0 as u32).all(|i| i.model.w_axis.y - c.y < WET) && DROWNED > -WET);
         assert_eq!(field(8), 3);

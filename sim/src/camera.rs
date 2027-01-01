@@ -1111,7 +1111,12 @@ impl World {
                         Some(_) if nest && beside.is_some() => Way::Hub(here + beside.unwrap_or_default() * 100.0),
                         // 너새는 사람의 바깥쪽에 서서 당긴다. 화면의 가운데에서 재면 그 등 뒤에서 보게 되므로 사람에게서 잰 쪽을 멀리 적는다.
                         Some(hub) if nest => Way::Hub(rival.map_or(hub, |foe| here + (hub.lerp(foe, NEST_LEAN) - here) * 100.0)),
-                        Some(hub) => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
+                        // 옛 성에서 다음 자리로 건너는 동안은 길을 따라 본다. 앞만 눌러도 다리목에 닿는다.
+                        Some(hub) => match Some(&f.stage).filter(|_| f.place == Place::Keep).and_then(|s| crate::keep::foot::road(s, here)) {
+                            // 등지고 있었으면 홱 돌지 않고 조금씩 돌아선다.
+                            Some(road) => Way::Line(Quat::from_rotation_y(turn(camera.dir, road).clamp(-1.0, 1.0)) * camera.dir),
+                            None => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
+                        },
                         None => rival.map_or(Way::Line(ahead), Way::Foe),
                     };
                     View::Chase { way, shot: duel(f.place) }
@@ -1742,10 +1747,13 @@ mod tests {
                     let old = w.cameras;
                     w.step([w.bot(0), w.bot(1)]);
                     let Some(boss) = w.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos).filter(|_| !w.paused()) else { continue };
+                    // 옛 성에서 다음 자리로 건너는 동안은 싸움이 아니라 길을 따라 본다.
+                    let road = place == Place::Keep && w.players.iter().flatten().any(|p| w.level.floor.as_ref().is_some_and(|f| f.stage.guide(p.pos).is_some()));
+                    let most = if road { TURN } else { FOE_TURN[1] };
                     for (now, old) in w.cameras.iter().zip(old).filter(|_| all > 0) {
                         let step = turn(old.dir, now.dir).abs();
                         // 자리를 옮기며 화면이 바뀌는 동안은 `no_room_jolts_the_camera`가 본다.
-                        assert!(now.swing.left > 0 || step <= FOE_TURN[1] + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
+                        assert!(now.swing.left > 0 || step <= most + 1e-4 && (!calm || step < 1e-4), "{place:?} {} {step}", w.tick);
                     }
                     // 보스가 먼저 다음 섬으로 달아나고 사람이 뒤따라 건너는 동안은 싸움이 아니다.
                     let crossing = |p: &Player| w.level.floor.as_ref().is_some_and(|f| f.stage.guide(p.pos).is_some());

@@ -1183,6 +1183,10 @@ impl World {
 /// 길을 따라 다음 자리로 가는 자동 입력. 앞이 비었거나 막혔으면 뛴다.
 pub(crate) fn travel(w: &World, i: usize, goal: Vec3) -> Input {
     let Some(p) = &w.players[i] else { return Input::default() };
+    // 널이 앉기 전의 차단목은 뛰어넘지 않고 기다린다.
+    if w.place() == Place::Keep && w.level.floor.as_ref().is_some_and(|f| crate::keep::foot::halted(f, p.pos)) {
+        return Input::default();
+    }
     let wish = ((goal - p.pos).with_y(0.0) * 0.6).clamp_length_max(1.0);
     let ahead = p.pos + wish * 1.2;
     let jump = p.ground.is_none() && p.vel.y > 0.0 || w.level.ground_below(ahead + Vec3::Y * 2.0).is_none_or(|g| !(1.4..4.0).contains(&g.dist));
