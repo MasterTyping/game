@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 use glam::Vec3;
 
-use super::cellar::{BACK, BEDS, CANVAS, HATCH, LANDING, RAMP, WRECK, below, ramp};
+use super::cellar::{BACK, BEDS, CANVAS, HATCH, LANDING, OPENING, RAMP, WRECK, below, ramp};
 use super::{ATTIC, AXIS, CELLAR, COURT, MODEL, RING, polar, shade};
 use crate::castle::Place;
 use crate::folk::{Pose, Stand, Who};
@@ -75,8 +75,8 @@ pub(crate) const TURNS: [(u32, &[Line]); 3] = [
     (8, &[say(Greng, "여기가 지금일세.")]),
 ];
 
-/// 지하실의 네 토막: 눈금, 등, 줄, 들창.
-pub(crate) const CELLARS: [&[Line]; 4] = [
+/// 지하실의 네 토막: 눈금, 등, 줄, 들창. 뒤의 둘은 혼자일 때 앞칸에서 두레박을 타고 먼저 올라가는 짝의 인사로, 2P와 1P의 차례다.
+pub(crate) const CELLARS: [&[Line]; 6] = [
     &[
         say(Two, "키를 잰 자국이다. 한 해에 하나씩."),
         wonder(One, "맨 밑은 막내 키다. ...맨 위는 누구지."),
@@ -106,8 +106,9 @@ pub(crate) const CELLARS: [&[Line]; 4] = [
         say(Two, "돌은 어떻게 할 거냐."),
         say(One, "쓸지 말지는 도르래를 들고 나가서 정하자."),
         say(Gatekeeper, "밑의 문은 제가 열겠습니다. 마당 바닥의 문도 열어 두겠습니다."),
-        say(Two, "먼저 가라. 이 다리로는 두레박이 빠르다."),
     ],
+    &[say(Two, "먼저 가라. 이 다리로는 두레박이 빠르다.")],
+    &[say(One, "먼저 가라. 이 다리로는 두레박이 빠르다.")],
 ];
 /// 이름이 밝혀지는 대사, 저마다 제 단추로 등을 내미는 대사, 그 뒤 아무 소리도 없는 틱, 아무도 누르지 않아도 건네는 틱.
 const NAMED: usize = 3;
@@ -118,12 +119,19 @@ pub(crate) const PATIENCE: u32 = 600;
 const CROSS: [u32; 2] = [8, 44];
 const HANG: [u32; 2] = [56, 80];
 pub const SNAPS: u32 = 72;
+/// 짝이 앞칸에서 두레박까지 걸어가 타는 틱과, 인사한 다음 올라가는 틱.
+const BOARD: u32 = 130;
+pub const RISE: u32 = 190;
+/// 두레박 안에서 디디는 높이.
+pub const TUB: f32 = 0.12;
+/// 짝이 두레박까지 걸어가는 길. 나선의 난간이 끝난 데로 돌아든다.
+const ABOARD: [Vec3; 4] = [Vec3::new(-52.3, 0.0, -22.6), Vec3::new(-51.3, 0.0, -26.4), Vec3::new(-52.0, 0.0, -30.6), Vec3::new(-54.0, TUB, -33.0)];
 
 /// `n`째 대사가 이 사람 수에서 나오는지. 들창에서 짝을 옮긴 이야기는 혼자와 둘이 다르다.
 pub(crate) fn fits(scene: Scene, n: usize, alone: bool) -> bool {
     match (scene, n) {
         (Scene::Cellar(3), 2) => !alone,
-        (Scene::Cellar(3), 3 | 7) => alone,
+        (Scene::Cellar(3), 3) => alone,
         _ => true,
     }
 }
@@ -152,11 +160,12 @@ pub(crate) fn beat(scene: Scene, line: usize) -> Option<u32> {
     let Scene::Cellar(n) = scene else { return None };
     Some(match (n, line) {
         (0, 0) => 60,
-        (0, 2) => 130,
+        (0, 2) => 170,
         (1, 0) => 100,
         (1, 2) => 80,
         (2, 0) => 50,
         (3, 0) => 120,
+        (4 | 5, 0) => BOARD,
         _ => 0,
     })
 }
@@ -176,23 +185,26 @@ pub(crate) fn frame(scene: Scene, line: usize, waiting: bool) -> Option<Frame> {
     let cut = |eye: [Vec3; 2], look: [Vec3; 2], lens: [f32; 2], all: u32| Some(Frame { eye, look, lens, all });
     let Scene::Cellar(n) = scene else { return None };
     match (n, line, waiting) {
+        // 앞칸에 남은 사람의 어깨 너머로, 짝이 두레박에 타고 올라가는 것을 본다.
+        (4 | 5, 0, _) => cut([v(-50.4, 1.9, -19.4), v(-50.6, 1.8, -19.8)], [v(-53.2, 1.1, -30.0), v(-53.6, 1.2, -33.0)], [44.0, 36.0], 130),
+        (4 | 5, ..) => cut([v(-50.6, 1.8, -19.8), v(-51.2, 1.3, -21.6)], [v(-53.6, 1.2, -33.0), v(-54.0, 4.9, -33.0)], [36.0, 40.0], RISE),
         // 맨 밑의 눈금에서 맨 위의 눈금까지 훑어 오른다.
         (0, 0 | 1, _) => cut([v(-102.0, 1.15, -19.9), v(-101.7, 1.35, -19.9)], [v(-101.2, 0.75, -18.1), v(-101.2, 1.22, -18.1)], [40.0, 36.0], 260),
-        // 문지기가 걸어와 판을 등지고 맨 윗눈금 밑에 선다.
-        (0, 2, true) => cut([v(-99.4, 1.35, -20.9), v(-99.7, 1.3, -20.6)], [v(-101.1, 0.95, -18.5); 2], [48.0, 44.0], 130),
+        // 문지기가 걸어와 판을 등지고 맨 윗눈금 밑에 서고, 1P가 그 줄기에 꽃을 맞춘다.
+        (0, 2, true) => cut([v(-102.35, 1.25, -21.0), v(-102.45, 1.15, -20.4)], [v(-101.2, 0.95, -19.0), v(-101.25, 0.95, -18.95)], [52.0, 42.0], 150),
         // 천이 흘러내리고, 불 켜진 침상이 드러난다.
         (1, 0, true) => cut([v(-100.3, 1.7, -24.0), v(-101.3, 1.6, -23.7)], [v(-106.4, 1.1, -20.4), v(-106.5, 0.9, -19.8)], [56.0, 50.0], 100),
         // 못 둘과 그을음 둘을 하나씩 짚는다.
         (1, 0 | 1, _) => cut([v(-105.3, 1.55, -21.3), v(-107.3, 1.55, -21.3)], [v(BEDS[0], 1.35, -18.1), v(BEDS[1], 1.35, -18.1)], [44.0; 2], 260),
-        (1, 2, true) => cut([v(-104.9, 0.9, -25.6), v(-105.3, 0.85, -25.0)], [v(-106.5, 0.8, -22.1); 2], [44.0, 40.0], 80),
+        (1, 2, _) => cut([v(-104.9, 0.9, -25.6), v(-105.3, 0.85, -25.0)], [v(-106.5, 0.8, -22.1); 2], [44.0, 40.0], 80),
         // 마주 선 둘과 그 사이의 두 등.
         (1, HANDS, _) | (1, 4, true) => cut([v(-106.5, 1.3, -26.4), v(-106.5, 1.2, -25.3)], [v(-106.5, 1.0, -23.0); 2], [40.0, 38.0], 420),
         // 세 단에 감긴 줄을 하나씩 지나, 끊긴 끝에서 멎는다.
         (2, 0 | 1, _) => cut([v(-105.3, 1.6, -31.7), v(-108.0, 1.6, -31.7)], [v(-105.6, 1.0, WRECK[2]), v(-108.0, 1.5, WRECK[2])], [44.0, 40.0], 300),
         // 비탈 위에 모인 셋이 널문을 민다.
-        (3, 0, true) => cut([v(-113.0, 4.9, -23.3), v(-112.9, 5.0, -22.9)], [v(-112.2, 5.5, -20.2), v(-112.0, 5.7, -20.2)], [58.0, 52.0], 120),
-        // 틈으로 내다본 마을. 눈은 널문 바로 밖에 있다.
-        (3, 0 | 1, _) => cut([v(-111.9, 6.95, -21.4), v(-111.6, 7.0, -21.5)], [v(-101.4, 6.5, -24.2); 2], [32.0, 27.0], 420),
+        (3, 0, true) => cut([v(-112.3, 4.35, -22.9), v(-112.3, 4.4, -22.5)], [v(-112.3, 5.85, -20.3), v(-112.3, 6.1, -20.3)], [62.0, 54.0], 120),
+        // 틈으로 내다본 마을. 들린 널문의 끝이 위를, 돌테와 장작이 아래를 가린다.
+        (3, 0 | 1, _) => cut([v(-112.15, 6.5, -20.65), v(-112.1, 6.52, -20.68)], [v(-101.2, 7.1, -24.0), v(-101.2, 6.9, -23.9)], [42.0, 28.0], 420),
         // 비탈은 좁아서 장여는 두 사람의 앞에서 내려다보고, 두 사람은 밑에서 올려다본다.
         (3, 2 | 5, _) => cut([v(-112.75, 4.45, -21.6), v(-112.7, 4.4, -21.8)], [v(-112.3, 3.75, -23.4); 2], [44.0, 40.0], 420),
         (3, _, _) => cut([v(-112.9, 4.7, -25.0), v(-112.8, 4.75, -24.6)], [v(-112.2, 4.95, -20.8); 2], [48.0, 44.0], 420),
@@ -204,10 +216,13 @@ pub(crate) fn frame(scene: Scene, line: usize, waiting: bool) -> Option<Frame> {
 fn marks(n: u8, line: usize) -> ([Vec3; 2], [Vec3; 2]) {
     let (v, c) = (Vec3::new, AXIS[CELLAR]);
     match (n, line) {
-        (0, _) => ([v(-102.0, 0.0, -21.2), v(-100.5, 0.0, -21.4)], [MARKS; 2]),
+        (0, 0 | 1 | 3..) => ([v(-102.0, 0.0, -21.2), v(-100.5, 0.0, -21.4)], [MARKS; 2]),
+        // 1P는 문지기의 손에 닿는 데까지 다가선다.
+        (0, _) => ([v(-101.2, 0.0, -19.32), v(-100.5, 0.0, -21.4)], [MARKS; 2]),
         (1, ..HANDS) => ([v(-105.8, 0.0, -22.3), v(-107.3, 0.0, -22.2)], [v(BEDS[0], 0.0, -18.0), v(BEDS[1], 0.0, -18.0)]),
         (1, _) => ([v(-105.85, 0.0, -23.0), v(-107.15, 0.0, -23.0)], [v(-107.15, 0.0, -23.0), v(-105.85, 0.0, -23.0)]),
         (2, _) => ([v(-106.0, 0.0, -30.4), v(-107.5, 0.0, -30.2)], [v(-106.4, 0.0, WRECK[2]), v(-107.2, 0.0, WRECK[2])]),
+        (4.., _) => ([v(-52.6, 0.0, -22.2); 2], [v(-54.0, 0.0, -33.0); 2]),
         (_, 0 | 1) => ([v(-112.75, LANDING, -20.1), v(-111.8, LANDING, -21.0)], [HATCH + Vec3::X * 2.0; 2]),
         _ => ([v(-112.75, LANDING, -21.0), ramp(-21.7) - c + v(0.5, 0.0, 0.0)], [v(-112.4, 0.0, -25.0); 2]),
     }
@@ -246,8 +261,13 @@ fn send(w: &mut World, feet: Vec3, look: Vec3, pose: Pose) {
 /// 지하실의 토막을 말하는 동안 틱마다 부른다. 사람을 제자리에 세우고, 천과 들창과 등과 장여를 움직인다.
 /// 짝이 도중에 나가면 그 몸은 `shade`로 남아 제 몫을 마저 하고, 들어오면 그 자리에 선다.
 pub(crate) fn perform(w: &mut World) {
+    if let Some(feet) = w.hoisted() {
+        // 빗장 문의 틱은 놀이에서만 흐른다.
+        return part(w, feet);
+    }
     let Some(talk) = w.talk.as_ref().filter(|t| !t.over()) else { return };
     let Scene::Cellar(n) = talk.scene else { return };
+    let asleep = w.sleeper().is_some();
     let (line, waiting, offers, speaker) = (talk.at(), talk.wait > 0, talk.offers(), talk.line().who);
     let left = talk.wait;
     let c = AXIS[CELLAR];
@@ -256,7 +276,12 @@ pub(crate) fn perform(w: &mut World) {
     for i in 0..2 {
         let (at, way) = (c + feet[i], (looks[i] - feet[i]).with_y(0.0).normalize());
         let Some(p) = &mut w.players[i] else {
-            shade(w, at, way, Pose::Rest);
+            // 침상에 누운 제 몸 곁에서는 그림자가 스러진다.
+            if n == 1 && asleep {
+                w.level.floor_mut().fort.shade = None;
+            } else {
+                shade(w, at, way, Pose::Rest);
+            }
             continue;
         };
         if !p.active() || (p.pos - Vec3::Y * RADIUS).distance(at) > 0.3 {
@@ -287,8 +312,28 @@ pub(crate) fn perform(w: &mut World) {
     let from = w.folk.iter().find(|s| s.who == Who::Jangyeo).map_or(c + goal, |s| s.feet);
     // 다른 토막에서 온 길은 화면이 잘리는 사이에 건넌다.
     let feet = if from.distance(c + goal) > 4.0 { c + goal } else { toward(from, c + goal, 0.026) };
-    let pose = if speaker == Gatekeeper && !waiting { Pose::Talk } else if (n, line, waiting) == (0, 2, true) && left < 45 { Pose::Offer } else { Pose::Look };
+    let pose = if speaker == Gatekeeper && !waiting { Pose::Talk } else if (n, line, waiting) == (0, 2, true) && left < 80 { Pose::Offer } else { Pose::Look };
     send(w, feet, c + look, pose);
+}
+
+/// 앞칸의 사람은 그 자리에 서서, 두레박에 타고 올라가는 짝(`feet`)을 본다.
+fn part(w: &mut World, feet: Vec3) {
+    let c = AXIS[CELLAR];
+    let ([at, _], [look, _]) = marks(4, 0);
+    let way = (look - at).normalize();
+    let Some(p) = w.players.iter_mut().flatten().next() else { return };
+    let moved = (p.pos - Vec3::Y * RADIUS).distance(c + at) > 0.3;
+    if moved {
+        p.seat(c + at + Vec3::Y * RADIUS, way);
+    }
+    (p.facing, p.ground) = (way, Some(Vec3::Y));
+    if moved {
+        w.cut_cameras();
+    }
+    let aboard = feet.distance(c + ABOARD[3]) < 0.02 || feet.y > c.y + TUB;
+    let leg = nearest(&ABOARD, feet - c).0;
+    let facing = if aboard { -way } else { (ABOARD[leg + 1] - ABOARD[leg]).with_y(0.0).normalize() };
+    shade(w, feet, facing, if aboard { Pose::Rest } else { Pose::Walk });
 }
 
 /// 들창을 본 다음에는 장여가 등을 들고 앞서간다. 사람보다 조금 앞에서 걷고, 문 앞에 닿으면 석회를 깬다. 문이 열리면 옆으로 비켜선다.
@@ -382,11 +427,21 @@ fn seen(w: &World, n: usize, feet: Vec3) -> bool {
 fn found(n: u8, off: Vec3) -> bool {
     match n {
         0 => off.x < -100.0,
-        1 => off.x < CANVAS - 0.6,
+        // 손이 천에 닿는 데다.
+        1 => off.x < CANVAS + 0.4 && off.z > OPENING[0] && off.z < OPENING[1] || off.x < CANVAS - 0.2,
         2 => off.x < CANVAS && (off.z < -28.6 || off.x < RAMP[0] + RAMP[1]),
         _ => below(off + AXIS[CELLAR]),
     }
 }
+
+/// 굴을 나와 빗장 앞칸에 들어선 자리인지.
+fn hall(off: Vec3) -> bool {
+    let [[_, east], [north, south]] = super::cellar::HALLWAY;
+    off.y < 1.0 && off.x > -54.4 && off.x < east && off.z > north && off.z < south
+}
+
+/// 볼 것 앞에서 짝을 기다리는 몫. 가만히 선 짝이면 3초, 움직이는 짝이면 15초다.
+const FETCH: u32 = 900;
 
 /// 지하실에서 장여가 기다리는 자리. 눈금 곁이고, 길을 막지 않는다.
 const WAITING: Vec3 = Vec3::new(-98.9, 0.0, -19.3);
@@ -427,15 +482,27 @@ pub(crate) fn step(w: &mut World) {
             call(w, COME[i]);
         }
     }
-    if !w.story || w.reveal.is_some() || !all || feet.iter().any(|f| f.distance(feet[0]) > 14.0) && room != MODEL {
+    let new = |w: &World, scene: Scene| !w.told.contains(&scene);
+    let apart = !all || feet.iter().any(|f| f.distance(feet[0]) > 14.0);
+    // 눈금, 등, 줄, 들창의 차례는 바뀌지 않는다.
+    let piece = (0..4).find(|&n| new(w, Scene::Cellar(n))).filter(|&n| room == CELLAR && feet.iter().any(|f| deep(f) && found(n, *f - AXIS[CELLAR])));
+    // 볼 것 앞에 선 사람을 짝이 오래 기다리게 하면 그대로 시작한다. `perform`이 짝을 데려온다. 오고 있는 짝은 더 기다린다.
+    let idle = w.players.iter().flatten().filter(|p| !deep(&p.pos)).all(|p| p.speed() < 0.5);
+    let lone = if apart && piece.is_some() && w.story { w.level.floor_mut().fort.cellar.lone + if idle { 5 } else { 1 } } else { 0 };
+    w.level.floor_mut().fort.cellar.lone = lone;
+    let fetched = lone > FETCH;
+    if !w.story || w.reveal.is_some() || apart && room != MODEL && !fetched || !all && !fetched {
         return;
     }
-    let new = |w: &World, scene: Scene| !w.told.contains(&scene);
     let scene = if room == COURT && feet[0].distance(super::court::door().0) < 14.0 {
         Some(Scene::Enter(Place::Keep))
+    } else if let Some(n) = piece {
+        Some(Scene::Cellar(n))
+    } else if room == CELLAR && w.solo() && w.fleshed() && w.level.floor_mut().fort.cellar.back && feet.iter().any(|f| hall(*f - AXIS[CELLAR])) {
+        // 앞칸까지 함께 걸어온 짝은 두레박을 타고 먼저 올라간다.
+        Some(Scene::Cellar(if w.players[0].is_some() { 4 } else { 5 }))
     } else if room == CELLAR && feet.iter().any(deep) {
-        // 눈금, 등, 줄, 들창의 차례는 바뀌지 않는다.
-        (0..4).find(|&n| new(w, Scene::Cellar(n))).filter(|&n| feet.iter().any(|f| found(n, *f - AXIS[CELLAR]))).map(Scene::Cellar)
+        None
     } else {
         let inside = |i: usize| w.players[i].as_ref().is_some_and(|p| seen(w, 2, p.pos - Vec3::Y * RADIUS));
         let tower = if room == MODEL { [(inside(0), 2), (inside(1), 4)].into_iter().find(|t| t.0).map(|t| t.1) } else { None };
@@ -455,7 +522,7 @@ fn wander(w: &mut World) {
     } else if let Some(s) = w.folk.iter().find(|s| s.who == Who::Jangyeo).copied() {
         send(w, s.feet, s.feet + s.facing, Pose::Look);
     }
-    let Some(p) = w.players.iter().flatten().next().filter(|p| w.solo() && (w.fleshed() || p.pos.x < c.x - 98.0)) else { return };
+    let Some(p) = w.players.iter().flatten().next().filter(|p| w.solo() && (w.fleshed() || w.parted() || p.pos.x < c.x - 98.0)) else { return };
     let (feet, facing, slow) = (p.pos - Vec3::Y * RADIUS, p.facing, p.speed() < 0.5);
     let to = nearest(super::roads(w.level.floor.as_ref().expect("층 안이다"), CELLAR)[0][0].as_slice(), feet + facing * 0.9).1 + facing.cross(Vec3::Y) * -0.95;
     let shut = w.level.floor_mut().fort.cellar.pry < super::cellar::OPENED && to.x > c.x - 52.0;
@@ -485,11 +552,36 @@ impl World {
         self.told.contains(&Scene::Cellar(1)) && !self.talk.as_ref().is_some_and(|t| t.scene == Scene::Cellar(1) && t.at() <= HANDS)
     }
 
-    /// 혼자일 때 지하실의 짝이 그림자가 아니라 제 몸으로 있는지. 등을 받으려 일어난 다음부터 방을 나설 때까지이고, 둘이 듣다 하나가 나간 토막에서는 끝까지다.
+    /// 혼자일 때 두레박에 오르는 짝의 발. 걸어가 타고, 인사하고, 줄에 매달려 올라간다.
+    pub fn hoisted(&self) -> Option<Vec3> {
+        let talk = self.talk.as_ref().filter(|t| matches!(t.scene, Scene::Cellar(4 | 5)))?;
+        if talk.over() {
+            let t = (RISE - talk.wait.min(RISE)) as f32;
+            // 매듭을 풀고 한 번 당겨 본 다음 오른다.
+            return Some(AXIS[CELLAR] + ABOARD[3] + Vec3::Y * 0.00032 * (t - 24.0).max(0.0).powi(2));
+        }
+        let long: f32 = ABOARD.windows(2).map(|l| l[0].distance(l[1])).sum();
+        let mut left = long * (1.0 - talk.wait as f32 / BOARD as f32);
+        for l in ABOARD.windows(2) {
+            let leg = l[0].distance(l[1]);
+            if left <= leg {
+                return Some(AXIS[CELLAR] + l[0].lerp(l[1], left / leg));
+            }
+            left -= leg;
+        }
+        Some(AXIS[CELLAR] + ABOARD[3])
+    }
+
+    /// 혼자일 때 짝이 두레박을 타고 먼저 올라갔는지.
+    pub fn parted(&self) -> bool {
+        self.hoisted().is_none() && [4, 5].iter().any(|&n| self.told.contains(&Scene::Cellar(n)))
+    }
+
+    /// 혼자일 때 지하실의 짝이 그림자가 아니라 제 몸으로 있는지. 등을 받으려 일어난 다음부터 두레박을 탈 때까지이고, 둘이 듣다 하나가 나간 토막에서는 끝까지다.
     pub fn fleshed(&self) -> bool {
         let woken = self.told.contains(&Scene::Cellar(1)) && !self.talk.as_ref().is_some_and(|t| t.scene == Scene::Cellar(1) && t.at() < HANDS);
         let left = self.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Cellar(_)) && !t.alone());
-        self.room() == Some(CELLAR) && (left || woken)
+        self.room() == Some(CELLAR) && (left || woken) && !self.parted()
     }
 
     /// 혼자일 때 제 침상에 아직 누워 있는 짝.

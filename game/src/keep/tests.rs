@@ -59,3 +59,13 @@ fn it_rains_only_in_the_court() {
     world.step([sim::Input::IDLE; 2]);
     assert!(world.room() == Some(COURT) && !dry(&world));
 }
+
+/// 침상과 눈금과 들창은 지하실에만 있다. 앞의 네 방에서는 그림으로도 들키지 않는다.
+#[test]
+fn the_cellar_is_not_given_away() {
+    let mut out = vec![];
+    decor(&mut out, &Level::of(Place::Keep));
+    let secret: Vec<u32> = cellar::PARTS.iter().map(|p| p.0 as u32).collect();
+    let shown: Vec<_> = out.iter().filter(|i| secret.contains(&i.shape)).map(|i| i.model.w_axis.x).collect();
+    assert!(shown.len() > 10 && shown.iter().all(|x| (SPANS[CELLAR][0]..SPANS[CELLAR][1]).contains(x)), "{shown:?}");
+}

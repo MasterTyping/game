@@ -398,7 +398,8 @@ impl Talk {
         self.ticks = 0;
         self.age = 0;
         let last = self.scene == Scene::Won(Place::Roof) && self.line == self.spoken().count();
-        self.wait = if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER + tale::LEAVE } else if handed { keep::tale::HUSH } else { Self::glance(self.scene, self.line) };
+        let leave = matches!(self.scene, Scene::Cellar(4 | 5)) && self.over();
+        self.wait = if leave { keep::tale::RISE } else if self.hush().is_some() { tale::BEAT } else if last { tale::AFTER + tale::LEAVE } else if handed { keep::tale::HUSH } else { Self::glance(self.scene, self.line) };
         self.wait > 0 || !self.over()
     }
 }

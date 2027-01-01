@@ -791,11 +791,15 @@ impl App {
         // 줄 끊기는 소리에 두 등이 가물거리면 둘 다 무릎이 꺾인다. 막 깨어났을 때에도 아직 일어서지 않았다.
         let sag = self.world.bedside().is_some() || self.world.talk.as_ref().and_then(|t| t.hush()).is_some_and(|t| t >= SNAP) || self.world.faltering().is_some_and(|t| t >= 24);
         let passing = lantern::passing(&self.world);
+        let rose = keep::cellar::rose(&self.world, &self.folk, 0.0);
         let mate = models::mate(&self.world);
         for (i, animator) in self.animators.iter_mut().enumerate() {
             animator.human = self.world.place().remade();
             animator.sag = sag;
             animator.give = passing.map_or([(Vec3::ZERO, 0.0); 2], |p| p.1[i]);
+            if let Some((hand, _, much)) = rose.filter(|_| i == 0) {
+                animator.give[0] = (hand, much);
+            }
             if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
                 animator.tick(&self.casts[i], p, false, false);
             }

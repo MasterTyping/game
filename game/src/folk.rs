@@ -438,6 +438,16 @@ impl Folk {
         }
     }
 
+    /// 장여가 왼손으로 가는 것을 집는 자리.
+    pub fn pinch(&self, t: f32) -> Option<Vec3> {
+        let who = Who::Jangyeo;
+        let a = self.actors[who as usize].as_ref().filter(|_| self.ready[who as usize])?;
+        let (bones, look) = (&kit(who).bones, a.look(who, t));
+        let rest = bones.place(&bones.rest());
+        let at = |name: &str| { let n = bones.find(name); (look.model * look.skin[n]).transform_point3(rest[n].w_axis.truncate()) };
+        Some(at("CurlL").midpoint(at("ThumbL")))
+    }
+
     /// 식구가 든 등불이 내는 빛.
     pub fn lights(&self, t: f32) -> impl Iterator<Item = Lamp> + '_ {
         let who = Who::Byeotnwi;

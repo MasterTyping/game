@@ -6,8 +6,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use glam::{Mat4, Quat, Vec3};
 use sim::World;
 use sim::folk::Who;
-use sim::keep::cellar::{ANTE, BARHEAD, BARS, BEDS, BORE, BORED, CANVAS, CLIMB, EARS, HALF, HALLWAY, HATCH, HIGH, LINTEL, OPENED, OPENING, PORCH, PRIED, RAMP, ROOM, SPIRAL, TOP, WELL, WRECK, gate, porch};
-use sim::keep::tale::{MARKS, SNAPS};
+use sim::keep::cellar::{ANTE, BARHEAD, BARS, BEDS, BORE, BORED, CANVAS, CLIMB, EARS, HALF, HALLWAY, HATCH, HIGH, LANDING, LINED, LINTEL, OPENED, OPENING, PORCH, PRIED, RAMP, ROOM, SPIRAL, TOP, UNDER_FLAGS, WELL, WRECK, boarded, gate, lamps, porch};
+use sim::keep::tale::{MARKS, RISE, SNAPS, TUB};
 use sim::keep::{AXIS, CELLAR, DOOR, beside, turn};
 use sim::level::Switch;
 use sim::spell::Spell;
@@ -18,12 +18,14 @@ use super::{bored, panels, paved};
 use crate::devices::cord;
 use crate::fx;
 use crate::glass::{along, beam, boards, facing, rail};
-use crate::hall::{Lamp, Mood};
+use crate::hall::{Lamp, Mood, Tone};
 use crate::models::hex;
 use crate::render::Instance;
 use crate::roof::put;
 use crate::shapes::Shape::{self, *};
+use crate::folk::Folk;
 use crate::sound::{Effect, IRON, Note, TAIKO, WIND, WOOD};
+use crate::weather::Weather;
 
 /// 이 방의 모형. 차례는 `Shape`의 제 칸과 같다.
 pub const PARTS: &[(Shape, &str)] = &[
@@ -57,7 +59,27 @@ pub const PARTS: &[(Shape, &str)] = &[
     (CelStaple, "CelStaple"),
     (CelSprig, "CelSprig"),
     (CelRose, "CelRose"),
+    (CelTub, "CelTub"),
 ];
+
+/// 들창의 틈으로 내다보는 밤. 불가와 등불 말고는 거의 보이지 않는다.
+static NIGHT: Weather = Weather {
+    tone: Tone { low: [0.022, 0.026, 0.036], high: [0.095, 0.120, 0.165], key: [0.10, 0.13, 0.19], mist: [0.008, 0.011, 0.016], density: 0.0065, wet: 1.0 },
+    sun: [0.40, 0.78, -0.48],
+    far: 620.0,
+    horizon: [0.011, 0.014, 0.020],
+    zenith: [0.003, 0.004, 0.007],
+    shade: [0.007, 0.009, 0.013],
+    crest: [0.014, 0.018, 0.026],
+    glow: [0.0; 3],
+    disc: [0.0; 4],
+    rim: [0.40, 0.50, 0.64],
+    stars: 0.0,
+    cover: 0.95,
+    wind: 1.2,
+    rain: 1.0,
+    bolts: false,
+};
 
 fn eased(p: f32) -> f32 {
     let p = p.clamp(0.0, 1.0);
@@ -82,6 +104,11 @@ fn chamber(out: &mut Vec<Instance>, [[west, east], [north, south]]: [[f32; 2]; 2
     }
 }
 
+/// 돌판 밑에 깐 널. 돌판보다 `UNDER_FLAGS`만큼 낮다.
+fn under(out: &mut Vec<Instance>, road: &[Vec3], half: f32) {
+    boards(out, &road.iter().map(|p| *p - Vec3::Y * UNDER_FLAGS).collect::<Vec<_>>(), half);
+}
+
 /// 침상과 눈금과 비계가 있는 방.
 fn sickroom(out: &mut Vec<Instance>) {
     let v = |x: f32, y: f32, z: f32| AXIS[CELLAR] + Vec3::new(x, y, z);
@@ -90,6 +117,8 @@ fn sickroom(out: &mut Vec<Instance>) {
     chamber(out, [[CANVAS + 0.2, east], [ANTE, south]], HIGH);
     chamber(out, [[edge, CANVAS + 0.2], [north, south]], HIGH);
     paved(out, &[v(west + 1.7, 0.0, north), v(west + 1.7, 0.0, CLIMB[0] + 0.4)], 1.7);
+    // 돌판은 널을 깐 흙 위에 놓였다. 벌어진 줄눈으로 허공이 아니라 널이 보인다.
+    under(out, &[v(west, 0.0, (north + south) / 2.0), v(east, 0.0, (north + south) / 2.0)], (south - north) / 2.0);
     panels(out, v(west, 0.0, north), v(west, 0.0, south), Vec3::X, HIGH);
     panels(out, v(west, 0.0, north), v(CANVAS, 0.0, north), Vec3::Z, HIGH);
     panels(out, v(CANVAS + 0.4, 0.0, ANTE), v(east, 0.0, ANTE), Vec3::Z, HIGH);
@@ -192,14 +221,18 @@ pub fn decor(out: &mut Vec<Instance>) {
         let ahead = (to - from).cross(Vec3::Y).normalize();
         panels(out, from, to, if ahead.dot(inside - from) > 0.0 { ahead } else { -ahead }, PORCH);
     }
-    let [near, far] = [walls[0][0].midpoint(walls[3][1]), walls[2][0].midpoint(walls[2][1])];
-    let (near, far) = (near + (near - far).normalize() * 0.6, far + (far - near).normalize() * 0.2);
-    boards(out, &[near - Vec3::Y * 0.32, far - Vec3::Y * 0.32], 7.0);
-    boards(out, &[near + Vec3::Y * PORCH, far + Vec3::Y * PORCH], 7.0);
+    let (floor, half) = boarded();
+    boards(out, &floor, half);
+    boards(out, &floor.map(|p| p + Vec3::Y * (PORCH + UNDER_FLAGS)), half);
     put(out, KeeLining, c + WELL + Vec3::Y * (TOP + PORCH), turn(45.0), Vec3::new(8.8 / 13.0, 1.0 - PORCH / 10.0, 8.8 / 13.0));
     chamber(out, HALLWAY, DOOR);
     let v = |x: f32, z: f32| c + Vec3::new(x, 0.0, z);
     let [[west, east], [north, south]] = HALLWAY;
+    // 나선의 밑과 앞칸과 두 굴에도 돌판 밑에 널이 있다.
+    under(out, &[v(WELL.x - LINED[0], WELL.z), v(WELL.x + LINED[0], WELL.z)], LINED[0]);
+    under(out, &[v(west, (north + south) / 2.0), v(east, (north + south) / 2.0)], (south - north) / 2.0);
+    under(out, &BORED, HALF[1]);
+    under(out, &gate(), HALF[2]);
     panels(out, v(east, north), v(east, south), Vec3::NEG_X, DOOR);
     panels(out, v(west, -24.2), v(west, -19.8), Vec3::X, DOOR);
     panels(out, v(west + 2.0, south), v(-49.3, south), Vec3::NEG_Z, DOOR);
@@ -226,10 +259,15 @@ pub fn decor(out: &mut Vec<Instance>) {
         let y = BARHEAD + 0.18 + 0.36 * n as f32;
         beam(out, v(BARS[0] - 0.3, HALLWAY[1][1] + 0.2) + Vec3::Y * y, v(BARS[1] + 0.3, HALLWAY[1][1] + 0.2) + Vec3::Y * y, 1.22);
     }
-    // 나선의 빈 가운데로 돌을 올리던 줄. 두레박은 돌짐이 실린 채 바닥에 있다.
+    // 인방과 굴의 첫 천장 사이도 널로 덮었다.
+    let porch: Vec<Vec3> = gate()[3..11].iter().map(|p| *p + Vec3::Y * (BORE + 0.16)).collect();
+    boards(out, &porch, HALF[2] + 0.9);
+    // 나선의 빈 가운데에 건 두레박의 도리와 말뚝.
     let middle = c + WELL;
-    cord(out, CordRope, middle + Vec3::Y * 0.9, middle + Vec3::Y * (TOP + 6.5), 1.3);
-    put(out, VilLoad, middle, Quat::from_rotation_y(0.4), Vec3::ONE);
+    for z in [-0.35, 0.35] {
+        beam(out, middle + Vec3::new(-9.4, TOP + 6.2, z), middle + Vec3::new(9.4, TOP + 6.2, z), 1.2);
+    }
+    beam(out, STAKE - Vec3::Y * 0.3, STAKE + Vec3::Y * 0.62, 0.7);
     sickroom(out);
     traces(out);
 }
@@ -266,20 +304,72 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         put(out, if asleep == Some(k) { CelBedFull } else { CelBed }, v(x, 0.0, ROOM[1][1] - 0.14), facing(Vec3::NEG_Z), Vec3::ONE);
     }
     crate::worn::fire(out, candle(), 0.10, 0.9, time, 3);
-    sprig(out, world, t);
+    lift_tub(out, world);
+    if let Some((n, part)) = world.beckons() {
+        // 오래 서 있으면 다음 것 곁의 등이 한 번 크게 너울거린다.
+        let all = lamps();
+        let at = all[all.len() - 1 - n] + crate::roof::FLAME;
+        crate::worn::fire(out, at, 0.22 + 0.30 * (part * PI).sin(), 1.0, time, 5);
+        fx::sprite(out, at, 2.6, (hex(0xffb25c), 0.7 * (part * PI).sin()), (0, 0.0, 0.0));
+    }
     if world.peering() {
-        village(out);
+        village(out, time);
+    }
+}
+
+/// 두레박을 묶어 두는 말뚝의 밑.
+const STAKE: Vec3 = Vec3::new(AXIS[CELLAR].x - 53.0, 0.0, AXIS[CELLAR].z - 32.4);
+/// 돌짐이 매달린 가닥이 두레박에서 비켜난 만큼과, 두 가닥의 길이의 합.
+const ACROSS: Vec3 = Vec3::new(-1.35, 0.0, -0.5);
+const SPAN: f32 = 26.0;
+
+/// 나선의 빈 가운데로 사람을 올리던 두레박과, 그 무게를 받는 돌짐. 짐이 더 무거워, 말뚝에 맨 끈을 풀면 짐이 내려오고 두레박이 오른다.
+fn lift_tub(out: &mut Vec<Instance>, world: &World) {
+    let middle = AXIS[CELLAR] + WELL;
+    let high = if world.parted() { SPAN - 1.0 } else { world.hoisted().map_or(0.0, |feet| feet.y - middle.y - TUB).max(0.0) };
+    let (tub, load) = (middle + Vec3::Y * high, middle + ACROSS + Vec3::Y * (SPAN - high));
+    put(out, CelTub, tub, Quat::from_rotation_y(0.3 + 0.03 * high), Vec3::ONE);
+    put(out, VilLoad, load, Quat::from_rotation_y(0.4), Vec3::ONE);
+    let top = (TOP + 6.2) * Vec3::Y;
+    cord(out, CordRope, tub + Vec3::Y * 2.3, middle + top, 1.3);
+    cord(out, CordRope, load + Vec3::Y * 0.9, middle + ACROSS + top, 1.3);
+    cord(out, CordRope, middle + top, middle + ACROSS + top, 1.3);
+    if high < 0.01 {
+        cord(out, CordRope, tub + (STAKE - middle).normalize() * 0.55 + Vec3::Y * 0.62, STAKE + Vec3::Y * 0.45, 0.8);
     }
 }
 
 /// 들창 위의 마을. 1층의 배치 그대로이고, 들창은 거기 장작더미의 밑이다. 틈으로 내다볼 때만 그린다. 땅에 구멍이 없어 밑에서 보면 들창을 덮는다.
-fn village(out: &mut Vec<Instance>) {
-    let pile = sim::roof::things().into_iter().find(|k| k.kind == sim::roof::Kind::Woodpile).expect("장작더미").at;
-    let up = AXIS[CELLAR] + HATCH + Vec3::Y * 0.4;
+fn village(out: &mut Vec<Instance>, time: f32) {
+    let pile = placed(sim::roof::Kind::Woodpile);
+    let up = AXIS[CELLAR] + HATCH + PILED;
     put(out, VilYard, up - Vec3::Y * 0.05, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
     for thing in sim::roof::things().into_iter().filter(|k| (1.0..30.0).contains(&k.at.distance(pile))) {
         put(out, crate::roof::shape(&thing), up + (thing.at - pile), Quat::from_rotation_y(thing.turn), Vec3::ONE);
     }
+    // 하늘의 비는 밤하늘에 묻히므로, 불빛을 받는 굵은 줄기를 틈 앞에 따로 내린다.
+    for n in 0..180u32 {
+        let luck = |k: u32| crate::models::random(n * 13 + k);
+        let (far, side) = (1.6 + 9.0 * luck(1), luck(2) * 2.0 - 1.0);
+        let drop = (luck(3) + time * (1.7 + 0.5 * luck(4))).fract();
+        let at = AXIS[CELLAR] + HATCH + Vec3::new(far, 5.4 - 5.0 * drop, -0.34 * far + side * (0.6 + 0.75 * far));
+        fx::trail(out, at, Vec3::new(0.10, -1.0, 0.04), (0.008 + 0.0011 * far, 0.60), (hex(0xa9b6c8) * 0.7, 0.32), n);
+    }
+    // 우리가 깬 자리의 모닥불은 아직 타고 있다.
+    crate::worn::fire(out, up + hearth() + Vec3::Y * 0.25, 0.75, 1.0, time, 11);
+    fx::sprite(out, up + hearth() + Vec3::Y * 0.6, 5.0, (hex(0xff9a48), 0.35), (0, 0.0, 0.0));
+}
+
+fn placed(kind: sim::roof::Kind) -> Vec3 {
+    sim::roof::things().into_iter().find(|k| k.kind == kind).expect("마을에 있는 것").at
+}
+
+/// 들창에서 잰, 그 위에 쌓은 장작더미의 가운데. 들창은 더미의 북쪽 끝에 있어 담에 가리지 않고 불가가 보인다.
+const PILED: Vec3 = Vec3::new(0.0, 0.4, 0.8);
+
+/// 장작더미에서 잰 모닥불의 자리.
+fn hearth() -> Vec3 {
+    (placed(sim::roof::Kind::Campfire) - placed(sim::roof::Kind::Woodpile)).with_y(0.0)
 }
 
 /// 걸상 위의 촛불.
@@ -315,7 +405,7 @@ fn barred(out: &mut Vec<Instance>, n: f32, time: f32) {
     let z = HALLWAY[1][1];
     let swing = eased((n - PRIED as f32 - 14.0) / (OPENED - PRIED - 14) as f32);
     let leaf = |x: f32, by: f32| (c + Vec3::new(x, 0.0, z + 0.12), Quat::from_rotation_y(PI + by * swing));
-    for (shape, (at, rot)) in [(CelLeafR, leaf(BARS[0], -1.05)), (CelLeafL, leaf(BARS[1], 1.42))] {
+    for (shape, (at, rot)) in [(CelLeafR, leaf(BARS[0], -1.05)), (CelLeafL, leaf(BARS[1], 1.72))] {
         put(out, shape, at, rot, Vec3::ONE);
     }
     let middle = c + Vec3::new((BARS[0] + BARS[1]) / 2.0, 1.32, z - 0.10);
@@ -348,33 +438,55 @@ fn barred(out: &mut Vec<Instance>, n: f32, time: f32) {
     }
 }
 
+/// 1P의 오른손이 꽃을 쥔 자리와, 꽃을 맞출 줄기의 밑, 손을 뻗은 몫. 줄기는 문지기의 손가락에 있다. 혼자 온 사람이 2P면 1P의 그림자가 건넨다.
+pub fn rose(world: &World, folk: &Folk, t: f32) -> Option<(Vec3, Vec3, f32)> {
+    let talk = world.talk.as_ref().filter(|k| k.scene == Scene::Cellar(0) && k.at() == 2)?;
+    let stem = folk.pinch(t)? - Vec3::Y * 0.03;
+    let (feet, facing) = world.players[0].as_ref().map(|p| (p.pos - Vec3::Y * sim::RADIUS, p.facing)).or_else(|| world.shade().map(|s| (s.feet, s.facing)))?;
+    let (left, after) = (talk.wait as f32 - t, if talk.wait > 0 { 0.0 } else { talk.age as f32 + t });
+    let from = feet + facing * 0.32 + facing.cross(Vec3::Y) * 0.14 + Vec3::Y * 0.92;
+    let hand = from.lerp(stem + Vec3::Y * (STEM - HELD[1]) - facing * HELD[0], eased((62.0 - left) / 44.0));
+    Some((hand, stem, eased((84.0 - left) / 22.0) * (1.0 - eased((after - 6.0) / 24.0))))
+}
+/// 줄기의 밑에서 꽃이 물리는 데까지.
+const STEM: f32 = 0.20;
+/// 손목에서 쥔 꽃까지 앞과 위로 나온 만큼.
+const HELD: [f32; 2] = [0.11, 0.03];
+
 /// 문지기가 내민 양철 줄기와, 거기 맞춘 꽃. 막내가 만들기로 한 줄기와 버팀이 품고 다닌 꽃이 한 송이가 된다.
-fn sprig(out: &mut Vec<Instance>, world: &World, t: f32) {
+pub fn sprig(out: &mut Vec<Instance>, world: &World, folk: &Folk, t: f32) {
     let Some(talk) = world.talk.as_ref().filter(|k| k.scene == Scene::Cellar(0) && k.at() >= 2) else { return };
-    let Some(s) = world.folk.iter().find(|s| s.who == Who::Jangyeo) else { return };
+    let (Some(stem), Some(s)) = (folk.pinch(t).map(|p| p - Vec3::Y * 0.03), world.folk.iter().find(|s| s.who == Who::Jangyeo)) else { return };
     let left = if talk.at() == 2 { talk.wait as f32 - t } else { 0.0 };
-    if left > 40.0 {
+    if left > 80.0 {
         return;
     }
-    let side = s.facing.cross(Vec3::Y);
-    let hand = s.feet + s.facing * 0.36 - side * 0.10 + Vec3::Y * 0.86;
-    let tilt = facing(s.facing) * Quat::from_rotation_z(0.12);
-    put(out, CelSprig, hand, tilt, Vec3::splat(1.25));
-    let near = eased((26.0 - left) / 24.0);
-    if near > 0.0 {
-        let seat = hand + tilt * Vec3::Y * 0.30;
-        put(out, CelRose, seat + (s.facing * 0.30 + Vec3::Y * 0.10) * (1.0 - near), tilt, Vec3::splat(1.35));
+    let tilt = facing(s.facing);
+    put(out, CelSprig, stem, tilt, Vec3::splat(STEM / 0.24));
+    // 꽃은 1P의 손이 품에서 나온 다음부터 보인다.
+    let at = rose(world, folk, t).filter(|_| left > 18.0).map_or(stem + Vec3::Y * STEM, |r| r.0 - s.facing * HELD[0] + Vec3::Y * HELD[1]);
+    if left < 64.0 {
+        put(out, CelRose, at, tilt, Vec3::splat(1.35));
     }
 }
 
 /// 침상에 누운 짝. `out`의 `first`부터 서 있는 몸으로 그려 둔 것을 통째로 눕힌다. 숨은 그 몸이 쉰다.
-pub fn lie(out: &mut Vec<Instance>, first: usize, feet: Vec3, bed: usize) {
-    let at = AXIS[CELLAR] + Vec3::new(BEDS[bed], 0.56, ROOM[1][1] - 2.02);
-    // 이불 밑에 납작하게 눕고, 지팡이와 칼은 쥐지 않는다.
-    let down = Mat4::from_scale_rotation_translation(Vec3::new(1.0, 1.0, 0.7), Quat::from_rotation_x(FRAC_PI_2), at) * Mat4::from_translation(-feet);
-    let body = out.split_off(first);
-    out.extend(body.into_iter().filter(|part| part.shape == One as u32 || part.shape == Two as u32).map(|part| Instance { model: down * part.model, ..part }));
+pub fn lie(out: &mut Vec<Instance>, first: usize, bed: usize) {
+    let bedside = |x: f32, y: f32, z: f32| AXIS[CELLAR] + Vec3::new(BEDS[bed] + x, y, ROOM[1][1] - z);
+    // 모형의 한 점(`from`)이 `at`에 오게 놓는다.
+    let set = |model: Mat4, from: Vec3, rot: Quat, at: Vec3| Mat4::from_rotation_translation(rot, at) * Mat4::from_translation(-model.transform_point3(from)) * model;
+    for part in out.split_off(first) {
+        let Some(shape) = [(One, OneHead), (Two, TwoHead)].into_iter().find(|s| part.shape == s.0 as u32).map(|s| s.1) else { continue };
+        out.push(Instance { model: set(part.model, HEAD, Quat::from_rotation_x(FRAC_PI_2), bedside(0.0, 0.64, 0.50)), shape: shape as u32, ..part });
+        if shape == TwoHead {
+            // 벗은 모자는 발치의 기둥에 걸어 두었다.
+            out.push(Instance { model: set(part.model, HAT, Quat::from_rotation_z(0.12), bedside(-0.48, 0.60, 2.19)), shape: TwoHat as u32, ..part });
+        }
+    }
 }
+/// 두 사람의 모형에서 머리의 가운데와, 2P의 모자의 가운데.
+const HEAD: Vec3 = Vec3::new(0.03, 0.78, 0.02);
+const HAT: Vec3 = Vec3::new(0.01, 0.95, -0.02);
 
 /// 말하는 동안에만 나는 소리. 규칙이 멈춰 `Event::Cue`를 부를 수 없다. 등을 바꿔 든 침묵에서는 바람과 줄 끊기는 소리와 부러지는 소리 셋이 나고, 땅에 닿는 소리는 끝내 없다.
 pub fn heard(world: &World) -> Option<Effect> {
@@ -388,10 +500,12 @@ pub fn heard(world: &World) -> Option<Effect> {
     }
     let talk = world.talk.as_ref()?;
     match talk.scene {
-        Scene::Cellar(0) if (talk.at(), talk.wait) == (2, 2) => Some(cue(38)),
+        Scene::Cellar(0) if (talk.at(), talk.wait) == (2, 18) => Some(cue(38)),
         Scene::Cellar(1) if works.veil == 2 => Some(cue(32)),
         Scene::Cellar(1) if world.faltering() == Some(30) => Some(Effect::Land(1)),
         Scene::Cellar(3) if works.hatch == 30 => Some(cue(39)),
+        // 끈을 풀자 도르래가 돌기 시작한다.
+        Scene::Cellar(4 | 5) if talk.over() && talk.wait == RISE - 24 => Some(cue(35)),
         _ => None,
     }
 }
@@ -400,7 +514,7 @@ pub fn heard(world: &World) -> Option<Effect> {
 pub fn gear(_: &mut Vec<Instance>, _: &World, _: &Switch, _: Option<f32>, _: f32) {}
 
 /// 이 방의 장치가 바꾸는 빛. 매 프레임 불리고, 방의 날씨에서 처음 값이 온다.
-pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
+pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     let Some(floor) = &world.level.floor else { return };
     let works = &floor.fort.cellar;
     let v = |x: f32, y: f32, z: f32| AXIS[CELLAR] + Vec3::new(x, y, z);
@@ -410,12 +524,29 @@ pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
         glows.push(Lamp { at: v(HATCH.x + 0.5, HATCH.y - 0.5, HATCH.z), radius: 5.0, color: hex(0x7fa6d8) * 2.2 * eased((works.hatch as f32 - 26.0) / 40.0), seed: -1.0 });
     }
     if world.peering() {
-        // 우리가 깬 자리의 가로등은 아직 켜져 있다.
-        glows.push(Lamp { at: v(HATCH.x + 2.7, HATCH.y + 0.4, HATCH.z - 2.3) + Vec3::Y * 2.4, radius: 9.0, color: hex(0xffb060) * 5.0, seed: 2.0 });
-        // 구름 뒤의 달이 비 젖은 마당을 밝힌다.
-        for x in [4.0, 12.0] {
-            glows.push(Lamp { at: v(HATCH.x + x, HATCH.y + 5.0, HATCH.z - 1.0 - x * 0.3), radius: 13.0, color: hex(0x7fa0cc) * 7.0, seed: -1.0 });
-        }
+        mood.weather = Some(&NIGHT);
+        let tone = &NIGHT.tone;
+        (mood.low, mood.high, mood.key, mood.mist) = (tone.low.into(), tone.high.into(), tone.key.into(), tone.mist.into());
+        // 우리가 깬 자리의 모닥불과 그 곁의 가로등은 아직 켜져 있다.
+        let fire = AXIS[CELLAR] + HATCH + PILED + hearth();
+        glows.push(Lamp { at: fire + Vec3::Y * 1.1, radius: 12.0, color: hex(0xff9a48) * 22.0, seed: 2.0 });
+        glows.push(Lamp { at: fire + Vec3::new(1.6, 2.6, 2.8), radius: 10.0, color: hex(0xffb060) * 12.0, seed: 4.0 });
+    }
+    if let Some((n, part)) = world.beckons() {
+        let all = lamps();
+        glows.push(Lamp { at: all[all.len() - 1 - n] + crate::roof::FLAME, radius: 9.0, color: hex(0xffb25c) * 9.0 * (part * PI).sin(), seed: 6.0 });
+    }
+    if let Some(feet) = world.hoisted() {
+        // 두레박에 탄 사람의 허리에도 등이 있다.
+        glows.push(Lamp { at: feet + Vec3::new(0.3, 1.0, 1.0), radius: 7.0, color: hex(0xffc98a) * 5.0, seed: 5.0 });
+    }
+    if works.back && world.talk.is_none() && let Some(s) = world.folk.iter().find(|s| s.who == Who::Jangyeo) {
+        // 앞서가는 장여의 등이 길을 비춘다.
+        glows.push(Lamp { at: s.feet + s.facing * 0.5 + Vec3::Y * 1.0, radius: 8.0, color: hex(0xffc98a) * 4.0, seed: 5.0 });
+    }
+    if world.talk.as_ref().is_some_and(|k| k.scene == Scene::Cellar(3)) && !world.peering() {
+        // 널문을 미는 두 사람의 등이 그 밑낯을 비춘다.
+        glows.push(Lamp { at: v(HATCH.x - 0.2, LANDING + 1.15, HATCH.z - 0.9), radius: 4.5, color: hex(0xffc98a) * 5.0, seed: 7.0 });
     }
     if world.talk.as_ref().is_some_and(|k| k.scene == Scene::Cellar(2)) {
         // 부러진 단에 등을 들이댄다.
@@ -430,7 +561,9 @@ pub fn mood(world: &World, _: f32, _: &mut Mood, glows: &mut Vec<Lamp>) {
 /// 방의 구역 밖에 보이는 것. `decor`와 달리 방의 자리에서 잘리지 않는다. 아성의 벽과 갱과 밧줄은 `keep::surround`가 이미 그린다.
 pub fn beyond(out: &mut Vec<Instance>) {
     // 깔린 돌판 밑의 다진 흙. 계단 밑과 굴의 어귀에서 허공이 보이지 않게 한다.
-    put(out, VilYard, AXIS[CELLAR] + WELL - Vec3::Y * 0.7, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
+    put(out, VilYard, AXIS[CELLAR] + WELL - Vec3::Y * 1.3, Quat::IDENTITY, Vec3::new(1.2, 1.0, 1.2));
+    // 불빛이 들지 않는 흙이다. 사람을 가린 벽이 비워질 때 밝은 마당이 비치지 않는다.
+    out.last_mut().expect("방금 넣은 흙").color = Vec3::splat(0.10).extend(1.0);
 }
 
 /// `Event::Cue(8 * 4 + n)`의 소리.
@@ -465,5 +598,5 @@ pub const FLOORS: &[Shape] = &[];
 pub fn bare(p: Vec3) -> bool {
     // 비탈은 돌판이 아니라 통으로 쌓은 `CelRamp`다.
     let off = p - AXIS[CELLAR];
-    off.y < sim::keep::cellar::LANDING + 0.1 && (off.x - RAMP[0]).abs() < RAMP[1] && off.z > CLIMB[0] - 0.4 && off.z < ROOM[1][1]
+    off.y < LANDING + 0.1 && (off.x - RAMP[0]).abs() < RAMP[1] && off.z > CLIMB[0] - 0.4 && off.z < ROOM[1][1]
 }

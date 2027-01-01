@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use glam::Vec3;
 
 use super::{AXIS, CELLAR, DOOR, ahead, along, begin, beside, cross, curve, end, fence, lane, line, rail, shell, stairs};
-use crate::camera::{Shot, View, Way};
+use crate::camera::{Shot, View, Way, nearest};
 use crate::level::{Block, Level, Look};
 use crate::rpg::Event;
 use crate::story::Scene;
@@ -24,6 +24,11 @@ pub struct Works {
     pub veil: u32,
     pub hatch: u32,
     pub pry: u32,
+    /// 앞선 사람이 볼 것 앞에서 짝을 기다린 몫. `tale::step`이 센다.
+    pub lone: u32,
+    /// 아무도 움직이지 않은 틱과, 이름이 밝혀진 뒤 상태판에 새겨진 틱.
+    pub still: u32,
+    pub etched: u32,
     /// 저마다 등을 풀어 내민 뒤의 틱.
     pub gave: [u32; 2],
     /// 혼자일 때 곁에서 걷는 짝의 발.
@@ -76,7 +81,7 @@ const TUNNEL: [[f32; 2]; 6] = [[-53.0, -19.0], [-61.0, -15.0], [-70.0, -16.0], [
 const LOOP: [[f32; 2]; 10] = [[-99.6, -25.0], [-101.0, -23.9], [-103.2, -23.5], [-105.8, -24.6], [-107.0, -27.4], [-107.45, -30.9], [-108.4, -31.85], [-109.7, -32.2], [-111.0, -31.85], [-111.9, -30.9]];
 /// 비탈에서 내려와 돛천을 지나 굴로 간다. 들어온 길보다 침상에서 멀다.
 const LEAVE: [[f32; 2]; 7] = [[-112.3, -31.6], [-111.6, -33.0], [-110.0, -33.7], [-107.2, -33.0], [-105.4, -26.8], [-103.0, -24.3], [-99.6, -25.6]];
-const BARRED: [[f32; 2]; 4] = [[-47.5, -18.5], [-46.6, -14.5], [-44.2, -10.5], [-42.5, -6.0]];
+const BARRED: [[f32; 2]; 4] = [[-48.1, -18.5], [-46.7, -14.5], [-44.2, -10.5], [-42.5, -6.0]];
 
 fn at([x, z]: [f32; 2]) -> Vec3 {
     AXIS[CELLAR] + Vec3::new(x, 0.0, z)
@@ -112,7 +117,9 @@ pub fn gate() -> Vec<Vec3> {
 /// 들창에서 돌아 내려와 굴을 되짚어 빗장 문을 지난다.
 pub static BACK: LazyLock<Vec<[Vec<Vec3>; 2]>> = LazyLock::new(|| {
     let road: Vec<Vec3> = [ramp(-30.4)].into_iter().chain(LEAVE.into_iter().chain(TUNNEL.into_iter().rev().take(5)).chain([[-54.6, -19.3], [-51.0, -20.1]]).chain(BARRED).map(at)).collect();
-    vec![line([HATCH.z, CLIMB[1], CLIMB[0]].map(ramp).into_iter().chain(curve(&road, 8)).collect())]
+    // 나선으로 도로 올라간 사람도 빗장 문으로 내려온다.
+    let down = curve(&[[-54.0, -26.0], [-50.6, -25.0], [-48.8, -22.4]].into_iter().chain(BARRED).map(at).collect::<Vec<_>>(), 8);
+    vec![line([HATCH.z, CLIMB[1], CLIMB[0]].map(ramp).into_iter().chain(curve(&road, 8)).collect()), line(SPIRAL.iter().copied().chain(down.into_iter().skip(1)).collect())]
 });
 
 /// 나선의 윗문을 두른 문간의 벽 넷과 그 높이. 들어서는 사람의 등 뒤로 물러난 눈도 이 안에 든다.
@@ -125,6 +132,19 @@ pub fn porch() -> [[Vec3; 2]; 4] {
     std::array::from_fn(|k| [ends[k], ends[k + 1]])
 }
 pub const PORCH: f32 = 6.0;
+/// 길에 깐 돌판 밑의 널과 다진 흙이 길보다 낮은 만큼.
+pub const UNDER_FLAGS: f32 = 0.05;
+
+/// 문간의 바닥에 깐 널의 두 끝과 반폭.
+pub fn boarded() -> ([Vec3; 2], f32) {
+    let walls = porch();
+    let [near, far] = [walls[0][0].midpoint(walls[3][1]), walls[2][0].midpoint(walls[2][1])];
+    let way = (far - near).normalize();
+    ([near - way * 0.6, far + way * 0.2].map(|p| p - Vec3::Y * UNDER_FLAGS), 7.0)
+}
+
+/// 굴의 천장이 앞칸의 천장보다 낮은 만큼을 막은 인방의 두 끝.
+pub const HEADER: [[f32; 2]; 2] = [[-56.3, -20.4], [-54.6, -15.6]];
 
 pub(super) fn enter() -> (Vec3, Vec3) {
     begin(&SPIRAL)
@@ -142,7 +162,7 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
     vec![at([-46.4, -25.4]), at([-103.9, -19.2])]
 }
 
-pub(crate) fn lamps() -> Vec<Vec3> {
+pub fn lamps() -> Vec<Vec3> {
     // 나선의 등은 벽 쪽에, 굴의 등은 난간의 건너편에 걸린다.
     let bored = along(&BORED, 8.6, 1.4);
     along(&SPIRAL, 8.6, -1.4).into_iter().chain(bored).chain([at([-46.0, -20.6]), at([-97.6, -18.6]), at([-103.9, -28.2]), at([-110.4, -28.6]), at([-113.2, -18.7]) + Vec3::Y * LANDING, at([-43.9, -13.0])]).collect()
@@ -163,14 +183,24 @@ pub(crate) fn level(l: &mut Level) {
     let c = AXIS[CELLAR];
     lane(l, &SPIRAL, HALF[0]);
     rail(l, &beside(&SPIRAL, HALF[0] - 0.1), 0.9);
-    shell(l, c + WELL, LINED, [-0.4, TOP + 7.0], &[[285.0, 33.0, 0.0], [58.0, 20.0, TOP]]);
+    shell(l, c + WELL, LINED, [-0.4, TOP + 7.0], &[[285.0, 33.0, 0.0], [57.0, 15.0, TOP]]);
     for [from, to] in porch() {
         let rot = glam::Quat::from_rotation_arc(Vec3::X, (to - from).normalize());
         l.blocks.push(Block { center: from.midpoint(to) + Vec3::Y * PORCH / 2.0, half: v(from.distance(to) / 2.0, PORCH / 2.0, 0.2), rot, look: Look::Stage });
     }
+    let (boards, half) = boarded();
+    lane(l, &boards, half);
+    // 들어온 문의 옆으로 돌아 뒤로 가지 못한다. 눈만 거기까지 물러난다.
+    let (door, inward) = enter();
+    let (rot, side) = (glam::Quat::from_rotation_arc(Vec3::X, inward), inward.cross(Vec3::Y));
+    l.blocks.push(Block { center: door - inward - side * 0.5 + Vec3::Y * PORCH / 2.0, half: v(0.2, PORCH / 2.0 + 0.4, 5.1), rot, look: Look::Barrier });
+    // 문간의 벽을 타고 넘어 집 밖으로 나가지 못하게 천장도 있다.
+    lane(l, &boards.map(|p| p + Vec3::Y * (PORCH + 0.4)), half);
     let [[west, east], [north, south]] = HALLWAY;
     let wall = |l: &mut Level, [a, b]: [f32; 2], [n, s]: [f32; 2], [low, high]: [f32; 2]| l.wall(c + v(a, low, n), c + v(b, high, s), Look::Stage);
     wall(l, [west - 1.0, east], [north, south], [-0.4, 0.0]);
+    // 나선 밑의 다진 흙.
+    wall(l, [WELL.x - LINED[0], WELL.x + LINED[0]], [WELL.z - LINED[0], WELL.z + LINED[0]], [-0.5, -UNDER_FLAGS]);
     wall(l, [east, east + 0.5], [north, south], [0.0, DOOR]);
     wall(l, [west - 0.5, west], [-24.2, -19.8], [0.0, DOOR]);
     wall(l, [west + 2.0, -49.3], [south, south + 0.5], [0.0, DOOR]);
@@ -189,6 +219,10 @@ pub(crate) fn level(l: &mut Level) {
         let rot = glam::Quat::from_rotation_arc(Vec3::X, (ends[1] - ends[0]).normalize());
         l.blocks.push(Block { center: ends[0].midpoint(ends[1]) + Vec3::Y * DOOR / 2.0, half: v(ends[0].distance(ends[1]) / 2.0, DOOR / 2.0, 0.2), rot, look: Look::Stage });
     }
+    // 굴의 어귀 위의 인방. 여기가 비면 굴의 지붕 위로 나간다.
+    let ends = HEADER.map(at);
+    let rot = glam::Quat::from_rotation_arc(Vec3::X, (ends[1] - ends[0]).normalize());
+    l.blocks.push(Block { center: ends[0].midpoint(ends[1]) + Vec3::Y * (BORE + DOOR + 0.5) / 2.0, half: v(ends[0].distance(ends[1]) / 2.0 + 0.5, (DOOR + 0.3 - BORE) / 2.0, 0.2), rot, look: Look::Stage });
     // 빗장 문 위의 인방. 굴의 천장과 앞칸의 천장 사이로 빠지지 않는다.
     wall(l, [BARS[0] - 0.4, BARS[1] + 0.4], [south, south + 0.7], [BARHEAD, DOOR + 0.4]);
     wall(l, BARS, [south, south + 0.4], [0.0, BARHEAD]);
@@ -249,6 +283,7 @@ pub(crate) fn recall(l: &mut Level, told: &[Scene]) {
     for (clock, n) in [(&mut works.veil, 1), (&mut works.hatch, 3)] {
         *clock = if heard(n) { DONE } else { *clock };
     }
+    works.etched = if heard(0) { DONE } else { 0 };
     if (0..4).all(heard) {
         works.pry = DONE;
         let bar = works.bar;
@@ -276,15 +311,19 @@ pub(super) fn run(works: &mut Works) {
     }
 }
 
-/// 방의 천 앞에 온 사람이 돛천을 건드렸는지. 삭은 천은 손만 닿아도 흘러내린다.
+/// 짝 없이 돛천을 지나친 사람이 천을 건드렸는지. 함께면 손이 닿자마자 토막이 시작되어 말하는 동안 흘러내린다.
 fn brushed(p: &crate::Player) -> bool {
-    p.pos.x < at([CANVAS + 1.5, 0.0]).x
+    p.pos.x < at([CANVAS - 0.2, 0.0]).x
 }
 
 pub(crate) fn step(w: &mut World) {
     let floor = w.level.floor_mut();
     run(&mut floor.fort.cellar);
-    let works = floor.fort.cellar.clone();
+    let (named, moving) = (w.named(), w.players.iter().flatten().any(|p| p.speed() > 0.5));
+    let works = &mut w.level.floor_mut().fort.cellar;
+    works.etched = if named { (works.etched + 1).min(DONE) } else { 0 };
+    works.still = if moving { 0 } else { works.still + 1 };
+    let works = works.clone();
     let near = |w: &World, far: f32| w.players.iter().flatten().any(|p| p.pos.distance(at([-47.4, -18.0])) < far);
     if works.veil == 0 && w.players.iter().flatten().any(brushed) {
         w.level.floor_mut().fort.cellar.veil = 1;
@@ -322,6 +361,27 @@ pub(crate) fn step(w: &mut World) {
     }
 }
 
+/// 가만히 선 채 이만큼 지나면 다음 것 곁의 등이 한 번 흔들린다.
+const PATIENT: u32 = 300;
+const BECKON: u32 = 70;
+
+impl World {
+    /// 오래 서 있는 사람에게 한 번 흔들려 보이는 등의 번호(`lamps`의 끝에서 센다)와, 흔들리는 동안의 몫(0..1).
+    pub fn beckons(&self) -> Option<(usize, f32)> {
+        let works = &self.level.floor.as_ref().filter(|_| self.room() == Some(CELLAR))?.fort.cellar;
+        let now = works.still.checked_sub(PATIENT).filter(|&t| t < BECKON && self.talk.is_none())?;
+        // 눈금, 돛천, 비계, 들창, 그리고 나가는 문의 앞칸.
+        let next = (0..4).find(|&n| !self.told.contains(&Scene::Cellar(n))).filter(|_| !works.back);
+        Some((next.map_or(5, |n| [4, 4, 3, 1][n as usize]), now as f32 / BECKON as f32))
+    }
+
+    /// 상태판에 이름이 새겨진 몫(0..1). 지하실에서는 이름이 밝혀진 다음 놀이로 돌아오면서 새겨진다.
+    pub fn engraved(&self) -> f32 {
+        let works = self.level.floor.as_ref().filter(|_| self.room() == Some(CELLAR)).map(|f| &f.fort.cellar);
+        if self.named() { works.map_or(1.0, |w| (w.etched as f32 / 60.0).min(1.0)) } else { 0.0 }
+    }
+}
+
 /// 발이 `feet`인 사람이 들창 밑에 섰는지.
 pub(super) fn below(feet: Vec3) -> bool {
     let off = feet - AXIS[CELLAR];
@@ -338,7 +398,25 @@ pub(crate) fn bot(w: &World, i: usize) -> Option<Input> {
     // 먼저 오른 사람은 들창 밑에서 짝을 기다린다.
     let up = |p: &crate::Player| below(p.pos - Vec3::Y * RADIUS);
     let early = !w.level.floor.as_ref().expect("층 안이다").fort.cellar.back && w.players[i].as_ref().is_some_and(up);
-    (halted(w, i) || early).then_some(Input::IDLE)
+    if halted(w, i) || early {
+        return Some(Input::IDLE);
+    }
+    // 나선의 밑으로 떨어졌으면 층계 밑을 안쪽으로 빠져나와 어귀로 나온다.
+    let p = w.players[i].as_ref()?;
+    let b = crate::rooms::Bot::new(w, i, p);
+    let off = b.feet() - AXIS[CELLAR];
+    let under = off.y < 1.0 && (off.z < HALLWAY[1][0] - 0.3 || off.x < HALLWAY[0][0] && off.z < WELL.z + LINED[0]) && off.x > WELL.x - LINED[0] && nearest(&SPIRAL, b.feet()).1.distance(b.feet()) > 1.2;
+    if under {
+        return Some(b.walk(at(if off.x < WELL.x - 0.3 { [WELL.x + 0.6, WELL.z + 2.0] } else { [-50.8, -26.6] })));
+    }
+    // 앞칸의 천장이 나선 안으로 조금 나온 데에 내려섰으면 안쪽으로 뛰어내린다.
+    if (DOOR..DOOR + 4.0).contains(&off.y) && off.z > WELL.z + 2.0 && (off - WELL).with_y(0.0).length() < LINED[1] && nearest(&SPIRAL, b.feet()).1.distance(b.feet()) > 1.2 {
+        return Some(b.walk(at([WELL.x, WELL.z])));
+    }
+    // 길에서 비켜난 사람은 벽의 귀에 걸리지 않게 길로 먼저 돌아온다.
+    let lines = super::roads(w.level.floor.as_ref()?, CELLAR);
+    let near = lines.iter().map(|l| nearest(&l[0], b.feet()).1).min_by(|a, c| a.distance(b.feet()).total_cmp(&c.distance(b.feet())))?;
+    (near.distance(b.feet()) > 1.6 && p.ground.is_some()).then(|| b.walk(if off.y > TOP - 2.0 && (off - WELL).with_y(0.0).length() < LINED[0] { coil(0.02) } else { near }))
 }
 
 #[cfg(test)]
@@ -348,6 +426,8 @@ pub(crate) fn waits(w: &World, i: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use glam::Vec2;
+
     use super::super::tests::{ALL, places, wake};
     use super::*;
     use crate::Place;
@@ -434,6 +514,167 @@ mod tests {
                 go(&mut w, tick, false);
             }
             assert!(done && whole(&w) && w.room() != Some(CELLAR), "{n} {gone} {joins} {:?} {:?}", w.told, places(&w));
+        }
+    }
+
+    /// 눈금 앞에서 이름이 밝혀지기 전에는 이 층의 누구도 이름이나 햇수를 말하지 않고, 상태판에도 없다.
+    #[test]
+    fn the_first_room_keeps_its_secret() {
+        use super::super::tale::{CELLARS, ENTER, SIGHTS};
+        for line in ENTER.iter().chain(SIGHTS.into_iter().flatten()).chain(&CELLARS[0][..2]) {
+            assert!(["버팀", "매듭", "장여", "일곱 해", "해째", "년"].iter().all(|w| !line.text.contains(w)), "{}", line.text);
+        }
+        for players in ALL {
+            let mut w = wake(players, 9, 0.0);
+            w.story = true;
+            let mut tick = 0;
+            while !w.told.contains(&Scene::Cellar(0)) {
+                assert!(!w.named() && !w.swapped() && w.engraved() == 0.0);
+                go(&mut w, tick, false);
+                tick += 1;
+            }
+            // 지하실에 들면 밝혀지고, 놀이로 돌아와서야 새겨진다.
+            while w.engraved() < 1.0 {
+                go(&mut w, tick, false);
+                tick += 1;
+                assert!(tick < 60 * 60);
+            }
+            assert!(w.named());
+        }
+    }
+
+    /// 오래 서 있으면 다음에 볼 것 곁의 등이 꼭 한 번 너울거린다.
+    #[test]
+    fn a_lamp_beckons_once() {
+        let goals = [super::super::tale::MARKS, Vec3::new(CANVAS, 0.0, OPENING[1]), Vec3::new(WRECK[1], 0.0, WRECK[2]), HATCH, Vec3::new(BARS[1], 0.0, HALLWAY[1][1])];
+        for (done, goal) in goals.into_iter().enumerate() {
+            let mut w = wake(&[0], 9, 0.0);
+            w.told = (0..done as u8).map(Scene::Cellar).collect();
+            let heard = w.told.clone();
+            recall(&mut w.level, &heard);
+            let mut seen = vec![];
+            for _ in 0..600 {
+                w.step([Input::IDLE; 2]);
+                seen.extend(w.beckons().map(|b| b.0));
+            }
+            let all = lamps();
+            let at = all[all.len() - 1 - seen[0]] - AXIS[CELLAR];
+            assert!(seen.len() == BECKON as usize && seen.iter().all(|&n| n == seen[0]) && (at - goal).with_y(0.0).length() < 7.0, "{done} {} {at}", seen.len());
+        }
+    }
+
+    /// 하나가 어디에 가만히 서 있어도, 다른 하나가 볼 것 앞에 3초 남짓 서 있으면 토막이 짝을 데려와 시작한다.
+    #[test]
+    fn an_idle_partner_holds_nobody() {
+        for idle in [0, 1] {
+            let (mut w, mut wait) = (wake(&[0, 1], 9, 0.0), 0);
+            w.story = true;
+            for tick in 0..60 * 120 {
+                if w.level.floor_mut().fort.cellar.back {
+                    break;
+                }
+                let press = Input { jump: tick % 8 == 0, ..Input::IDLE };
+                let go = |i: usize| if w.talk.is_some() { press } else if i == idle { Input::IDLE } else { w.bot(i) };
+                w.step([go(0), go(1)]);
+                let lone = w.level.floor_mut().fort.cellar.lone;
+                wait = if lone > 0 && w.talk.is_none() { wait + 1 } else { 0 };
+                assert!(wait <= 190, "{idle} {tick} {:?}", places(&w));
+            }
+            assert!(whole(&w), "{idle} {:?} {:?}", w.told, places(&w));
+        }
+    }
+
+    const WIDE: u32 = 20;
+
+    /// 아무렇게나 걷고 뛰고 대시하는 사람. 씨앗마다 다르게 헤맨다.
+    fn stray(seed: u32, t: u32) -> Input {
+        let turn = (t / 45 + seed * 131).wrapping_mul(2_654_435_761);
+        Input { stick: Vec2::from_angle((turn >> 8) as f32 * 0.001), jump: t % 40 < 14 || (20..34).contains(&(t % 40)), dash: t % 60 == 30, ..Input::IDLE }
+    }
+
+    /// 길의 어디에서 어떻게 뛰어도 굴과 앞칸의 지붕 위나 집 밖에 서지 못하고, 이야기를 다 듣기 전에는 빗장 문을 지나지 못한다. 헤맨 다음에도 길로 돌아와 나간다.
+    #[test]
+    fn nobody_leaves_the_cellar_and_the_bar_holds() {
+        let roads = || BORED.iter().copied().chain(gate()).map(|p| p - AXIS[CELLAR]);
+        let outside = |p: Vec3| {
+            let hall = p.x > HALLWAY[0][0] - 0.5 && p.z > HALLWAY[1][0] - 0.5 && p.z < HALLWAY[1][1] + 0.5;
+            let room = p.x < ROOM[0][1];
+            let well = (p - WELL).with_y(0.0).length() < LINED[1] || p.y > TOP - 2.0;
+            let bore = roads().map(|q| (q - p).with_y(0.0).length()).fold(f32::MAX, f32::min);
+            !well && if hall { p.y > DOOR } else if room { p.x < ROOM[0][0] || p.z < ROOM[1][0] || p.z > ROOM[1][1] || p.y > HATCH.y } else { bore > 3.6 || p.y > BORE + 0.6 }
+        };
+        // 탈이 났던 씨앗과 몇을 더 돌린다.
+        for seed in [95, 277, 305, 333, 341, 50, 58, 120, 128].into_iter().chain(0..WIDE) {
+            let told = seed % 2 == 0;
+            let mut w = wake(&[0], 9, 0.0);
+            if told {
+                w.story = true;
+                w.told = (0..4).map(Scene::Cellar).collect();
+                let heard = w.told.clone();
+                recall(&mut w.level, &heard);
+            }
+            let line = &LINES[0][0];
+            // 길의 여러 데에서 뛰기 시작한다.
+            let from = line[seed as usize * 37 % line.len()];
+            w.story = true;
+            w.players[0].as_mut().unwrap().seat(from + Vec3::Y * 0.6, Vec3::X);
+            for t in 0..1500 {
+                if w.room() != Some(CELLAR) {
+                    break;
+                }
+                let input = if w.talk.is_some() { Input { jump: t % 8 == 0, ..Input::IDLE } } else { stray(seed, t) };
+                w.step([input, Input::IDLE]);
+                let p = w.players[0].as_ref().unwrap().pos - AXIS[CELLAR];
+                assert!(w.room() != Some(CELLAR) || !outside(p), "{seed} {t} {p}");
+            }
+            assert!(w.room() == Some(CELLAR) || w.room() == Some(super::super::MODEL) || whole(&w), "{seed} {:?}", places(&w));
+            let mut t = 0;
+            while w.room() == Some(CELLAR) {
+                t += 1;
+                assert!(t < 60 * 120, "{seed} {:?}", places(&w));
+                go(&mut w, t, false);
+            }
+        }
+    }
+
+    /// 이야기를 듣고 나선으로 도로 올라간 사람에게도 길은 빗장 문을 가리킨다.
+    #[test]
+    fn the_spiral_still_leads_down() {
+        for from in [0.1, 0.5, 0.9] {
+            let mut w = wake(&[0], 9, 0.0);
+            w.told = (0..6).map(Scene::Cellar).collect();
+            let heard = w.told.clone();
+            recall(&mut w.level, &heard);
+            w.players[0].as_mut().unwrap().seat(coil(from) + Vec3::Y * RADIUS, Vec3::X);
+            let way = ahead(w.level.floor.as_ref().unwrap(), coil(from));
+            assert!(way.dot((coil(from + 0.02) - coil(from)).with_y(0.0).normalize()) > 0.8, "{from} {way}");
+            let mut t = 0;
+            while w.room() == Some(CELLAR) {
+                t += 1;
+                assert!(t < 1500 && w.falls == 0, "{from} {:?}", places(&w));
+                go(&mut w, t, false);
+            }
+        }
+    }
+
+    /// 혼자면 짝은 앞칸까지 제 몸으로 걷고, 두레박을 타고 먼저 올라간 다음부터는 그림자가 걷는다.
+    #[test]
+    fn the_partner_leaves_by_the_bucket() {
+        for who in [0, 1] {
+            let (mut w, mut high, mut after) = (wake(&[who], 9, 0.0), 0f32, 0);
+            w.story = true;
+            for tick in 0..60 * 200 {
+                if w.room() != Some(CELLAR) {
+                    break;
+                }
+                go(&mut w, tick, false);
+                if let Some(feet) = w.hoisted() {
+                    high = high.max(feet.y);
+                    assert!(w.fleshed() && nearest(&[AXIS[CELLAR] + WELL, AXIS[CELLAR] + Vec3::new(-52.3, 0.0, -22.6)], feet).1.distance(feet.with_y(0.0)) < 3.0, "{feet}");
+                }
+                after += u32::from(w.parted() && !w.fleshed() && w.shade().is_some());
+            }
+            assert!(high > DOOR + 1.0 && after > 30 && w.room() != Some(CELLAR), "{who} {high} {after} {:?}", places(&w));
         }
     }
 

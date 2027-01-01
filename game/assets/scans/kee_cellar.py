@@ -137,11 +137,12 @@ def bed(full):
     soft += well.cloth(np.stack([x, h + 0.10 + 0.12 * lump(s, t) - 0.05 * np.exp(-(x / 0.13) ** 2), z], -1)[:, ::-1], np.stack([s, t * 0.5], -1), (0.98, 0.88, 0.70), 142)
     s, t = np.meshgrid(np.linspace(-1, 1, 30), np.linspace(0, 1, 30), indexing="ij")
     if full:
-        # 발에서 가슴까지 덮은 이불. 다리가 솟았고 양옆으로 늘어진다.
-        z = 0.80 + 1.28 * t
+        # 발에서 턱 밑까지 덮은 이불. 팔과 다리가 솟았고 양옆으로 늘어진다.
+        z = 0.74 + 1.34 * t
         over = np.abs(s) * 0.64
-        body = 0.23 * np.exp(-(over / 0.27) ** 4) * (1 - 0.35 * ease(0.2, 0.9, t)) + 0.05 * np.exp(-((over - 0.11) / 0.07) ** 2) * ease(0.3, 0.6, t)
+        body = 0.33 * np.exp(-(over / 0.43) ** 6) * (1 - 0.30 * ease(0.35, 0.8, t)) + 0.05 * np.exp(-((over - 0.11) / 0.07) ** 2) * ease(0.3, 0.6, t)
         y = h + 0.15 + body - np.maximum(over - 0.47, 0) * 1.5
+        y -= (0.13 + body) * ease(0.90, 1.0, t)  # 발치에서 요 밑으로 접어 넣었다
         x = np.sign(s) * np.minimum(over, 0.50 + 0.03 * noise(z * 5, s * 2 + 5, 143))
     else:
         # 발치로 걷어 접은 이불.
@@ -338,7 +339,13 @@ def frame():
     for s in (-1, 1):
         m += [stone(0.42, 0.46, 0.86, 60, 0.03, 0.08, 5).move(s * 0.97, 0.19, z) for z in (-0.44, 0.44)]
         m += [stone(0.92, 0.46, 0.40, 60, 0.03, 0.08, 5).move(x, 0.19, s * 0.86) for x in (-0.55, 0.42)]
-    return keep.finish(m, 4900, 0.3, 10, moss=0.35, soot=0.35)
+    # 돌테의 안쪽과 밑낯을 두른 참나무 틀.
+    oak = [beam((-0.95, -0.03, s * 0.69), (0.95, -0.03, s * 0.69), 0.16, 0.20, "Oak", (0, 1, 0), 1) for s in (-1, 1)]
+    oak += [beam((s * 0.80, -0.03, -0.62), (s * 0.80, -0.03, 0.62), 0.16, 0.20, "Dark", (0, 1, 0), 1) for s in (-1, 1)]
+    # 구멍의 안쪽 낯도 널로 댔다.
+    oak += [beam((-0.72, y, s * 0.64), (0.72, y, s * 0.64), 0.06, 0.15, "Dark" if n % 2 else "Oak", (0, 1, 0), 0) for n, y in enumerate((0.13, 0.29)) for s in (-1, 1)]
+    oak += [beam((s * 0.74, y, -0.62), (s * 0.74, y, 0.62), 0.06, 0.15, "Oak" if n % 2 else "Dark", (0, 1, 0), 0) for n, y in enumerate((0.13, 0.29)) for s in (-1, 1)]
+    return join([keep.finish(m, 4900, 0.3, 10, moss=0.35, soot=0.35), b.wooden(oak, 4901, 0.4)])
 
 
 def hatch():
@@ -346,10 +353,33 @@ def hatch():
     m = [beam((0.0, 0.03, z), (1.62, 0.03, z), 0.255, 0.075, "Oak" if k % 2 else "Dark", (0, 1, 0), 1) for k, z in enumerate(np.linspace(-0.52, 0.52, 5))]
     m += [beam((x, -0.045, -0.64), (x, -0.045, 0.64), 0.14, 0.07, "Oak", detail=1) for x in (0.32, 1.28)]
     m += [block(0.9, 0.018, 0.07, "Iron").move(0.42, 0.078, z) for z in (-0.42, 0.42)] + [g.rod((-0.02, 0.02, z - 0.1), (-0.02, 0.02, z + 0.1), 0.028) for z in (-0.42, 0.42)]
+    # 밑에서 밀던 데. 쇠띠 둘과 늘어진 밧줄 고리가 밑에서도 널문으로 읽히게 한다.
+    m += [block(0.05, 0.018, 1.24, "Iron").move(x, -0.088, 0) for x in (0.26, 0.38, 1.22, 1.34)]
+    m += [beam((0.34, -0.05, -0.60), (1.26, -0.05, 0.60), 0.12, 0.06, "Oak", (0, 1, 0), 1)]
     m += [v.hoop(0.075, 0.022).move(1.35, -0.16, 0)]
     m = b.wooden(m, 4910, 0.35)
     g.blend(m, ease(0.4, 0.9, m.n[..., 1]) * 0.7, (0.42, 0.46, 0.30))
     return m
+
+
+def tub():
+    """사람 하나가 타던 두레박. 널쪽을 쇠테 셋으로 죄었고, 세 가닥 밧줄이 2.3 위의 고리에 모인다. 밑의 가운데가 원점이고 디디는 바닥은 0.12다."""
+    m, count = [], 16
+    for k in range(count):
+        q = math.tau * k / count
+        out = np.array((math.cos(q), 0.0, math.sin(q)))
+        foot, lip = out * 0.47, out * 0.56 + (0, 0.78 + g.dice.uniform(-0.015, 0.012), 0)
+        m.append(beam(foot, lip, 0.205, 0.045, "Oak" if k % 3 else "Dark", tuple(out), 1).tint(g.dice.uniform(0.75, 1.0)))
+    m += [beam((-0.44 * math.sqrt(max(1 - (z / 0.47) ** 2, 0.05)), 0.10, z), (0.44 * math.sqrt(max(1 - (z / 0.47) ** 2, 0.05)), 0.10, z), 0.155, 0.04, "Dark", (0, 1, 0), 0) for z in np.linspace(-0.38, 0.38, 6)]
+    wood = b.oiled(b.wooden(m, 5200, 0.45), 5201, 0.3)
+    iron = [b.turned([(y - 0.03, r), (y - 0.03, r + 0.014), (y + 0.03, r + 0.018), (y + 0.03, r)], "Iron", 32) for y, r in ((0.10, 0.505), (0.40, 0.54), (0.70, 0.575))]
+    cord = [v.hoop(0.075, 0.024).move(0, 2.3, 0)]
+    for k in range(3):
+        q = math.tau * k / 3 + 0.3
+        x, z = 0.56 * math.cos(q), 0.56 * math.sin(q)
+        iron.append(v.hoop(0.05, 0.016).spin(math.degrees(-q) + 90).move(x * 1.05, 0.72, z * 1.05))
+        cord.append(v.rope([(x * 1.05, 0.70, z * 1.05), (x * 0.98, 0.90, z * 0.98), (x * 0.45, 1.68, z * 0.45), (0, 2.28, 0)], 0.022))
+    return join([wood, b.oiled(join(iron), 5202, 0.4)] + cord)
 
 
 # --- 빗장 문 ---------------------------------------------------------------------
@@ -480,7 +510,7 @@ MODELS = {
     "CelTier1": lambda: tier(1), "CelTier2": lambda: tier(2), "CelTier3": lambda: tier(3), "CelSled": sled,
     "CelRamp": ramp, "CelRail": handrail, "CelFrame": frame, "CelHatch": hatch,
     "CelLeafL": lambda: leaf(1), "CelLeafR": lambda: leaf(-1), "CelBar": bar, "CelLime0": lambda: lime(0), "CelLime1": lambda: lime(1), "CelLime2": lambda: lime(2), "CelChunk": chunk,
-    "CelTorch": torch, "CelStaple": staple, "CelSprig": sprig, "CelRose": rose,
+    "CelTorch": torch, "CelStaple": staple, "CelSprig": sprig, "CelRose": rose, "CelTub": tub,
 }
 
 if __name__ == "__main__":

@@ -1537,6 +1537,7 @@ pub fn actors(
     fruits(&mut out, world, time, t);
     critters.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
     folk.draw(&mut Stage { out: &mut out, bones: &mut bones }, world, t);
+    keep::cellar::sprig(&mut out, world, folk, t);
     for e in world.level.enemies.iter().filter(|e| e.nest) {
         // 다시 나오는 적의 둥지
         Rig::new(&mut out, e.home - Vec3::Y * 0.6, Quat::from_rotation_y(e.home.x)).lucent(Nest, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE, Vec3::ONE);
@@ -1563,7 +1564,7 @@ pub fn actors(
         let feet = sim::keep::AXIS[sim::keep::CELLAR];
         let first = out.len();
         player(&mut out, &mut bones, world, (i, &stood(p, feet, Vec3::NEG_Z, 0.0)), t, &casts[i], (&Animator::new(&casts[i]), &forms[i], lanterns));
-        keep::cellar::lie(&mut out, first, feet, i);
+        keep::cellar::lie(&mut out, first, i);
     }
     // 반투명한 것은 불투명한 것을 모두 그린 뒤에 그린다. 막은 버블보다 나중이다.
     shots(&mut out, world, rings, t);

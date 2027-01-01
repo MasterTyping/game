@@ -339,7 +339,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     let road = &lines[road][0];
     let dir = Way::Road(road).dir(b.feet(), p.facing);
     // 한 길을 함께 갈 때는 옆으로 비켜서 간다.
-    let off = if lines.len() == 1 { b.lane * 0.5 - (b.feet() - nearest(road, b.feet()).1).dot(dir.cross(Vec3::Y)) } else { 0.0 };
+    let off = if lines.len() == 1 || floor.room(p.pos) == CELLAR { b.lane * 0.5 - (b.feet() - nearest(road, b.feet()).1).dot(dir.cross(Vec3::Y)) } else { 0.0 };
     let goal = p.pos + (dir + dir.cross(Vec3::Y) * (off * 0.3).clamp(-0.3, 0.3)) * 8.0;
     Input { jump: leap(w, i, dir), ..b.walk(goal) }
 }
