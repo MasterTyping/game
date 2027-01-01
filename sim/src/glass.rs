@@ -24,6 +24,7 @@ pub mod flume;
 pub mod gallery;
 pub mod puzzle;
 pub mod rose;
+pub mod tale;
 
 pub const SPANS: [[f32; 2]; 6] = [[-386.0, -320.0], [-278.0, -238.0], [-196.0, -102.0], [-60.0, 4.0], [46.0, 108.0], [150.0, 224.0]];
 /// 방마다의 축. 물길은 첫 웅덩이, 장미창은 둘째 기둥, 무대는 홀의 가운데다.
@@ -264,6 +265,7 @@ pub(crate) fn step(w: &mut World) {
         _ => {}
     }
     light::step(w);
+    tale::step(w);
 }
 
 /// `heading`으로 가던 사람이 뛸 때인지. 바닥이 끊기거나 턱에 막히면 뛰고, 떠올랐는데 아직 허공이 앞이면 한 번 더 뛴다.

@@ -1112,13 +1112,13 @@ impl World {
         // 변신하다 말이 시작되면 말이 끝난 뒤까지 묶어 두지 않는다.
         self.players.iter_mut().flatten().for_each(|p| p.morph = 0);
         if talk.wait > 0 {
-            let beaten = matches!(talk.scene, Scene::Won(Place::Roof | Place::Belfry));
+            let beaten = matches!(talk.scene, Scene::Won(Place::Roof | Place::Belfry | Place::Glass));
             let struck = beaten && talk.fallen() == Some(0);
             let relit = talk.scene == Scene::Sight(Place::Roof, 0);
             talk.wait -= 1;
             let landed = beaten && talk.wait == 0 && talk.opening();
             let leaving = talk.leaving().is_some();
-            let averting = tale::pause(talk.scene, talk.at()) > 0;
+            let averting = talk.scene == Scene::Won(Place::Belfry) && tale::pause(talk.scene, talk.at()) > 0;
             if talk.over() && (talk.wait == 0 || leaving && cinema::pressed(&self.players, inputs)) {
                 self.talk = None;
             }
@@ -1958,7 +1958,7 @@ impl World {
         // 이미 두 번 뛰는 사람은 새 방에서 몸이 무겁다고 하지 않는다.
         if place == Place::Roof {
             tale::step(self);
-        } else if place != Place::Rooms || !self.can(Skill::DoubleJump) {
+        } else if place != Place::Glass && (place != Place::Rooms || !self.can(Skill::DoubleJump)) {
             self.tell(match place {
                 Place::Garden => Scene::Start,
                 _ => Scene::Enter(place),

@@ -7,7 +7,7 @@ use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rpg::{Bubble, Event, WEAPONS};
 use crate::shop::{GALES, Gale};
-use crate::story::Speaker::{self, Boss, Keeper, One, Peddler, Princess, Two};
+use crate::story::Speaker::{self, Boss, Keeper, One, Peddler, Princess, Seogi, Two};
 use crate::story::{Line, Scene, blush, cry, ease, say, shout, smile, tease, wonder};
 
 pub(crate) const CHAT_REACH: f32 = 2.4;
@@ -120,6 +120,13 @@ const SUPPER: &[Chat] = &[
             say(NEOSAE, "해 지면 도로 올라간다. 줄이 성한지 봐야 할 그물이 있어."),
             tease(One, "또 칩니까. 지붕보다 그물이 넓겠습니다."),
             shout(NEOSAE, "모자란 것보다 나아. 등이나 잘 차고 다녀."),
+        ],
+    },
+    Chat {
+        when: |t| won(t, Place::Glass),
+        lines: &[
+            say(NEOSAE, "바닥 꺼지면 내가 고친다. 서 있지 말고 먹어."),
+            say(Seogi, "그릇이 일곱이네요. 품삯은 그릇 수로 안 셈해요."),
         ],
     },
 ];
@@ -345,7 +352,7 @@ const FIRE: &[Chat] = &[
 
 const WATER: &[Chat] = &[
     Chat {
-        when: |_| true,
+        when: |t| !won(t, Place::Glass),
         lines: &[
             blush(GOLEM, "또 왔소? 보려거든 말이라도 건네시오."),
             say(One, "목은 이제 괜찮으십니까?"),
@@ -355,7 +362,7 @@ const WATER: &[Chat] = &[
         ],
     },
     Chat {
-        when: |t| !won(t, Place::Heart),
+        when: |t| !won(t, Place::Glass) && !won(t, Place::Heart),
         lines: &[
             say(GOLEM, "두건 쓴 이는 거울을 내밀면 고개를 돌렸소. 두건은 한 번도 벗지 않더군."),
             say(One, "거울을 싫어했습니까?"),
@@ -373,7 +380,7 @@ const WATER: &[Chat] = &[
         ],
     },
     Chat {
-        when: |t| !t.contains(&Scene::Enter(Place::Throne)) && !ended(t),
+        when: |t| !won(t, Place::Glass) && !t.contains(&Scene::Enter(Place::Throne)) && !ended(t),
         lines: &[
             say(GOLEM, "공주님의 목소리가 온실에 들리던 날, 손거울에 물기가 맺히더니 그 얼굴이 비쳤소."),
             say(One, "어떤 얼굴이었습니까?"),
@@ -382,7 +389,17 @@ const WATER: &[Chat] = &[
             wonder(GOLEM, "나도 그런 줄 알았소. 그런데 문은 한 번도 보지 않으셨소. 내내 창밖만 보고 계시더군."),
         ],
     },
+    // 여기부터는 우물 마당의 상머리다.
+    Chat {
+        when: |t| won(t, Place::Glass),
+        lines: &[
+            say(GOLEM, "내 그릇이오. 물만 조금 주시오. 이제 가벼워지면 곤란하오."),
+            say(GOLEM, "저 빨랫줄은 묶은 자리가 셋 다 다르오. 누가 늘 고쳐 매는구려."),
+        ],
+    },
 ];
+/// 새 3층을 이기고 우물 마당에 선 반짝의 첫 이야기의 번호. 앞의 것은 옛 안뜰에서 한다.
+pub(crate) const GUEST: usize = 4;
 
 const FRIEND: &[Chat] = &[
     Chat {
@@ -927,12 +944,14 @@ impl World {
         floor.folks.iter().filter(reach).min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 
-    /// 이웃이 보는 쪽. 우물 마당의 너새만 다가온 사람에게 천천히 돌아선다.
+    /// 이웃이 보는 쪽. 우물 마당의 너새와 반짝만 다가온 사람에게 천천히 돌아선다. 상의 동쪽 끝에 선 반짝은 상을 보고 있다.
     pub fn gaze(&self, folk: &Folk) -> Vec3 {
+        let guest = folk.who == GOLEM && self.place() == Place::Well;
+        let rest = if guest { Vec3::new(-0.7, 0.0, 0.7) } else { Vec3::Z };
         let ways = self.players.iter().flatten().map(|p| (p.pos - folk.pos).with_y(0.0));
-        match ways.min_by(|a, b| a.length().total_cmp(&b.length())).filter(|_| folk.who == NEOSAE) {
-            Some(way) => Vec3::Z.lerp(way.normalize_or(Vec3::Z), ((6.0 - way.length()) / 2.5).clamp(0.0, 1.0)).normalize_or(Vec3::Z),
-            None => Vec3::Z,
+        match ways.min_by(|a, b| a.length().total_cmp(&b.length())).filter(|_| folk.who == NEOSAE || guest) {
+            Some(way) => rest.lerp(way.normalize_or(rest), ((6.0 - way.length()) / 2.5).clamp(0.0, 1.0)).normalize_or(rest),
+            None => rest,
         }
     }
 

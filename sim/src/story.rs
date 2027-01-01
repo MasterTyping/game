@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, heart, keep, rooms, tale, throne};
+use crate::{chat, clock, crystal, glass, heart, keep, rooms, tale, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -134,7 +134,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry) | Scene::Won(Place::Belfry) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry | Place::Glass) | Scene::Won(Place::Belfry | Place::Glass) | Scene::Enter(Place::Glass) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _) | Scene::Chat(Speaker::Boss(Place::Crystal), chat::GUEST..))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -226,6 +226,7 @@ impl Scene {
                 Place::Throne => throne::ENTER,
                 Place::Rooms => rooms::ENTER,
                 Place::Roof => tale::ENTER,
+                Place::Glass => glass::tale::ENTER,
                 Place::Keep => keep::tale::ENTER,
                 _ => &[],
             },
@@ -236,6 +237,7 @@ impl Scene {
                 Place::Throne => throne::BOSS,
                 Place::Roof => tale::BOSS,
                 Place::Belfry => tale::COUNT,
+                Place::Glass => glass::tale::BOSS,
                 Place::Keep => keep::tale::BOSS,
                 _ => &[],
             },
@@ -246,6 +248,7 @@ impl Scene {
                 Place::Throne => throne::WON,
                 Place::Roof => tale::WON,
                 Place::Belfry => tale::TALLY,
+                Place::Glass => glass::tale::WON,
                 Place::Keep => keep::tale::WON,
                 _ => &[],
             },
@@ -256,6 +259,7 @@ impl Scene {
             Scene::Deal(place, n) => chat::deal(place, n),
             Scene::Late(place) => chat::late(place),
             Scene::Sight(Place::Belfry, _) => tale::BEDS,
+            Scene::Sight(Place::Glass, n) => glass::tale::SIGHTS[n],
             Scene::Sight(Place::Keep, n) => keep::tale::SIGHTS[n],
             Scene::Sight(_, n) => tale::SIGHTS[n],
             Scene::Cellar(n) => keep::tale::CELLARS[n as usize],
