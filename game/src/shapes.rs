@@ -1418,6 +1418,14 @@ pub enum Shape {
     LampRoundPane,
     LampSquare,
     LampSquarePane,
+    // 허리등의 덮개. 같은 묶음의 둘째 파일이다
+    CoverRound,
+    CoverRoundSeam,
+    CoverSquare,
+    CoverSquareSeam,
+    // 볕뉘가 버팀의 왼손에 새로 매는 부목과, 감다 만 무명
+    Splint,
+    Linen,
     // 새 2층의 종탑. 방마다 제 칸의 끝에만 더한다. 차례는 `belfry`의 그 방의 `PARTS`와 같아야 한다.
     // 모든 방이 함께 쓰는 것
     BelWall0,
@@ -2127,6 +2135,13 @@ pub static PACKS: [Files; 10] = [
         (Shape::LampRoundPane, "LampRoundPane"),
         (Shape::LampSquare, "LampSquare"),
         (Shape::LampSquarePane, "LampSquarePane"),
+    ]), (include_bytes!("../assets/scans/covers.glb"), &[
+        (Shape::CoverRound, "CoverRound"),
+        (Shape::CoverRoundSeam, "CoverRoundSeam"),
+        (Shape::CoverSquare, "CoverSquare"),
+        (Shape::CoverSquareSeam, "CoverSquareSeam"),
+        (Shape::Splint, "Splint"),
+        (Shape::Linen, "Linen"),
     ])],
     crate::belfry::FILES,
     crate::glass::FILES,

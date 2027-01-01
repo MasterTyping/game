@@ -140,12 +140,12 @@ fn euler([x, y, z]: [f32; 3]) -> Quat {
     Quat::from_euler(EulerRot::XYZ, x.to_radians(), y.to_radians(), z.to_radians())
 }
 
-fn spin(h: &mut Hands, bone: &str, turn: Quat) {
+pub fn spin(h: &mut Hands, bone: &str, turn: Quat) {
     let (x, y, z) = turn.to_euler(EulerRot::XYZ);
     h.turn(bone, x.to_degrees(), y.to_degrees(), z.to_degrees());
 }
 
-fn facing(h: &Hands, bone: &str) -> Quat {
+pub fn facing(h: &Hands, bone: &str) -> Quat {
     h.place(bone).to_scale_rotation_translation().1
 }
 
@@ -277,6 +277,40 @@ pub const STAND: Part = Part {
         Arm { wrist: &[k(0.0, -0.741, 1.519, -0.379), k(60.0, -0.708, 1.467, -0.306), k(120.0, -0.764, 1.539, -0.403), k(128.0, -0.734, 1.549, -0.379), k(142.0, -0.719, 1.468, -0.335), k(180.0, -0.741, 1.519, -0.379)], crook: &[k(0.0, 0.35, 0.9, 0.3)] },
     ],
 };
+
+/// 창턱에 걸터앉아 쉰다. 싸움이 끝난 뒤의 몸이라 줄도 기와도 쥐지 않는다. 앉는 데는 발바닥에서 `SILL` 위고, 뒤로 1.0은 비어 있어야 접은 날개가 든다.
+pub const PERCH: Part = Part {
+    body: &[
+        Turn("Hips", &[k(0.0, 4.0, 10.0, 0.0)]),
+        Turn("Spine", &[k(0.0, -7.0, 4.0, 2.0)]),
+        Turn("Chest", &[k(0.0, -9.0, 6.0, 2.0)]),
+        Turn("Neck", &[k(0.0, 4.0, 16.0, 0.0)]),
+        Turn("Head", &[k(0.0, 5.0, 24.0, 3.0)]),
+        Turn("FingL", &[k(0.0, 0.0, 0.0, 30.0)]),
+        Turn("FingR", &[k(0.0, 0.0, 0.0, -24.0)]),
+        // 꼬리는 창턱 안쪽으로 누워 돌고, 앞치마 끝은 무릎 밑으로 떨어진다.
+        Turn("Tail1", &[k(0.0, -38.0, 0.0, 0.0)]),
+        Turn("Tail3", &[k(0.0, 16.0, 0.0, 0.0)]),
+        Turn("HemR", &[k(0.0, -22.0, 0.0, 0.0)]),
+        Turn("HemL", &[k(0.0, -22.0, 0.0, 0.0)]),
+        Turn("EdgeR", &[k(0.0, -14.0, 0.0, 0.0)]),
+        Turn("EdgeL", &[k(0.0, -14.0, 0.0, 0.0)]),
+        Shift("Hips", &[k(0.0, 0.0, -0.66, 0.30)]),
+    ],
+    wings: &[k(0.0, 1.0, 1.0, 0.0)],
+    tail: &[k(0.0, 2.0, 9.0, 0.0)],
+    legs: [
+        Leg { ball: &[k(0.0, -0.16, 0.0, -0.42)], sole: &[k(0.0, 0.0, 0.0, 0.0)], knee: &[k(0.0, 0.18, 0.0, -1.0)] },
+        Leg { ball: &[k(0.0, 0.14, 0.0, -0.72)], sole: &[k(0.0, 14.0, 0.0, 0.0)], knee: &[k(0.0, -0.10, 0.0, -1.0)] },
+    ],
+    arms: [
+        Arm { wrist: &[k(0.0, 0.36, -0.16, -0.34)], crook: &[k(0.0, 0.3, 0.6, -0.8)] },
+        Arm { wrist: &[k(0.0, -0.62, -0.42, 0.34)], crook: &[k(0.0, 0.2, 0.3, -1.0)] },
+    ],
+};
+/// `PERCH`가 앉는 창턱의 높이(m).
+#[cfg(test)]
+pub const SILL: f32 = 0.98;
 
 /// 첫 던지기를 처음부터 다 한다. 22틱에 놓는다.
 pub const ENTER: Part = Part {

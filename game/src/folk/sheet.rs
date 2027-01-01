@@ -1,5 +1,6 @@
 //! 확인용 그림. 새 층의 날씨 아래 평평한 바닥에 한 사람씩 세워 찍고 한 장에 늘어놓는다.
 //!
+//! `--critters=Seogi:Sip`: 그 자세만 여덟 쪽에서.
 //! `--critters=Folk`: 네 사람을 줄마다, 앞, 옆, 뒤, 얼굴과 자세들을 칸마다. `--critters=Seogi`: 한 사람을 크게. `--shot=60,90`처럼 적으면 그 틱만큼 선 뒤의 그림을 한 장씩 남긴다.
 
 use glam::{Quat, Vec2, Vec3, Vec4};
@@ -21,12 +22,19 @@ type Shot = (Act, f32, bool, u32);
 
 /// `what`이 이 그림의 이름이면 찍는다.
 pub fn shoot(what: &str, ticks: &str) -> bool {
+    if let Some(only) = what.strip_prefix("Duo") {
+        super::scene::shoot(only.trim_start_matches(':'), ticks);
+        return true;
+    }
+    let (what, pose) = what.split_once(':').unwrap_or((what, ""));
     let cast: Vec<Who> = CAST.iter().map(|k| k.who).filter(|who| what == "Folk" || format!("{who:?}") == what).collect();
     if cast.is_empty() {
         return false;
     }
     let (cell, across) = if cast.len() > 1 { (320, 12) } else { (640, 4) };
-    let shots: [Shot; 12] = [
+    let asked = [Act::Look, Act::Kneel, Act::Measure, Act::Stamp, Act::Pull, Act::Sit, Act::Ladle, Act::Cup, Act::Sip, Act::Bind].into_iter().find(|a| format!("{a:?}") == pose);
+    let round = |act: Act| [0.0, 45.0, 90.0, 180.0, -90.0, -45.0].map(|turn| (act, turn, false, 0)).into_iter().chain([(act, 0.0, true, 0), (act, 50.0, true, 0)]).collect();
+    let shots: Vec<Shot> = asked.map(round).unwrap_or(vec![
         (Act::Rest, 0.0, false, 0),
         (Act::Rest, 90.0, false, 0),
         (Act::Rest, 180.0, false, 0),
@@ -39,10 +47,10 @@ pub fn shoot(what: &str, ticks: &str) -> bool {
         (Act::Offer, 25.0, false, 0),
         (Act::Bow, 60.0, false, 0),
         (Act::Kneel, 25.0, false, 0),
-    ];
+    ]);
     let mut renderer = Renderer::new(None, cell, cell, &crate::hud::pictures(), Graphics::default());
     let start = std::time::Instant::now();
-    renderer.fetch(std::array::from_fn(|n| cast.iter().any(|w| *w as usize == n)), true);
+    renderer.fetch(std::array::from_fn(|n| cast.iter().any(|w| *w != Who::Neosae && *w as usize == n)), true);
     println!("모형을 올리기까지 {:.2}초", start.elapsed().as_secs_f32());
     let level = Level::of(Place::Roof);
     for late in ticks.split(',').map(|t| t.parse::<u32>().expect("--shot에는 틱 번호를 적어 주세요")) {

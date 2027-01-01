@@ -3,11 +3,13 @@
 //! 자세 표는 `assets/folk/<사람>-<자세>.txt`다. 한 줄에 관절 하나를 `관절 x y z`(도)로 적고, `shift`는 엉덩이를, 이름 뒤의 `+`는 그 관절을 옮기는 거리(m)다.
 //! 모형은 부를 때만 올린다(`shapes::PACKS`). 뼈대와 자세는 `kit`이 한 번만 읽으므로, 당목과 볕뉘가 보스가 되어도 같은 것을 쓴다.
 
+pub mod duo;
+mod scene;
 pub mod sheet;
 
 use std::sync::OnceLock;
 
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use sim::castle::Place;
 use sim::folk::{Pose as Act, Stand, Who};
 use sim::{DT, World};
@@ -17,11 +19,11 @@ use crate::critters::step;
 use crate::fx;
 use crate::hall::Lamp;
 use crate::models::{hex, shadow};
-use crate::neosae_moves::bend;
+use crate::neosae_moves::{PERCH, act as strike, bend, facing, spin};
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
 use crate::well::supper::{Hold, hold};
-use crate::shapes::{BELFRY, GLASS, KEEP, LAMPS, PACKS, STEEPLE, Shape};
+use crate::shapes::{self, BELFRY, GLASS, KEEP, LAMPS, PACKS, STEEPLE, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
 struct Kin {
@@ -39,7 +41,7 @@ struct Kin {
     acts: &'static [(Act, &'static str)],
 }
 
-static CAST: [Kin; 5] = [
+static CAST: [Kin; 6] = [
     Kin {
         who: Who::Seogi,
         high: 0.5,
@@ -53,6 +55,8 @@ static CAST: [Kin; 5] = [
             (Act::Write, include_str!("../assets/folk/seogi-write.txt")),
             (Act::Offer, include_str!("../assets/folk/seogi-offer.txt")),
             (Act::Bow, include_str!("../assets/folk/seogi-bow.txt")),
+            (Act::Cup, include_str!("../assets/folk/seogi-cup.txt")),
+            (Act::Sip, include_str!("../assets/folk/seogi-sip.txt")),
         ],
     },
     Kin {
@@ -79,7 +83,7 @@ static CAST: [Kin; 5] = [
         lids: true,
         gaze: 0.45,
         sways: BYEOTNWI,
-        acts: &[(Act::Walk, include_str!("../assets/folk/byeotnwi-walk.txt")), (Act::Kneel, include_str!("../assets/folk/byeotnwi-kneel.txt")), (Act::Ladle, include_str!("../assets/folk/byeotnwi-ladle.txt"))],
+        acts: &[(Act::Walk, include_str!("../assets/folk/byeotnwi-walk.txt")), (Act::Kneel, include_str!("../assets/folk/byeotnwi-kneel.txt")), (Act::Ladle, include_str!("../assets/folk/byeotnwi-ladle.txt")), (Act::Bind, include_str!("../assets/folk/byeotnwi-bind.txt"))],
     },
     Kin {
         who: Who::Greng,
@@ -97,7 +101,14 @@ static CAST: [Kin; 5] = [
             (Act::Sit, include_str!("../assets/folk/greng-sit.txt")),
         ],
     },
+    // 걸터앉는 자세는 글이 아니라 싸우는 몸의 표(`neosae_moves::PERCH`)다.
+    Kin { who: Who::Neosae, high: 1.8, shade: 2.6, lids: false, gaze: 0.87, sways: crate::neosae_moves::SWAYS, acts: &[] },
 ];
+
+/// 사람의 모형과 그 도형들. 너새는 보스로 늘 올려 두는 묶음에 있어 `PACKS`에 없다.
+fn model(who: Who) -> (&'static [u8], Vec<Shape>) {
+    if who == Who::Neosae { (shapes::NEOSAE, crate::neosae::BODY.to_vec()) } else { (PACKS[who as usize][0].0, PACKS[who as usize][0].1.iter().map(|p| p.0).collect()) }
+}
 
 const SEOGI: &[Sway] = &[
     Sway { bone: "Tail1", tip: [0.01, -0.06, 0.05], stiff: 90.0, damp: 8.0, most: 9.0 },
@@ -217,16 +228,21 @@ pub struct Kit {
 pub fn kit(who: Who) -> &'static Kit {
     static KITS: [OnceLock<Kit>; CAST.len()] = [const { OnceLock::new() }; CAST.len()];
     KITS[who as usize].get_or_init(|| {
-        let bones = Bones::load(PACKS[who as usize][0].0, &format!("{who:?}"));
+        let bones = Bones::load(model(who).0, &format!("{who:?}"));
         let acts = CAST[who as usize].acts;
         let gait = acts.iter().find(|a| a.0 == Act::Walk).map(|(_, text)| [read(&bones, text, |name, by| (!strides(name)).then(|| (name.to_owned(), by))), read(&bones, text, |name, by| (!strides(name)).then(|| across(name, by)))]);
         // 말하는 동안의 턱은 `step`이 움직인다.
-        let acts = acts.iter().filter(|a| a.0 != Act::Walk).map(|&(act, text)| (act, read(&bones, text, |name, by| (act != Act::Talk || name != "Jaw").then(|| (name.to_owned(), by))))).collect();
+        let mut acts: Vec<_> = acts.iter().filter(|a| a.0 != Act::Walk).map(|&(act, text)| (act, read(&bones, text, |name, by| (act != Act::Talk || name != "Jaw").then(|| (name.to_owned(), by))))).collect();
+        if who == Who::Neosae {
+            let mut h = Hands { bones: &bones, pose: bones.rest(), rates: [0.0; 2] };
+            strike(&mut h, [0.0; 3], |_| (&PERCH, 0.0));
+            acts.push((Act::Sit, h.pose));
+        }
         Kit { bones, acts, gait }
     })
 }
 
-/// 자세 표를 읽는다. `keep`은 줄마다 관절과 값을 고치거나 버린다.
+/// 자세 표를 읽는다. `reachR`과 `reachL`은 앞의 줄들로 몸을 굽힌 뒤 그 손목을 모형의 자리로 뻗고, `palmR`과 `palmL`은 그 손을 모형의 축에서 돌려 놓는다. `keep`은 줄마다 관절과 값을 고치거나 버린다.
 pub fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(String, Vec3)>) -> Pose {
     let mut h = Hands { bones, pose: bones.rest(), rates: [0.0; 2] };
     for line in text.lines() {
@@ -234,6 +250,15 @@ pub fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(Stri
         let name = words.next().expect("관절의 이름");
         let by: Vec<f32> = words.map(|v| v.parse().expect("자세 표의 숫자")).collect();
         let Some((name, by)) = keep(name, Vec3::from_slice(&by)) else { continue };
+        if let Some(side) = name.strip_prefix("reach") {
+            arm(&mut h, side, by);
+            continue;
+        }
+        if let Some(side) = name.strip_prefix("palm") {
+            let turn = facing(&h, &format!("Fore{side}")).inverse() * Quat::from_euler(EulerRot::XYZ, by.x.to_radians(), by.y.to_radians(), by.z.to_radians());
+            spin(&mut h, &format!("Hand{side}"), turn);
+            continue;
+        }
         match name.strip_suffix('+') {
             Some(joint) => h.shift(joint, by.x, by.y, by.z),
             None if name == "shift" => h.shift("Hips", by.x, by.y, by.z),
@@ -241,6 +266,12 @@ pub fn read(bones: &Bones, text: &str, keep: impl Fn(&str, Vec3) -> Option<(Stri
         }
     }
     h.pose
+}
+
+/// `side`의 손목을 모형의 자리 `to`에 둔다. 팔꿈치는 아래로 처진다.
+fn arm(h: &mut Hands, side: &str, to: Vec3) {
+    let name = |stem: &str| format!("{stem}{side}");
+    bend(h, "Chest", [&name("Clav"), &name("Arm"), &name("Elbow"), &name("Fore")], &name("Hand"), to, Vec3::new(0.0, 1.0, -0.4), 1.0);
 }
 
 /// `walk`가 걸음마다 새로 놓는 것.
@@ -354,7 +385,7 @@ impl Actor {
         let left = around(self.now.yaw, yaw(s.facing));
         let heading = self.now.yaw + if far { left } else { (left * 0.25).clamp(-SPIN, SPIN) };
         if self.act != (s.pose, s.since) {
-            let long = if [s.pose, self.act.0].iter().any(|a| matches!(a, Act::Bow | Act::Kneel)) { SLOW } else { FADE };
+            let long = if [s.pose, self.act.0].iter().any(|a| matches!(a, Act::Bow | Act::Kneel | Act::Bind)) { SLOW } else { FADE };
             (self.act, self.from, self.fade) = ((s.pose, s.since), self.steady.clone(), (long, long));
         }
         if far {
@@ -377,7 +408,9 @@ impl Actor {
         h.turn("Chest", b * 0.4, 0.0, 0.0);
         h.turn("Head", -b * 0.4 + 1.5 * self.voice * (c * 2.1).sin(), 2.0 * self.voice * (c * 1.3).sin(), 0.0);
         // 음절과 낱말의 빠르기가 겹쳐 입이 고르게 뻐끔거리지 않는다.
-        h.turn("Jaw", -self.voice * (1.5 + 5.0 * (0.5 + 0.5 * (c * 17.0).sin()) * (0.5 + 0.5 * (c * 6.3 + 1.0).sin())), 0.0, 0.0);
+        if kin.who != Who::Neosae {
+            h.turn("Jaw", -self.voice * (1.5 + 5.0 * (0.5 + 0.5 * (c * 17.0).sin()) * (0.5 + 0.5 * (c * 6.3 + 1.0).sin())), 0.0, 0.0);
+        }
         if kin.lids {
             let shut = (1.0 - (c % 3.7 - 0.1).abs() / 0.1).clamp(0.0, 1.0);
             h.turn("LidR", -19.0 * shut, 0.0, 0.0);
@@ -395,10 +428,9 @@ impl Actor {
             h.turn("Spine", -11.0 * held.lean, 0.0, 0.0);
             h.turn("Chest", -6.0 * held.lean, 0.0, 0.0);
             for (side, hand) in ["R", "L"].into_iter().zip(held.hands) {
-                let (Some((at, much)), name) = (hand, |stem: &str| format!("{stem}{side}")) else { continue };
-                let wrist = h.place(&name("Hand")).w_axis.truncate();
-                // 팔꿈치는 아래로 처진다.
-                bend(&mut h, "Chest", [&name("Clav"), &name("Arm"), &name("Elbow"), &name("Fore")], &name("Hand"), wrist.lerp(root.inverse().transform_point3(at), much), Vec3::new(0.0, 1.0, -0.4), 1.0);
+                let Some((at, much)) = hand else { continue };
+                let wrist = h.place(&format!("Hand{side}")).w_axis.truncate();
+                arm(&mut h, side, wrist.lerp(root.inverse().transform_point3(at), much));
             }
         }
         let eyes = root.transform_point3(h.place("Head").w_axis.truncate());
@@ -439,11 +471,16 @@ impl Actor {
 
     /// `covered`면 볕뉘의 등에 덮개가 씌워져 있다.
     fn draw(&self, who: Who, s: &mut Stage, (t, covered): (f32, bool)) {
-        let shapes: Vec<Shape> = PACKS[who as usize][0].1.iter().map(|p| p.0).collect();
+        let shapes = model(who).1;
         let look = self.look(who, t);
-        // 국자를 든 손에는 자도 등도 없다.
-        let ladles = self.act.0 == Act::Ladle;
-        let shapes: Vec<Shape> = shapes.into_iter().filter(|s| !ladles || ![Shape::ByeotnwiStaff, Shape::ByeotnwiLamp, Shape::ByeotnwiRing].contains(s)).collect();
+        // 국자나 부목을 든 손에는 자도 등도 없고, 잔을 두 손으로 든 서기는 장부를 내려놓았다.
+        let ladles = matches!(self.act.0, Act::Ladle | Act::Bind);
+        let away: &[Shape] = match self.act.0 {
+            Act::Ladle | Act::Bind => &[Shape::ByeotnwiStaff, Shape::ByeotnwiLamp, Shape::ByeotnwiRing],
+            Act::Cup | Act::Sip => &[Shape::SeogiLedger],
+            _ => &[],
+        };
+        let shapes: Vec<Shape> = shapes.into_iter().filter(|s| !away.contains(s)).collect();
         look.coat(s, &shapes, Vec3::ONE, (PLAIN, DRY));
         if ladles {
             return;
@@ -489,7 +526,9 @@ impl Folk {
                 *slot = None;
                 continue;
             };
-            self.wanted[kin.who as usize] = true;
+            if kin.who != Who::Neosae {
+                self.wanted[kin.who as usize] = true;
+            }
             let faces = world.players.iter().flatten().filter(|p| p.active()).map(|p| p.pos + Vec3::Y * 0.45);
             let face = faces.min_by(|a, b| a.distance(s.feet).total_cmp(&b.distance(s.feet)));
             let speaking = s.pose == Act::Talk && world.talk.as_ref().is_none_or(|t| t.wait == 0 && !t.typed());
@@ -497,9 +536,13 @@ impl Folk {
         }
     }
 
+    fn ready(&self, who: Who) -> bool {
+        who == Who::Neosae || self.ready[who as usize]
+    }
+
     /// `who`가 `side`(`R`이나 `L`) 손으로 가는 것을 집는 자리.
     pub fn pinch(&self, who: Who, side: &str, t: f32) -> Option<Vec3> {
-        let a = self.actors[who as usize].as_ref().filter(|_| self.ready[who as usize])?;
+        let a = self.actors[who as usize].as_ref().filter(|_| self.ready(who))?;
         let (bones, look) = (&kit(who).bones, a.look(who, t));
         let rest = bones.place(&bones.rest());
         let at = |name: &str| { let n = bones.find(name); (look.model * look.skin[n]).transform_point3(rest[n].w_axis.truncate()) };
@@ -519,7 +562,7 @@ impl Folk {
 
     pub fn draw(&self, s: &mut Stage, world: &World, t: f32) {
         for (kin, actor) in CAST.iter().zip(&self.actors) {
-            if let Some(a) = actor.as_ref().filter(|_| self.ready[kin.who as usize]) {
+            if let Some(a) = actor.as_ref().filter(|_| self.ready(kin.who)) {
                 shadow(s.out, world, a.before.feet.lerp(a.now.feet, t) + Vec3::Y * kin.high, kin.shade);
                 let first = s.out.len();
                 a.draw(kin.who, s, (t, world.place() == Place::Well));
@@ -542,7 +585,7 @@ mod tests {
     use crate::render::Instance;
     use crate::shapes::{Meshes, pack, packed};
 
-    const ACTS: [Act; 8] = [Act::Rest, Act::Look, Act::Talk, Act::Walk, Act::Write, Act::Offer, Act::Bow, Act::Kneel];
+    const ACTS: [Act; 11] = [Act::Rest, Act::Look, Act::Talk, Act::Walk, Act::Write, Act::Offer, Act::Bow, Act::Kneel, Act::Cup, Act::Sip, Act::Bind];
 
     fn stand(who: Who, pose: Act, since: u32) -> Stand {
         Stand { who, feet: Vec3::ZERO, facing: Vec3::NEG_Z, pose, since }
@@ -565,19 +608,19 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_all, 49);
+        assert_eq!(read_all, 52);
     }
 
     /// 정점마다 (도형, 딛는 발의 뼈를 따르는지, 지금 자리).
     fn posed(meshes: &Meshes, who: Who, a: &Actor) -> Vec<(Shape, bool, Vec3)> {
         let look = a.look(who, 1.0);
         let names = &kit(who).bones.names;
-        PACKS[who as usize][0].1.iter().zip(&meshes.ranges).flat_map(|((shape, _), r)| {
+        model(who).1.into_iter().zip(&meshes.ranges).flat_map(|(shape, r)| {
             let look = &look;
             meshes.vertices[r.start as usize..r.end as usize].iter().map(move |v| {
                 let at: Vec3 = v.joints.iter().zip(v.weights).map(|(&j, w)| look.skin[usize::from(j)].transform_point3(v.position) * f32::from(w) / 255.0).sum();
                 let sole = v.joints.iter().zip(v.weights).all(|(&j, w)| w == 0 || names[usize::from(j)].starts_with("Foot") || names[usize::from(j)].starts_with("Toes"));
-                (*shape, sole, look.model.transform_point3(at))
+                (shape, sole, look.model.transform_point3(at))
             })
         }).collect()
     }
@@ -586,7 +629,7 @@ mod tests {
     #[test]
     fn feet_are_on_the_ground_in_every_pose() {
         let mut wrong = vec![];
-        for kin in &CAST {
+        for kin in CAST.iter().filter(|k| k.who != Who::Neosae) {
             let meshes = pack(kin.who as usize);
             let most = if kin.high > 1.0 { 0.06 } else { 0.03 };
             for act in ACTS {
@@ -611,6 +654,20 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// 너새는 두 발을 땅에 대고 `SILL` 높이에 걸터앉는다.
+    #[test]
+    fn neosae_sits_on_a_sill() {
+        let mut meshes = shapes::build();
+        meshes.ranges = model(Who::Neosae).1.iter().map(|s| meshes.ranges[*s as usize].clone()).collect();
+        let s = stand(Who::Neosae, Act::Sit, 0);
+        let mut a = Actor::new(&s);
+        (0..60).for_each(|_| a.step(&s, None, false, &|_, _| None));
+        let all = posed(&meshes, Who::Neosae, &a);
+        let low = |on: &dyn Fn(&(Shape, bool, Vec3)) -> bool| all.iter().filter(|v| on(v)).map(|v| v.2.y).fold(f32::MAX, f32::min);
+        let (feet, seat) = (low(&|v| v.1), low(&|v| v.0 == Shape::Neosae && v.2.x.abs() < 0.3 && (0.2..0.5).contains(&v.2.z) && v.2.y > 0.8));
+        assert!(feet.abs() < 0.06 && (seat - crate::neosae_moves::SILL).abs() < 0.06, "발 {feet}, 앉은 데 {seat}");
     }
 
     /// 걷는 다리는 늘어나지 않고, 디딘 발은 미끄러지지 않는다.
