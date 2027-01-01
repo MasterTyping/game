@@ -585,7 +585,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
 }
 
 /// 위의 두 계단의 가로대에 밧줄을 맨 각과 거기서 도르래를 단 팔까지의 높이, 그 밧줄이 모이는 높이. `well.py`의 `HUNG`과 같다.
-const HUNG: [[[f32; 2]; 4]; 2] = [[[148.0, 5.9], [118.0, 14.4], [76.0, 9.7], [30.0, 5.9]], [[150.0, 5.9], [94.0, 5.9], [72.0, 5.9], [38.0, 5.9]]];
+const HUNG: [[[f32; 2]; 4]; 2] = [[[148.0, 5.9], [118.0, 14.4], [76.0, 12.6], [30.0, 5.9]], [[150.0, 5.9], [94.0, 5.9], [72.0, 5.9], [38.0, 5.9]]];
 const KNOT: f32 = 5.0;
 
 /// 둘째 발코니의 계단 둘과 셋째 발코니의 계단 둘, 그것을 매단 밧줄. 벽에서 뻗은 팔의 도르래를 지나 벽을 타고 내려와, 덮개의 밧줄과 함께 그 층의 문 옆 말뚝에 매였다.
@@ -631,7 +631,8 @@ fn stairs(out: &mut Vec<Instance>, world: &World, t: f32) {
             wheel(out, ends[k], side * corner, 0.0, 0.30);
             let mut hung = HUNG[n];
             hung.sort_by(|p, q| (p[0] - corner).abs().total_cmp(&(q[0] - corner).abs()));
-            for [a, jib] in hung {
+            // 셋째 계단을 매달았던 줄은 다섯째 계단의 길을 가로지르므로, 그것을 놓을 때 걷었다.
+            for [a, jib] in hung.into_iter().take(if built && n == 0 { 0 } else { 4 }) {
                 let rise = (a - WIDE) / (LANDING - WIDE);
                 let foot = low + STOREY * if n == 0 { 1.0 - rise } else { rise };
                 let (a, high) = (side * a, foot + LIFT + jib - 0.55);
