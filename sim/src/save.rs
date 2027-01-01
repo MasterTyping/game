@@ -3,7 +3,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::{World, castle, chat, rooms};
+use crate::{World, castle, chat, rooms, summit};
 use crate::castle::{Place, Swap};
 use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
@@ -70,10 +70,8 @@ impl World {
         let (place, floor, away) = match self.finished {
             // 상점에서는 멈춰 있는 바깥 층을 저장한다.
             None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
-            Some(_) if self.place() == Place::Rooms => (Place::Garden, self.away.clone(), None),
-            Some(_) if self.place() == Place::Heart => (Place::Throne, None, None),
-            Some(_) if matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) => (Place::Well, None, None),
-            Some(_) => (Place::Hub, None, None),
+            Some(_) if self.place() == Place::Rooms => (self.place().next(), self.away.clone(), None),
+            Some(_) => (self.place().next(), None, None),
         };
         let mut heroes = self.heroes.clone();
         // 체력은 쉴 새 없이 바뀐다. 이어서 할 때는 가득 찬 채로 시작한다.
@@ -86,7 +84,10 @@ impl World {
         }
         // 지하실의 토막과 밥상의 밤은 끝까지 들어야 들은 것이다. 듣다 끄면 처음부터 다시 듣는다.
         let unheard = |s: Scene| matches!(s, Scene::Cellar(_) | Scene::Supper) && self.talk.as_ref().is_some_and(|t| t.scene == s);
-        let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told: self.told.iter().copied().filter(|s| !unheard(*s)).collect(), place, floor, away };
+        // 이름이 올라가는 동안 꺼도 끝까지 본 것과 같다.
+        let over = self.finished.is_some() && self.place() == Place::Summit;
+        let told = self.told.iter().copied().filter(|s| !unheard(*s) && !(over && summit::tale::fades(*s))).collect();
+        let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told, place, floor, away };
         Save { version: VERSION, tick: self.tick, progress }
     }
 

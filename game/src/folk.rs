@@ -21,7 +21,7 @@ use crate::neosae_moves::bend;
 use crate::puppet::{Bones, Hands, JUMP, Key, Look, Pose, SPIN, Stage, Sway, around, k, sample, trail, yaw};
 use crate::render::{DRY, PLAIN};
 use crate::well::supper::{Hold, hold};
-use crate::shapes::{BELFRY, GLASS, KEEP, LAMPS, PACKS, STEEPLE, Shape};
+use crate::shapes::{BELFRY, GLASS, KEEP, LAMPS, PACKS, STEEPLE, SUMMIT, Shape};
 
 /// 사람마다 다른 것. 차례는 `Who`와 같다.
 struct Kin {
@@ -475,14 +475,15 @@ impl Folk {
             self.wanted[Who::Seogi as usize] = world.place().remade();
             self.wanted[LAMPS] = world.place().remade();
             self.wanted[BELFRY] = world.place() == Place::Belfry;
-            self.wanted[GLASS] = matches!(world.place(), Place::Glass | Place::Keep | Place::Steeple);
+            self.wanted[GLASS] = matches!(world.place(), Place::Glass | Place::Keep | Place::Steeple | Place::Summit);
             // 첨탑의 싸움에서는 그렝이의 턱이 솟는다.
-            self.wanted[KEEP] = matches!(world.place(), Place::Keep | Place::Steeple);
-            self.wanted[STEEPLE] = world.place() == Place::Steeple;
+            self.wanted[KEEP] = matches!(world.place(), Place::Keep | Place::Steeple | Place::Summit);
+            self.wanted[STEEPLE] = matches!(world.place(), Place::Steeple | Place::Summit);
+            self.wanted[SUMMIT] = world.place() == Place::Summit;
             // 당목은 종탑의 보스이고, 숙소의 놋쇠도 그 몸이다. 첨탑에서는 볕뉘가 그의 망치와 그렝이의 곱자를 든다.
             self.wanted[Who::Dangmok as usize] = matches!(world.place(), Place::Belfry | Place::Steeple) || world.place() == Place::Well && world.party.cleared.contains(&Place::Belfry);
-            self.wanted[Who::Greng as usize] = matches!(world.place(), Place::Keep | Place::Steeple) || world.place() == Place::Well && world.party.cleared.contains(&Place::Keep);
-            self.wanted[Who::Byeotnwi as usize] = world.place() == Place::Steeple || world.place() == Place::Well && world.party.cleared.contains(&Place::Steeple);
+            self.wanted[Who::Greng as usize] = matches!(world.place(), Place::Keep | Place::Steeple | Place::Summit) || world.place() == Place::Well && world.party.cleared.contains(&Place::Keep);
+            self.wanted[Who::Byeotnwi as usize] = matches!(world.place(), Place::Steeple | Place::Summit) || world.place() == Place::Well && world.party.cleared.contains(&Place::Steeple);
         }
         for (kin, slot) in CAST.iter().zip(&mut self.actors) {
             let Some(s) = world.folk.iter().find(|s| s.who == kin.who) else {

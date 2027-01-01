@@ -73,7 +73,7 @@ pub static NIGHT: Weather = Weather {
     crest: [0.014, 0.018, 0.026],
     glow: [0.0; 3],
     disc: [0.0; 4],
-    rim: [0.40, 0.50, 0.64],
+    rim: [0.40, 0.50, 0.64, 1.0],
     stars: 0.0,
     cover: 0.95,
     wind: 1.2,

@@ -49,6 +49,7 @@ mod shapes;
 mod shops;
 mod sound;
 mod steeple;
+mod summit;
 mod spells;
 mod theatre;
 mod thief;
@@ -672,7 +673,7 @@ impl App {
 
     /// 층이 바뀐 뒤 배경과 동작과 옷을 새로 맞춘다.
     fn arrive(&mut self) {
-        (self.place, self.room) = (self.world.place(), self.world.room());
+        (self.place, self.room) = (self.world.place(), summit::shown(&self.world));
         self.furnish();
         self.punch.clear();
         self.critters.clear();
@@ -739,12 +740,12 @@ impl App {
                 _ => self.set(choice, by),
             }
         }
-        let cut = self.world.place() != self.place || self.world.room() != self.room || self.staged(1.0).is_some() != staged && self.world.cuts();
+        let cut = self.world.place() != self.place || summit::shown(&self.world) != self.room || self.staged(1.0).is_some() != staged && self.world.cuts();
         if self.world.place() != self.place {
             self.arrive();
         }
-        if self.world.room() != self.room {
-            self.room = self.world.room();
+        if summit::shown(&self.world) != self.room {
+            self.room = summit::shown(&self.world);
             self.punch.clear();
             self.furnish();
             self.last = Instant::now();
@@ -847,13 +848,13 @@ impl App {
     fn staged(&self, t: f32) -> Option<Pose> {
         // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
         if self.rescued() {
-            return Some(heart::ENDING_VIEW);
+            return Some(if self.world.place() == Place::Summit { summit::ending() } else { heart::ENDING_VIEW });
         }
         self.world.cinema(t)
     }
 
     fn rescued(&self) -> bool {
-        self.world.finished.is_some() && self.world.place() == Place::Throne
+        self.world.finished.is_some() && self.world.place().last()
     }
 
     /// 화면을 나누는 선과 이야기의 화면을 한 틱 옮긴다. `cut`이면 어두운 사이라 곧바로 바꾼다.
@@ -881,7 +882,9 @@ impl App {
         let loud = |level: i32| (level as f32 / settings::STEPS as f32).powi(2);
         sound.volume(loud(self.settings.music), loud(self.settings.effects));
         // 볕뉘의 등이 바닥에 구르는 동안에는 곡이 끊겨 바람과 구르는 소리만 남는다.
-        sound.music(Some(track(&self.world)).filter(|_| !byeotnwi::hush(&self.world)), byeotnwi::tools(&self.world));
+        // 꼭대기에는 바람과 밧줄 소리뿐이다. 곡은 이름이 올라갈 때 돌아온다.
+        let still = byeotnwi::hush(&self.world) || self.world.place() == Place::Summit && self.world.finished.is_none();
+        sound.music(Some(track(&self.world)).filter(|_| !still), byeotnwi::tools(&self.world));
         // 종탑의 종은 모두 입이 묶였다. 첫 종소리는 당목이 종 기둥에 박힐 때 난다.
         let dumb = self.world.place() == Place::Belfry && !self.world.level.floor.as_ref().is_some_and(|f| f.belfry.rung);
         effects(before, &self.world).into_iter().for_each(|effect| sound.play(if dumb { sound::dull(effect) } else { effect }));
@@ -926,7 +929,7 @@ impl App {
         let mut instances = self.scenery.clone();
         let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.folk, &self.links, &self.lanterns), (&self.held, idle));
         instances.extend(actors);
-        if self.rescued() {
+        if self.rescued() && self.world.place() == Place::Throne {
             // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
             let glad = self.world.talk.as_ref().is_none_or(|t| matches!(t.line().mood, Mood::Happy | Mood::Sly | Mood::Eased));
             heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32(), glad);
@@ -942,7 +945,7 @@ impl App {
         lamps.extend(belfry::scale::lights(&self.world, t));
         lamps.extend(belfry::lodge::lights(&self.world));
         if self.folk.ready[shapes::LAMPS] {
-            lamps.extend(lantern::lights(&self.lanterns, t, self.world.lamp()));
+            lamps.extend(lantern::lights(&self.lanterns, t, &self.world));
         }
         // 반투명한 것은 순서를 지켜 맨 뒤에, 나머지는 도형끼리 모아서 그린다.
         instances.sort_by_key(Instance::order);
@@ -971,12 +974,13 @@ impl App {
         glass::mood(&self.world, t, &mut mood, &mut lamps);
         keep::mood(&self.world, t, &mut mood, &mut lamps);
         steeple::mood(&self.world, t, &mut mood, &mut lamps);
-        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, self.world.room(), self.settings.calm), mood, lamps }
+        summit::mood(&self.world, t, &mut mood, &mut lamps);
+        Frame { veil, under, views, heroes, instances, bones, ui: ui.quads, time, sky: models::sky(&self.world.level, summit::shown(&self.world), self.settings.calm), mood, lamps }
     }
 
     /// 지금 방의 배경과 빛을 새로 만든다.
     fn furnish(&mut self) {
-        let room = self.world.room();
+        let room = summit::shown(&self.world);
         self.scenery = models::scenery(&self.world.level, room);
         self.world.clutter = models::clutter(&self.scenery);
         self.mood = hall::mood(&self.world.level, room);
@@ -1362,7 +1366,7 @@ fn track(world: &World) -> Track {
     let fighting = world.level.floor.as_ref().is_some_and(|f| f.fighting().is_some());
     match world.place() {
         _ if world.players.iter().all(Option::is_none) => Track::Title,
-        Place::Throne if world.finished.is_some() => Track::Ending,
+        Place::Throne | Place::Summit if world.finished.is_some() => Track::Ending,
         Place::Heart | Place::Throne if fighting => Track::Finale,
         // 첫 종이 울린 뒤로는 음악에도 종이 든다. 주제가 종과 함께 돌아오는 곡이다.
         Place::Belfry if fighting && world.level.floor.as_ref().is_some_and(|f| f.belfry.rung) => Track::Finale,
@@ -1372,7 +1376,7 @@ fn track(world: &World) -> Track {
         Place::Clock => Track::Clock,
         Place::Glass if world.room() != Some(sim::glass::STAGE) => Track::Garden,
         Place::Crystal | Place::Glass => Track::Crystal,
-        Place::Heart | Place::Throne | Place::Keep | Place::Steeple => Track::Heart,
+        Place::Heart | Place::Throne | Place::Keep | Place::Steeple | Place::Summit => Track::Heart,
     }
 }
 
@@ -1544,7 +1548,7 @@ fn level() -> Level {
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {
@@ -1597,6 +1601,13 @@ fn main() {
         && !world.start_in(room)
     {
         eprintln!("{room}번 방에는 이정표가 없어 층의 처음부터 시작합니다");
+    }
+    if world.place() == Place::Summit {
+        // 다섯 잎을 얻고 돌을 놓은 다음의 일이다.
+        sim::summit::climb(&mut world);
+        if room == Some(sim::summit::DOWN) {
+            sim::summit::set(&mut world);
+        }
     }
     let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked("--place=").is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     // 확인용. `--menu=1`: 시작 화면의 설정, `--menu=2`: 그래픽을, `--menu=3`: 컨트롤러 화면을 연 채로 시작한다.

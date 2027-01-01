@@ -30,8 +30,8 @@ pub struct Weather {
     pub glow: [f32; 3],
     /// 해나 달의 얼굴. w가 0이면 구름에 가려 없고, 1이면 해, 2면 얼룩이 있는 달이다.
     pub disc: [f32; 4],
-    /// 검은 옷이 어두운 배경에서 떨어져 보이게 사람의 윤곽에 두르는 빛.
-    pub rim: [f32; 3],
+    /// 검은 옷이 어두운 배경에서 떨어져 보이게 사람의 윤곽에 두르는 빛. 넷째는 멀리 있는 사람에게 저마다의 빛깔을 두르는 세기다.
+    pub rim: [f32; 4],
     pub stars: f32,
     /// 구름이 덮은 정도. 0은 맑음, 1은 온통이다.
     pub cover: f32,
@@ -54,7 +54,7 @@ pub static DUSK: Weather = Weather {
     crest: [0.66, 0.57, 0.52],
     glow: [0.42, 0.23, 0.08],
     disc: [0.98, 0.80, 0.56, 1.0],
-    rim: [0.42, 0.38, 0.36],
+    rim: [0.42, 0.38, 0.36, 1.0],
     stars: 0.0,
     cover: 0.46,
     wind: 1.0,
@@ -73,7 +73,7 @@ pub static WELL: Weather = Weather {
     crest: [0.58, 0.38, 0.27],
     glow: [0.42, 0.23, 0.08],
     disc: [0.98, 0.80, 0.56, 1.0],
-    rim: [0.30, 0.27, 0.25],
+    rim: [0.30, 0.27, 0.25, 1.0],
     stars: 0.0,
     cover: 0.58,
     wind: 1.0,
@@ -92,7 +92,7 @@ pub static FOG: Weather = Weather {
     crest: [0.67, 0.69, 0.70],
     glow: [0.10, 0.095, 0.080],
     disc: [0.0; 4],
-    rim: [0.30, 0.33, 0.36],
+    rim: [0.30, 0.33, 0.36, 1.0],
     stars: 0.0,
     cover: 0.85,
     wind: 0.35,
@@ -111,7 +111,7 @@ pub static MOON: Weather = Weather {
     crest: [0.200, 0.265, 0.360],
     glow: [0.10, 0.14, 0.20],
     disc: [0.95, 0.98, 1.0, 2.0],
-    rim: [0.34, 0.46, 0.66],
+    rim: [0.34, 0.46, 0.66, 1.0],
     stars: 1.0,
     cover: 0.22,
     wind: 0.6,
@@ -130,7 +130,7 @@ pub static STORM: Weather = Weather {
     crest: [0.165, 0.198, 0.245],
     glow: [0.02, 0.03, 0.04],
     disc: [0.0; 4],
-    rim: [0.40, 0.50, 0.64],
+    rim: [0.40, 0.50, 0.64, 1.0],
     stars: 0.0,
     cover: 0.92,
     wind: 1.65,
@@ -149,7 +149,7 @@ pub static DAWN: Weather = Weather {
     crest: [0.80, 0.52, 0.42],
     glow: [0.62, 0.30, 0.10],
     disc: [1.0, 0.80, 0.52, 1.0],
-    rim: [0.46, 0.38, 0.40],
+    rim: [0.46, 0.38, 0.40, 1.0],
     stars: 0.0,
     cover: 0.62,
     wind: 0.8,
@@ -168,7 +168,7 @@ pub static CLEAR: Weather = Weather {
     crest: [0.95, 0.95, 0.94],
     glow: [0.22, 0.19, 0.12],
     disc: [1.0, 0.97, 0.88, 1.0],
-    rim: [0.30, 0.34, 0.40],
+    rim: [0.30, 0.34, 0.40, 0.3],
     stars: 0.0,
     cover: 0.24,
     wind: 0.7,
@@ -194,6 +194,7 @@ pub fn of(place: Place) -> Option<&'static Weather> {
         Place::Glass => &MOON,
         Place::Keep => &STORM,
         Place::Steeple => &DAWN,
+        Place::Summit => &CLEAR,
         _ => return None,
     };
     Some(ASKED.unwrap_or(own))
@@ -225,7 +226,7 @@ impl Weather {
             v(self.crest, 1.0, self.rain),
             v(self.glow, 0.0, flash),
             self.disc.into(),
-            v(self.rim, 1.0, 0.0),
+            self.rim.into(),
         ]
     }
 }
@@ -287,10 +288,10 @@ mod tests {
             assert!((0.0..=GALE).contains(&w.wind) && (0.0..=1.0).contains(&w.cover) && (0.0..=1.0).contains(&w.rain), "{name}");
             assert!(w.sun[1] > 0.1 && w.far > 0.0 && w.tone.density < 0.05, "{name}");
             // 검은 옷이 묻히지 않게 어느 날씨에도 윤곽의 빛이 있다.
-            assert!(w.rim.iter().sum::<f32>() > 0.8, "{name}");
+            assert!(w.rim[..3].iter().sum::<f32>() > 0.8, "{name}");
         }
         assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Rooms, Place::Shop, Place::Throne].into_iter().all(|p| of(p).is_none()));
-        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG) && of(Place::Glass) == Some(&MOON) && of(Place::Keep) == Some(&STORM) && of(Place::Steeple) == Some(&DAWN));
+        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG) && of(Place::Glass) == Some(&MOON) && of(Place::Keep) == Some(&STORM) && of(Place::Steeple) == Some(&DAWN) && of(Place::Summit) == Some(&CLEAR));
     }
 
     #[test]

@@ -30,6 +30,7 @@ mod solo;
 pub mod spell;
 pub mod steeple;
 pub mod story;
+pub mod summit;
 pub mod tale;
 pub mod tips;
 pub mod turn;
@@ -805,6 +806,8 @@ pub struct World {
     /// 지금 장면에 나와 있는 식구들.
     pub folk: Vec<folk::Stand>,
     told: Vec<Scene>,
+    /// 놀이가 멈췄다 막 돌아왔다. 그동안 뗀 손은 뗀 것이 아니다(`summit::hoist`).
+    stalled: bool,
     /// 정원과 새 방 가운데 지금 있지 않은 쪽의 상태. 새 방에 있는데 없으면 시험 방이다.
     away: Option<save::Floor>,
     /// 그쪽에서 보낸 틱. 층의 시간처럼 저장하지 않는다.
@@ -851,6 +854,7 @@ impl World {
             story: false,
             folk: vec![],
             told: vec![],
+            stalled: false,
             away: None,
             away_time: 0,
         }
@@ -947,9 +951,10 @@ impl World {
             Place::Glass => glass::ahead(self.level.floor_mut(), p.pos),
             Place::Keep => keep::ahead(self.level.floor_mut(), p.pos),
             Place::Steeple => steeple::ahead(self.level.floor_mut(), p.pos),
+            Place::Summit => summit::ahead(&self.level, p.pos),
             _ => self.level.view(s),
         };
-        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) {
+        if matches!(self.place(), Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) {
             p.facing = ahead;
         }
         self.cameras[i] = Camera::new(p.pos, ahead);
@@ -1155,7 +1160,7 @@ impl World {
         if let Some(time) = self.finished
             && self.level.floor.is_some()
         {
-            let wait = if self.place() == Place::Throne { ENDING_TICKS } else { LEAVE_TICKS };
+            let wait = match self.place() { Place::Throne => ENDING_TICKS, Place::Summit => summit::CREDITS, _ => LEAVE_TICKS };
             if self.talk.is_none() && self.tick - self.entered > time + wait {
                 if self.trial() {
                     // 시험 방은 배운 것과 센 것까지 지우고 처음부터 다시 한다.
@@ -1163,15 +1168,12 @@ impl World {
                     (self.falls, self.faints, self.kills) = (0, 0, 0);
                     self.enter(Place::Rooms);
                 } else {
-                    let next = match self.place() {
-                        Place::Rooms => Place::Garden,
-                        // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
-                        Place::Heart => Place::Throne,
-                        Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple => Place::Well,
-                        _ => Place::Hub,
-                    };
+                    if self.place() == Place::Summit {
+                        // 다시 오르면 처음부터 다시 묻고 답한다.
+                        self.told.retain(|s| !summit::tale::fades(*s));
+                    }
                     let end = self.level.length() - 1.0;
-                    self.go(Way::Floor(next), self.level.at(end), -self.level.dir(end));
+                    self.go(Way::Floor(self.place().next()), self.level.at(end), -self.level.dir(end));
                 }
                 return;
             }
@@ -1266,6 +1268,10 @@ impl World {
 
     /// 새 방에서는 정원으로 돌아간다. 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
     pub fn can_go_home(&self) -> bool {
+        // 돌을 놓고 나면 걸어 내려올 길뿐이다.
+        if self.place() == Place::Summit {
+            return !self.level.group_on(summit::SET, self.tick);
+        }
         // 새로 짓는 층은 옛 정원을 끝냈는지와 상관없이 우물 마당으로 돌아간다.
         matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
@@ -1331,11 +1337,8 @@ impl World {
             }
         }
         if home && self.can_go_home() {
-            let home = match self.place() {
-                Place::Rooms => Place::Garden,
-                Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple => Place::Well,
-                _ => Place::Hub,
-            };
+            // 심장에서 그만두면 옥좌가 아니라 안뜰이다.
+            let home = if self.place() == Place::Heart { Place::Hub } else { self.place().next() };
             // 문 없이 떠나므로 걸어갈 자리도 없다.
             self.go(Way::Floor(home), Vec3::INFINITY, Vec3::Z);
             self.menu = None;
@@ -1391,6 +1394,7 @@ impl World {
 
     /// 멈춘 동안 누른 버튼이 끝나자마자 점프나 공격이 되지 않게 한다.
     fn hold(&mut self, inputs: [Input; 2]) {
+        self.stalled = true;
         for (p, input) in self.players.iter_mut().zip(inputs) {
             let Some(p) = p else { continue };
             p.held = input;
@@ -1474,7 +1478,7 @@ impl World {
             let pos = p.pos;
             let hero = &mut self.heroes[i];
             // 안뜰과 상점에서는 쉬어 갈 수 있고, 보스전에서는 서두르지 않아도 된다.
-            let calm = |f: &castle::Floor| matches!(f.place, Place::Hub | Place::Shop | Place::Well) || f.fighting().is_some();
+            let calm = |f: &castle::Floor| matches!(f.place, Place::Hub | Place::Shop | Place::Well | Place::Summit) || f.fighting().is_some();
             let resting = self.finished.is_some() || self.level.floor.as_ref().is_some_and(calm);
             if self.drain && !resting {
                 hero.hp -= drain * DT;
@@ -1657,7 +1661,14 @@ impl World {
         }
         let input = self.spar(i, input);
         self.step_morph(i);
+        // 꼭대기의 계단은 나란히 걸어 내려온다. 뛰지도 구르지도 않는다.
+        let pace = summit::pace(self, i);
+        let input = pace.map_or(input, |by| Input { stick: input.stick.clamp_length_max(1.0) * by, jump: false, roll: false, dash: false, ..input });
         let Some(p) = &mut self.players[i] else { return };
+        if let Some(by) = pace {
+            // 내리막이 미는 만큼 빨라지지 않는다.
+            p.vel = p.vel.with_y(0.0).clamp_length_max(RUN_SPEED * by).with_y(p.vel.y);
+        }
         p.grind = None;
 
         let pressed = input.jump && !p.held.jump;
@@ -2057,7 +2068,7 @@ impl World {
         } else if place == Place::Glass {
             // 사람들이 움직인 다음이라야, 말을 꺼내며 세운 사람이 같은 틱에 도로 뛰지 않는다.
             glass::tale::step(self);
-        } else if place != Place::Rooms || !self.can(Skill::DoubleJump) {
+        } else if place != Place::Summit && (place != Place::Rooms || !self.can(Skill::DoubleJump)) {
             self.tell(match place {
                 Place::Garden => Scene::Start,
                 _ => Scene::Enter(place),

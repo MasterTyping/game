@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, glass, heart, keep, rooms, steeple, tale, throne};
+use crate::{chat, clock, crystal, glass, heart, keep, rooms, steeple, summit, tale, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
@@ -88,6 +88,8 @@ pub enum Scene {
     Cellar(u8),
     /// 4층을 이기고 돌아온 마당의 밥상.
     Supper,
+    /// 꼭대기의 두 줄 앞에서 서로에게 하는 부탁. 둘일 때, 혼자 1P일 때, 혼자 2P일 때의 번호다.
+    Ask(u8),
 }
 
 /// 글자 하나가 나타나는 틱.
@@ -136,7 +138,7 @@ pub(crate) const fn ease(who: Speaker, text: &'static str) -> Line {
 impl Scene {
     /// 혼자여도 짝이 등의 그림자로 나와 말하는지. 새 층의 대사는 둘의 것 한 벌뿐이다.
     pub fn both(self) -> bool {
-        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Enter(Place::Steeple) | Scene::Boss(Place::Steeple) | Scene::Won(Place::Steeple) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry | Place::Glass) | Scene::Won(Place::Belfry | Place::Glass) | Scene::Enter(Place::Glass) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _) | Scene::Chat(Speaker::Boss(Place::Crystal), chat::GUEST..))
+        matches!(self, Scene::Enter(Place::Roof) | Scene::Boss(Place::Roof) | Scene::Won(Place::Roof) | Scene::Enter(Place::Keep) | Scene::Boss(Place::Keep) | Scene::Won(Place::Keep) | Scene::Enter(Place::Steeple) | Scene::Boss(Place::Steeple) | Scene::Won(Place::Steeple) | Scene::Enter(Place::Summit) | Scene::Ask(_) | Scene::Cellar(_) | Scene::Supper | Scene::Boss(Place::Belfry | Place::Glass) | Scene::Won(Place::Belfry | Place::Glass) | Scene::Enter(Place::Glass) | Scene::Sight(..) | Scene::Chat(Speaker::Boss(Place::Roof | Place::Belfry), _) | Scene::Chat(Speaker::Boss(Place::Crystal), chat::GUEST..))
     }
 
     /// 이 장면에서 말하는, 플레이어가 아닌 이들.
@@ -231,6 +233,7 @@ impl Scene {
                 Place::Glass => glass::tale::ENTER,
                 Place::Keep => keep::tale::ENTER,
                 Place::Steeple => steeple::tale::ENTER,
+                Place::Summit => summit::tale::ENTER,
                 _ => &[],
             },
             Scene::Boss(place) => match place {
@@ -267,6 +270,8 @@ impl Scene {
             Scene::Sight(Place::Glass, n) => glass::tale::SIGHTS[n],
             Scene::Sight(Place::Keep, n) => keep::tale::SIGHTS[n],
             Scene::Sight(Place::Steeple, n) => steeple::tale::SIGHTS[n],
+            Scene::Sight(Place::Summit, n) => summit::tale::SIGHTS[n],
+            Scene::Ask(n) => summit::tale::ASKS[n as usize],
             Scene::Sight(_, n) => tale::SIGHTS[n],
             Scene::Cellar(n) => keep::tale::CELLARS[n as usize],
             Scene::Supper => keep::supper::SUPPER,

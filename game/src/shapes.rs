@@ -2000,6 +2000,52 @@ pub enum Shape {
     SteSteps,
     SteTurret,
     SteNet,
+    // 남탑 꼭대기의 모형. 차례가 `summit::FILES`와 같아야 하니 저마다 제 줄 바로 밑에만 더한다.
+    // summit/ramp.rs
+    SumWall0,
+    SumWall1,
+    SumWall2,
+    SumWall3,
+    SumLedge,
+    SumBay,
+    SumWay0,
+    SumWay1,
+    SumWay2,
+    SumBroken0,
+    SumBroken1,
+    SumBroken2,
+    SumStub0,
+    SumStub1,
+    SumStub2,
+    SumShed,
+    SumCage,
+    // summit/crane.rs
+    SumRib,
+    SumRing,
+    SumCentre,
+    SumStrut,
+    SumDeck,
+    SumHead,
+    SumMast,
+    SumArm,
+    SumWinch,
+    SumPawl,
+    SumWeight,
+    SumStone,
+    SumBasket,
+    SumLeaf,
+    // summit/stair.rs
+    SumStep0,
+    SumStep1,
+    SumBay0,
+    SumBay1,
+    SumBay2,
+    SumSlit,
+    SumDome,
+    SumDoor,
+    SumPack,
+    SumCup,
+    SumNet,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
@@ -2086,7 +2132,7 @@ pub const ARI: &[u8] = include_bytes!("../assets/ari.glb");
 pub const NEOSAE: &[u8] = include_bytes!("../assets/neosae.glb");
 /// 부를 때만 따로 올리는 묶음. 앞의 다섯은 `sim::folk::Who`의 차례고, 그다음은 허리등과 층마다의 벌이다. 안에서는 `Shape`의 차례와 같다.
 type Files = &'static [(&'static [u8], &'static [(Shape, &'static str)])];
-pub static PACKS: [Files; 10] = [
+pub static PACKS: [Files; 11] = [
     &[(include_bytes!("../assets/seogi.glb"), &[
         (Shape::SeogiHead, "SeogiHead"),
         (Shape::Seogi, "Seogi"),
@@ -2139,6 +2185,7 @@ pub static PACKS: [Files; 10] = [
     crate::glass::FILES,
     crate::keep::FILES,
     crate::steeple::FILES,
+    crate::summit::FILES,
 ];
 /// `PACKS`에서 허리등의 자리.
 pub const LAMPS: usize = 5;
@@ -2150,6 +2197,8 @@ pub const GLASS: usize = 7;
 pub const KEEP: usize = 8;
 /// `PACKS`에서 첨탑의 자리.
 pub const STEEPLE: usize = 9;
+/// `PACKS`에서 남탑 꼭대기의 자리.
+pub const SUMMIT: usize = 10;
 /// 늘 올려 두는 도형의 수. 뒤의 것은 모두 `PACKS`에 있다.
 pub const COMMON: usize = Shape::SeogiHead as usize;
 
