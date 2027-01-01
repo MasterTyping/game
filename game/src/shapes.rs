@@ -1889,6 +1889,31 @@ pub enum Shape {
     // 등의 방: `ste_hush.py`
     // 바깥 나선: `ste_wind.py`
     // 무대: `ste_stage.py`
+    SteCourt,
+    SteTower0,
+    SteTower1,
+    SteTower2,
+    SteSpire0,
+    SteSpire1,
+    SteSpire2,
+    SteSpire3,
+    SteSpireGlass,
+    SteRib,
+    SteLand0,
+    SteLand1,
+    SteLand2,
+    SteStore0,
+    SteStore1,
+    SteStore2,
+    SteSpan0,
+    SteSpan1,
+    SteRoof,
+    SteWing,
+    SteWingHatch,
+    SteLid,
+    SteSteps,
+    SteTurret,
+    SteNet,
 }
 
 /// 앞에서만 보이는 벽과 천장. `ROOF`는 그 가운데 천장이다.
