@@ -26,7 +26,7 @@ use crate::roof::{FLAME, RIDGES, put};
 use crate::shapes::Shape::{self, *};
 use crate::sound::Note;
 use crate::works::Works;
-use crate::{fx, throne, worn};
+use crate::{byeotnwi, fx, throne, worn};
 
 const KIT: &[(Shape, &str)] = &[
     (SteWall0, "SteWall0"),
@@ -68,7 +68,7 @@ static SOUNDS: [Sound; CUES] = {
     }
     n = 0;
     while n < 8 {
-        (all[56 + n], all[64 + n], all[72 + n]) = (hush::SOUNDS[n], stage::SOUNDS[n], stage::DUEL[n]);
+        (all[56 + n], all[64 + n], all[72 + n]) = (hush::SOUNDS[n], stage::SOUNDS[n], byeotnwi::SOUNDS[n]);
         n += 1;
     }
     all
@@ -80,7 +80,7 @@ fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
         5..=40 => stair::cue(out, at, n - 5, age, seed),
         56..=63 => hush::cue(out, at, n - 56, age, seed),
         64..=71 => stage::cue(out, at, n - 64, age, seed),
-        72..=79 => stage::struck(out, at, n - 72, age, seed),
+        72..=79 => byeotnwi::cue(out, at, n - 72, age, seed),
         _ => {}
     }
 }

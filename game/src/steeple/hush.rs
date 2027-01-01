@@ -41,7 +41,7 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
     }
     for s in STAIRS {
         let rot = Quat::from_rotation_y(east(s).to_radians());
-        for pair in RISE.windows(2).chain([&[RISE[3], (LEDGE[0], 0.0)][..]]) {
+        for pair in RISE[1..].windows(2) {
             let [a, b] = [pair[0], pair[1]];
             // 한 단이 한 뼘 남짓이다.
             let steps = ((b.1 - a.1) / 0.27).ceil().max(1.0) as usize;
@@ -49,6 +49,11 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
                 let part = (k as f32 + 0.5) / steps as f32;
                 slab(out, spot(HUSH, a.0 + (b.0 - a.0) * part, east(s), a.1 + (b.1 - a.1) * part), rot, [(b.0 - a.0) / steps as f32 + 0.05, HALF * 2.0]);
             }
+        }
+        // 디딤널의 두 끝을 문 옆판과, 그 가운데를 바닥에서 받친 기둥.
+        for side in [-HALF, HALF].map(|by| rot * Vec3::Z * by) {
+            beam(out, spot(HUSH, RISE[1].0 + 0.1, east(s), LOW - 0.1) + side, spot(HUSH, LEDGE[0] + 0.2, east(s), -0.12) + side, 1.5);
+            beam(out, spot(HUSH, 15.4, east(s), LOW) + side, spot(HUSH, 15.4, east(s), -1.1) + side, 0.8);
         }
     }
     // 천장: 가운데의 구멍으로 모이는 서까래.

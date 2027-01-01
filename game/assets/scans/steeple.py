@@ -103,7 +103,7 @@ def done(m, seed, low=-1):
 def wall(kind):
     """벽 한 칸. 0 회칠이 거의 남은 데와 빗줄기 자국, 1 회칠이 크게 떨어져 욋가지가 드러난 데, 2 막돌이 드러나고 들보 구멍에서 녹물이 흐른 데."""
     seed, path = 9000 + 60 * kind, k.straight(WIDE)
-    m = k.ashlar(path, 0.0, TALL, seed, (0.10, 0.16, 0.34)[kind], (), (0.34, 0.66), (0.5, 1.4))
+    m = k.ashlar(path, 0.0, TALL, seed, (0.05, 0.06, 0.09)[kind], (), (0.34, 0.66), (0.5, 1.4))
     m.append(k.dark(WIDE, TALL, 0.4, 0, TALL / 2, -0.32, 0.1))  # 줄눈으로 바깥의 볕이 새지 않는다
     m += girts() + post(-WIDE / 2)
     if kind == 0:
@@ -111,7 +111,7 @@ def wall(kind):
         m += [brace(-WIDE / 2 + 0.3, 6.9, -WIDE / 2 + 1.9, 8.7)]
     if kind == 1:
         hole = lambda x, y: (x + 0.5 + 0.35 * np.sin(y * 2.3)) ** 2 / 4.2 + (y - 6.6 + 0.3 * np.sin(x * 1.9)) ** 2 / 2.2
-        m += laths(-2.9, 1.9, 4.75, 8.62, seed) + [coat(4.7, 8.7, seed + 6, 1.1, lambda x, y: hole(x, y) + 0.16 * np.sin(x * 6 + y * 3) - 1.0), coat(0.55, 4.45, seed + 3, 0.12)]
+        m += laths(-2.9, 1.9, 4.75, 8.62, seed) + [coat(4.7, 8.7, seed + 6, 1.1, lambda x, y: hole(x, y) + 0.07 * np.sin(x * 6 + y * 3) + 0.22 * g.solid_noise(np.stack([x, y, x * 0], -1), 0.9, seed + 9) - 1.0), coat(0.55, 4.45, seed + 3, 0.12)]
         m += [brace(WIDE / 2 - 0.3, 6.6, WIDE / 2 - 2.1, 8.7)]
         for _ in range(12):  # 떨어져 발치에 쌓인 회 조각
             s = g.dice.uniform(0.10, 0.30)
@@ -139,7 +139,7 @@ def door():
     seed, path, (half, spring) = 9300, k.straight(WIDE), DOOR
     high, mid = half + spring, WIDE / 2
     round_ = lambda more: lambda y: half + more if y < spring else math.sqrt(max((half + more) ** 2 - (y - spring) ** 2, 0))
-    m = k.ashlar(path, -0.4, TALL, seed, 0.16, [(mid, round_(0.42), 0.0, high + 0.46)], (0.34, 0.66), (0.5, 1.3))
+    m = k.ashlar(path, -0.4, TALL, seed, 0.06, [(mid, round_(0.42), 0.0, high + 0.46)], (0.34, 0.66), (0.5, 1.3))
     m[0] = k.backing(path, -0.4, TALL, [(mid, round_(0.0), 0.0, high + 0.2)], (np.arange(mid - 2.8, mid + 2.81, 0.2), np.arange(0.0, high + 0.5, 0.2))).tint(2.0)
     side = mid - half - 0.5
     m += [k.dark(side, TALL + 0.4, 0.4, s * (mid - side / 2), TALL / 2 - 0.2, -0.32, 0.1) for s in (-1, 1)] + [k.dark(WIDE, TALL - high - 0.5, 0.4, 0, (TALL + high + 0.5) / 2, -0.34, 0.1)]

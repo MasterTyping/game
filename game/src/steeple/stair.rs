@@ -1,14 +1,16 @@
 //! 방 1 "되쌓는 계단"의 모습. 자리와 규칙은 `sim::steeple::stair`, 모형은 `assets/scans/ste_stair.py`가 정한다.
 
+use std::f32::consts::FRAC_PI_2;
+
 use glam::{Quat, Vec3};
 use sim::World;
 use sim::level::{Level, Switch};
 use sim::steeple::stair::{BRIDGED, CLEFT, CLIMB, CROWN, HALF, HEART, LONG, TOP, WALL};
 use sim::steeple::{AXIS, STAIR, beside, spot};
-use sim::throne::organ::{BRIDGE, CASE, DEEP, stair_at};
+use sim::throne::organ::{CASE, DEEP, stair_at};
 use sim::throne::steps::PART;
 
-use super::{Hole, deck, floorboards, leaf, moving, ring, rope, slab};
+use super::{Hole, deck, floorboards, leaf, moving, ring, rope, row, slab};
 use crate::glass::{along, beam, pillar};
 use crate::hall::{Lamp, Mood};
 use crate::render::Instance;
@@ -29,15 +31,23 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     ring(out, STAIR, WALL[0] + 0.2, (-0.6, 5), &[Hole { at: CLEFT, sill: None }, Hole { at: [CLIMB[1], leaf(WALL[0])], sill: Some(TOP) }, Hole { at: [180.0, leaf(WALL[0])], sill: Some(0.0) }], false);
     floorboards(out, c, [CASE - 1.0, WALL[1]]);
     // 기둥: 속이 빈 가운데 층의 두 문만 비운다.
-    pillar(out, c + Vec3::Y * HEART, CASE, HEART);
+    pillar(out, c + Vec3::Y * (HEART - 0.5), CASE, HEART - 0.5);
     // 꼭대기에는 마루가 깔린다. 돌은 그 밑까지만 쌓는다.
-    pillar(out, c + Vec3::Y * (CROWN - 0.9), CASE + 0.4, CROWN - HEART - 5.5);
+    // 기둥의 한 단은 5 m다. 더 내려오면 가운데 층의 두 문을 막는다.
+    pillar(out, c + Vec3::Y * (CROWN - 0.9), CASE + 0.4, 5.0);
     for k in [1.0, 2.0, 3.0, 5.0, 6.0, 7.0] {
-        put(out, GlaTower, c + Vec3::Y * (HEART - 0.2), Quat::from_rotation_y((45.0f32 * k + 90.0).to_radians()), Vec3::new(CASE / 9.0, 0.95, CASE / 9.0));
+        put(out, GlaTower, c + Vec3::Y * (HEART - 0.2), Quat::from_rotation_y((45.0f32 * k + 90.0).to_radians()), Vec3::new(CASE / 9.0, 1.27, CASE / 9.0));
     }
-    for x in [-BRIDGE, BRIDGE] {
-        deck(out, &[c + Vec3::new(x, HEART, -8.0), c + Vec3::new(x, HEART, 8.0)], BRIDGE);
+    // 기둥 속: 널마루 한 장 위에 회벽 두 낯과 널천장이 섰다.
+    floorboards(out, c + Vec3::Y * HEART, [0.0, CASE + 0.2]);
+    for z in [-7.9, 7.9] {
+        // 문지방이 마루와 단의 벌어진 사이를 덮는다.
+        slab(out, c + Vec3::new(0.0, HEART - 0.03, z), Quat::from_rotation_y(FRAC_PI_2), [1.4, 6.6]);
     }
+    for x in [-3.3f32, 3.3] {
+        row(out, [-5.75, 5.75].map(|z| c + Vec3::new(x + 0.1f32.copysign(x), HEART, z)), Vec3::NEG_X * x.signum(), 1);
+    }
+    floorboards(out, c + Vec3::Y * (HEART + 7.0), [0.0, CASE - 1.0]);
     floorboards(out, c + Vec3::Y * (CROWN + 0.01), [0.0, CASE + 0.5]);
     // 처음부터 놓인 디딤판. 짝이 놓는 것은 `scene`이 그린다.
     let floor = level.floor.as_ref().expect("층 안이다");

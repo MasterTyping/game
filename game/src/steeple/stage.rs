@@ -88,14 +88,9 @@ pub fn beyond(_: &mut Vec<Instance>) {}
 
 /// `Event::Cue(64 + n)`의 소리.
 pub const SOUNDS: [Sound; 8] = [QUIET; 8];
-/// `Event::Cue(72 + n)`의 소리. 볕뉘의 싸움이다.
-pub const DUEL: [Sound; 8] = [QUIET; 8];
 
 /// `Event::Cue(64 + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
 pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
-
-/// `Event::Cue(72 + n)`이 난 자리에 피는 빛.
-pub fn struck(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}
 
 /// 시험이 이 방의 길로 치는 모형과, 방이 제 모습으로 이미 그린 바닥이라 널을 깔지 않는 데.
 #[cfg(test)]

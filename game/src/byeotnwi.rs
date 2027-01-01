@@ -11,9 +11,9 @@ use crate::folk::{kit, read, walk};
 use crate::fx;
 use crate::models::hex;
 use crate::puppet::{Hands, Look, Moves, Pose, Stage};
-use crate::render::{DRY, PLAIN};
+use crate::render::{DRY, Instance, PLAIN};
 use crate::shapes::Shape::{self, *};
-use crate::steeple::WHITE;
+use crate::steeple::{QUIET, Sound, WHITE};
 
 const BODY: [Shape; 6] = [ByeotnwiHead, Byeotnwi, ByeotnwiGear, ByeotnwiStaff, ByeotnwiLamp, ByeotnwiRing];
 /// 모형의 원점은 발바닥에서 1.8 위인데 규칙은 1.7 위에 둔다.
@@ -67,3 +67,9 @@ pub fn draw(s: &mut Stage, b: &Boss, look: &Look) {
     fx::flame(s.out, wick - Vec3::Y * 0.06, 0.16, 1.0, 71);
     fx::sprite(s.out, wick, 2.4, (hex(WHITE), 0.7), (0, 0.0, 0.0));
 }
+
+/// `Event::Cue(72 + n)`의 소리.
+pub const SOUNDS: [Sound; 8] = [QUIET; 8];
+
+/// `Event::Cue(72 + n)`이 난 자리에 피는 빛. `n`은 0에서 7까지다.
+pub fn cue(_: &mut Vec<Instance>, _: Vec3, _: u8, _: f32, _: u32) {}

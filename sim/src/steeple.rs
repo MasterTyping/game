@@ -300,8 +300,10 @@ fn beside_me(w: &mut World, room: usize) {
     let long = |road: &[Vec3]| road.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>();
     let (n, near) = nearest(mine, p.pos - Vec3::Y * RADIUS);
     let gone = (long(&mine[..=n]) + mine[n].distance(near)) / long(mine);
-    let (at, dir) = walk(other, gone * long(other) + 1.6);
-    let at = at + dir.with_y(0.0).normalize_or_zero().cross(Vec3::Y) * [-0.8, 0.8][1 - i];
+    // 들어선 데에서는 나란히 선다. 거기서 하는 말을 비추는 화면이 둘을 함께 담는다.
+    let off = ((gone * long(mine) - 4.0) / 4.0).clamp(0.0, 1.0);
+    let (at, dir) = walk(other, gone * long(other) + 1.6 * off);
+    let at = at + dir.with_y(0.0).normalize_or_zero().cross(Vec3::Y) * [-1.0, 1.0][1 - i] * (1.5 - 0.7 * off);
     // 층계에서는 디딤판에 발을 댄다.
     let feet = w.level.ground_below(at + Vec3::Y * 0.9).filter(|g| g.dist < 1.8).map_or(at, |g| at + Vec3::Y * (0.9 - g.dist));
     shade(w, feet, dir);
