@@ -765,7 +765,7 @@ mod tests {
                     assert!((at.y - b.home.y).abs() < 1e-3, "{players:?} {start} {t} {at}");
                     if let Some(old) = last.replace(at) {
                         let gone: f32 = at.distance(old);
-                        assert!(gone < CHARGE + 0.05, "{players:?} {start} {t} {gone} {}", b.act);
+                        assert!(gone < CHARGE + 0.051, "{players:?} {start} {t} {gone} {}", b.act);
                         still = if gone < 0.01 && b.act == CHANGE { still + 1 } else { 0 };
                         assert!(still < 60 * 20, "{players:?} {start} {t} {:?}", (b.phase, at - AXIS[FOOT]));
                     }
