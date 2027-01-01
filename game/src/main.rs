@@ -704,9 +704,6 @@ impl App {
         let Some((device, ticks, _)) = &mut self.flight else { return };
         *ticks += 1;
         let (device, ticks) = (*device, *ticks);
-        if ticks == door::STRIKE && !self.settings.calm && let Some(sound) = &self.sound {
-            sound.play(Effect::Thunder);
-        }
         if ticks == door::FLIGHT {
             self.join(device);
             // 예전 기록의 배경과 옷이 첫 화면에 남지 않게 한다. 들어온 뒤라야 어느 방인지 안다.
@@ -1047,8 +1044,7 @@ impl App {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), false, time);
         }
         ui.fade(1.0 - flown.map_or(0.0, |now| (now / 14.0).min(1.0)));
-        let bones = title::storm(flown.zip(self.flight).map_or(time, |(now, f)| title::struck(f.2, now, calm)));
-        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 3], instances, bones, ui: ui.quads, time, sky: Sky::Night, mood: hall::Mood::OPEN, lamps: vec![] }
+        Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 3], instances, bones: vec![], ui: ui.quads, time, sky: Sky::Weather, mood: title::mood(), lamps: title::lamps() }
     }
 
     /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.

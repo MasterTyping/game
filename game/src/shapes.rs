@@ -1307,6 +1307,13 @@ pub enum Shape {
     RidgeShaft,
     RidgeLit,
     RidgeTube,
+    // 시작 화면
+    TitleHill,
+    TitleRange,
+    TitleCrane,
+    TitleGate,
+    TitleHook,
+    TitlePane,
     // 너새. 저만의 뼈대를 따른다.
     NeosaeHead,
     Neosae,
@@ -2305,14 +2312,13 @@ const BOSSES: [(Shape, &str); 13] = [
     (Shape::Mole, "Mole"),
 ];
 
-/// 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
+// shortcut: 예전 시작 화면의 그림이다, 이제 아무도 그리지 않으므로 옛 게임을 치울 때 셰이더의 밤과 함께 뺀다
+/// 예전 시작 화면의 성. 달빛, 횃불, 번개만 켜고 따로 그린 그림이며 `assets/castle.py`로 만든다.
 const PLATES: [&[u8]; 3] = [include_bytes!("../assets/title/moon.png"), include_bytes!("../assets/title/torch.jpg"), include_bytes!("../assets/title/bolt.jpg")];
 const PLATE_LAYER: u32 = 7;
 /// 판의 네 조각. 멀리서 줄여 읽어도 이음매가 없게 이웃과 16픽셀씩 겹친다.
 const TILES: [(u32, u32); 4] = [(0, 0), (1, 0), (0, 1), (1, 1)];
 const TILE_STEP: u32 = TEXTURE_SIZE - 16;
-/// 겹쳐서 쓰지 않는 가장자리를 뺀, 판이 그림에서 차지하는 비율.
-pub const PLATE_PART: f32 = (TEXTURE_SIZE + TILE_STEP) as f32 / (2 * TEXTURE_SIZE) as f32;
 
 /// 층 하나의 소품 파일과, 그 안의 모형 열여섯.
 type Kit = (&'static [u8], [(Shape, &'static str); 16]);
@@ -3030,7 +3036,7 @@ mod tests {
             let part = &vertices[ranges[shape as usize].start as usize..ranges[shape as usize].end as usize];
             assert!(!part.is_empty() && part.len() % 3 == 0);
             // 단위나 축이 틀리면 크기를 벗어난다. 극장의 조각은 극장의 축에서 잰 자리째 짜여 있고, 마을의 땅은 한 장이다. 부벽 위의 뜰은 골짜기까지 내려간 두 기둥이 함께 든 모형이고, 용마루의 첫 토막과 두 뜰과 탑은 골짜기의 바닥까지 내려간 벽을 함께 들었다.
-            let reach = if matches!(shape, Shape::VilYard | Shape::RidgeRun0 | Shape::RidgeYard | Shape::RidgePorch | Shape::RidgeKeep) { 44.1 } else if shape == Shape::FlyYard { 48.1 } else if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes | Shape::GolemCrystal | Shape::GolemCrown) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
+            let reach = if matches!(shape, Shape::VilYard | Shape::TitleHill | Shape::TitleRange | Shape::RidgeRun0 | Shape::RidgeYard | Shape::RidgePorch | Shape::RidgeKeep) { 44.1 } else if shape == Shape::FlyYard { 48.1 } else if shape >= Shape::TierA { 33.0 } else if matches!(shape, Shape::HighSeat | Shape::HallWindow | Shape::HallGlass) { 10.0 } else if shape >= Shape::OakTree { 7.0 } else if matches!(shape, Shape::Banner | Shape::SavePost | Shape::Portal | Shape::Thief | Shape::ThiefRunes | Shape::GolemCrystal | Shape::GolemCrown) { 3.6 } else if matches!(shape, Shape::Palang | Shape::Jekkak) { 3.0 } else { 2.5 };
             assert!(part.iter().all(|v| v.position.abs().max_element() < reach && (v.normal.length() - 1.0).abs() < 1e-2));
             // 보스와 적은 재질 색만 쓴다. 1P의 칼과 2P의 깃은 단색이다. 째깍과 도둑의 옷에는 원단이, 팔랑의 옷과 머리카락에는 무늬가, 반짝의 돌에는 구운 결이 있고, 아리 공주와 팔랑의 얼굴은 텍스처에 눈꺼풀과 입속을 색으로 덧댄 것이다.
             assert!(matches!(shape, Shape::One | Shape::Two | Shape::OneHead | Shape::TwoHead | Shape::TwoHat | Shape::Jekkak | Shape::Thief | Shape::ThiefHood | Shape::Ari | Shape::AriHead | Shape::Palang | Shape::PalangFace | Shape::PalangHair | Shape::PalangArms | Shape::Golem) || shape >= Shape::OakTree || part.iter().all(|v| (v.layer > 0) == (shape < Shape::Palang)), "{shape:?} 텍스처");

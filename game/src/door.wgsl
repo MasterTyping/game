@@ -456,7 +456,7 @@ fn clouds(p: vec2f) -> vec4f {
         let q = p * zoom + vec2f(f32(i) * 13.1 + run * 5.7, f32(i) * 4.9 - run * 3.3);
         let puff = fbm(q + 0.6 * vec2f(noise(q * 1.7 + 4.0), noise(q * 1.7 + 9.0)));
         thick += puff * weight;
-        // 위쪽 옆의 달빛을 받는 도톰한 면
+        // 위쪽 옆의 저녁빛을 받는 도톰한 면
         lit += saturate((puff - fbm(q + vec2f(0.22, 0.20))) * 2.6 + 0.42) * weight;
         sum += weight;
     }
@@ -465,7 +465,7 @@ fn clouds(p: vec2f) -> vec4f {
     // 가장자리부터 밀려든다.
     let rim = smoothstep(0.1, 1.5, length(p)) * 0.35;
     let alpha = smoothstep(0.72, 0.42, 1.08 - cover * 1.05 - rim * (1.0 - cover) + (0.5 - thick) * 1.2);
-    let color = mix(vec3f(0.030, 0.060, 0.115), vec3f(0.36, 0.50, 0.68), lit * lit * 1.1) * (0.75 + 0.5 * thick) + vec3f(0.30, 0.40, 0.55) * veil.light.z * thick;
+    let color = mix(vec3f(0.066, 0.052, 0.070), vec3f(0.60, 0.43, 0.36), lit * lit * 1.1) * (0.75 + 0.5 * thick) + vec3f(0.30, 0.40, 0.55) * veil.light.z * thick;
     return vec4f(color * alpha, alpha);
 }
 

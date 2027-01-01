@@ -100,9 +100,10 @@ fn tint(mood: Mood, own: u32) -> u32 {
 }
 
 // shortcut: 저장 폴더는 예전 이름 `wind-castle` 그대로다, 바꾸면 예전 기록을 옮겨야 한다
-pub const TITLE: &str = "구름 위의 성";
+pub const TITLE: &str = "마감돌";
 /// 제목 밑에 함께 쓰는 영어 이름.
-pub(crate) const SUBTITLE: &str = "Elemental Secret Castle";
+// shortcut: 영어 이름은 아직 임시다, 사용자가 정하면 여기와 `en.json`을 고친다
+pub(crate) const SUBTITLE: &str = "The Last Stone";
 pub(crate) const COLORS: [u32; 2] = [0xe8a13a, 0x62b4dc];
 /// 종이에 쓰는 두 사람의 색.
 pub(crate) const DYES: [u32; 2] = [0x94500c, 0x1d5270];

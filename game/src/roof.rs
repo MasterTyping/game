@@ -34,7 +34,7 @@ pub const THEME: Theme = Theme {
 
 pub(crate) const RIDGES: [Shape; 8] = [VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7];
 /// 멀리 두른 산. 그림자의 범위에 걸치면 마을을 통째로 가리므로 그림자를 드리우지 않는다. 낮은 풀의 그림자는 보이지 않으면서 비싸다.
-pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot, CastleSouth, CastleNorth, CastleNave, CastleCrane];
+pub const SHADELESS: &[Shape] = &[VilGrassA, VilGrassB, VilGrassC, VilRidge0, VilRidge1, VilRidge2, VilRidge3, VilRidge4, VilRidge5, VilRidge6, VilRidge7, VilCastle, VilCastleCrag, GutFoot, CastleSouth, CastleNorth, CastleNave, CastleCrane, TitleHill, TitleRange, TitleCrane, TitleGate, TitleHook];
 
 /// 가늘거나 낮아 사람을 가리지 않으므로 비우지 않는 것. 반만 비우면 불만 허공에 남는다. 꼭대기의 바깥벽은 눈이 피해 다니고, 비우면 속의 검은 널이 드러난다.
 pub const WHOLLY: &[Shape] = &[VilLamp, VilLampGlass, VilShrine, ScaLadle, ScaMelt, ScaArm, ScaArmB, SumWall0, SumWall1, SumWall2, SumWall3, SumWall4, SumWall5, SumWall6, SumWall7];
@@ -114,7 +114,7 @@ const KIT: &[(Shape, &str)] = &[
 const AWAY: &[(Shape, &str)] = &[(VilHouseFar, "VilHouseFar"), (VilBarnFar, "VilBarnFar"), (VilCottageFar, "VilCottageFar"), (VilStableFar, "VilStableFar"), (VilTreeFar, "VilTreeFar"), (VilTreeBFar, "VilTreeBFar")];
 
 pub const WORKS: Works = Works {
-    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/village_far.glb"), AWAY), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (include_bytes!("../assets/scans/ridge.glb"), ridge::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
+    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/village_far.glb"), AWAY), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (include_bytes!("../assets/scans/ridge.glb"), ridge::PARTS), (include_bytes!("../assets/scans/title.glb"), crate::title::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
     standing: &[],
     plain: &[],
     jutting: &[],
@@ -141,7 +141,7 @@ pub fn form(shape: Shape) -> Option<u32> {
         VilTreeFar | VilTreeBFar | SumWoods => Some(LEAF),
         _ if (SumNear0 as u32..=SumFar7 as u32).contains(&n) => Some(VALE),
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
-        _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) || (WellWall0 as u32..=WellClapper as u32).contains(&n) => Some(SCAN),
+        _ if (GutShellLow as u32..=TitleHook as u32).contains(&n) || (WellWall0 as u32..=WellClapper as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),
         _ if (VilTree as u32..VilRidge0 as u32).contains(&n) => Some(LEAF),
         // 종탑의 것은 모두 뜬 그림을 입었다. 빛나는 것을 더하면 위에 적는다.

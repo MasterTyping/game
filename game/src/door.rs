@@ -51,8 +51,6 @@ const WIDE: f32 = 1.83;
 /// 시작을 누른 뒤 성으로 날아가다가 구름 속에서 문 앞에 닿는 틱과, 구름이 다 걷히는 틱.
 pub const FLIGHT: u32 = 74;
 pub const LANDED: u32 = 98;
-/// 날아가는 동안 번개가 한 번 치는 틱. 누르기 바로 전의 번개와 1초는 떨어진다.
-pub const STRIKE: u32 = 60;
 
 /// `from`에서 `to`까지 0에서 1로 부드럽게 간다.
 fn ramp(t: f32, from: u32, to: u32) -> f32 {
@@ -107,7 +105,11 @@ pub fn flight(now: f32, to: Place, under: Option<Veil>, calm: bool) -> Veil {
     // 구름이 걷힐 때 문은 이미 드러나 있다.
     veil.beat.x = 1.0;
     if calm {
-        veil.show.x = if under.is_some() { veil.show.x } else { ramp(now, 0, FLIGHT - 8) };
+        // 시작 화면이 문 너머로 비치지 않게, 다 어두워진 뒤에 문이 드러난다.
+        if under.is_none() {
+            veil.show.x = ramp(now, 0, FLIGHT / 2);
+            veil.beat.x = ramp(now, FLIGHT / 2, FLIGHT - 8);
+        }
         return veil;
     }
     let covered = FLIGHT - 3;
@@ -128,8 +130,6 @@ pub fn flight(now: f32, to: Place, under: Option<Veil>, calm: bool) -> Veil {
     let gone = if s < fast { 0.55 * s * s } else { 0.55 * fast * fast + 1.1 * fast * 0.5 * (1.0 - (-(s - fast) / 0.5).exp()) };
     veil.show.y = ramp(now, 48, covered) * (1.0 - ramp(now, FLIGHT, LANDED));
     veil.show.z = gone;
-    let flash = (now - STRIKE as f32) * DT;
-    veil.light.z = if flash > 0.0 { (flash / 0.07).min(1.0) * (-(flash - 0.07).max(0.0) * 5.0).exp() } else { 0.0 };
     veil
 }
 
@@ -256,12 +256,10 @@ mod tests {
         }
     }
 
-    /// 날아가는 동안 번개는 한 번만 부드럽게 번쩍이고, 차분하게 두면 번쩍이지도 다가가지도 않는다.
+    /// 날아가는 동안 아무것도 번쩍이지 않고, 차분하게 두면 다가가지도 않는다.
     #[test]
-    fn the_flight_flashes_once_and_calm_never_does() {
-        let glow: Vec<f32> = (0..LANDED * 4).map(|n| flight(n as f32 / 4.0, Place::Garden, None, false).light.z).collect();
-        let peak = (0..glow.len()).max_by(|&a, &b| glow[a].total_cmp(&glow[b])).unwrap();
-        assert!(glow[peak] > 0.9 && glow[..peak].is_sorted() && glow[peak..].iter().rev().is_sorted());
+    fn the_flight_never_flashes_and_calm_stays_put() {
+        assert!((0..LANDED * 4).all(|n| flight(n as f32 / 4.0, Place::Garden, None, false).light.z == 0.0));
         // 문이 나타날 때는 구름이 다 덮고 있다.
         assert!(flight((FLIGHT - 3) as f32, Place::Garden, None, false).show.y == 1.0 && flight(LANDED as f32, Place::Garden, None, false).show.y == 0.0);
         for n in 0..LANDED {
