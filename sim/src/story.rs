@@ -365,9 +365,10 @@ impl Talk {
         self.shown() >= self.line().text.chars().count()
     }
 
-    /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다.
+    /// 눈에 띈 것을 두고 하는 말이면 그것을 말없이 먼저 보는 틱. 말이 나오면 말하는 이를 비춘다. 바로 앞의 말부터 보던 것이면 다시 멈추지 않는다.
     fn glance(scene: Scene, line: usize) -> u32 {
-        if tale::look(scene, line).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
+        let fresh = |look: &tale::Look| line == 0 || tale::look(scene, line - 1) != Some(*look);
+        if tale::look(scene, line).filter(fresh).is_some() { tale::GLANCE } else { tale::pause(scene, line) }
     }
 
     /// 저마다 등을 내밀어야 넘어가는 대사면, 이번에 `presses`를 누른 사람까지 다 내밀었는지. 아니면 `None`이다. 없는 사람은 스스로 내민다.
