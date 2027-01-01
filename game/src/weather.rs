@@ -159,7 +159,7 @@ pub static DAWN: Weather = Weather {
 
 /// 갠 다음 날의 밝은 아침.
 pub static CLEAR: Weather = Weather {
-    tone: Tone { low: [0.270, 0.265, 0.250], high: [0.360, 0.425, 0.540], key: [1.56, 1.42, 1.20], mist: [0.52, 0.62, 0.74], density: 0.0008, wet: 0.35 },
+    tone: Tone { low: [0.300, 0.290, 0.270], high: [0.420, 0.500, 0.640], key: [2.55, 2.25, 1.80], mist: [0.52, 0.62, 0.74], density: 0.0008, wet: 0.35 },
     sun: [0.56, 0.68, 0.47],
     far: 1600.0,
     horizon: [0.60, 0.71, 0.82],

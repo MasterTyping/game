@@ -93,7 +93,7 @@ pub(crate) fn level() -> Level {
 
 /// 이정표마다 등이 선 자리. 길을 막지 않게 옆에 세운다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
-    [spot(CRANE, 13.4, 218.0, 0.0), spot(CRANE, 16.6, 53.0, ramp::TIERS[1]), spot(CRANE, 9.7, 305.5, DECK), stair::lantern()].get(n).copied().unwrap_or(at)
+    [spot(CRANE, 13.4, 218.0, 0.0), spot(CRANE, ramp::SHRINE[0], ramp::SHRINE[1], ramp::TIERS[1]), spot(CRANE, 9.7, 305.5, DECK), stair::lantern()].get(n).copied().unwrap_or(at)
 }
 
 /// 확인용. 다섯 층을 지나 이름을 알고 등을 바꿔 찬 두 사람으로 이 층을 바로 연다.
@@ -120,6 +120,7 @@ pub(crate) fn step(w: &mut World) {
     }
     // 놓인 다음의 일은 방을 옮겨도 이어진다. 종이 계단에서도 울린다.
     hoist::step(w);
+    ramp::step(w);
     if w.room() == Some(DOWN) {
         stair::step(w);
     }

@@ -93,6 +93,8 @@ const SOIL = 16u;
 const DRY = 17u;
 // 알파로 오린 그물. 잎과 달리 흔들리지도 비쳐 빛나지도 않는다.
 const NET = 18u;
+// `SCAN`과 같지만 멀리서 내려다보는 땅. 그림에 없는 잔결을 겹친다.
+const VALE = 26u;
 // 그을린 놋쇠로 부은 몸.
 const CAST = 19u;
 const PLATE = 4u;
@@ -1000,8 +1002,9 @@ fn outside(dir: vec3f) -> vec3f {
     if (dir.y < 0.30) {
         // 한 바퀴를 정수로 나눠 읽어야 남쪽에 이음매가 없다. 산은 멀수록 옅고 발치는 안개에 잠긴다.
         let turn = atan2(dir.x, -dir.z) / TAU;
-        // 짙은 안개에는 가장 먼 산줄기가 녹아 없다.
-        let seen = select(1.0, exp(-scene.mist.w * 260.0), table);
+        // 짙은 안개에는 가장 먼 산줄기가 녹아 없다. 2km 밖까지 트인 데에는 산을 모형으로 다 둘렀으므로 하늘에 겹쳐 그리지 않는다.
+        let open = scene.haze.w > 2000.0;
+        let seen = select(select(1.0, exp(-scene.mist.w * 260.0), table), 0.0, open);
         for (var i = 0; i < 3; i++) {
             let n = f32(i);
             let peak = clouds(vec2f(turn * (2.0 + n) + n * 0.37, 0.13 + n * 0.31), 0.6).b;
@@ -1021,7 +1024,7 @@ fn outside(dir: vec3f) -> vec3f {
             let n = f32(i);
             let u = turn * (5.0 + n * 3.0) + time * 0.0003 * (1.0 + n);
             let heap = clouds(vec2f(u, 0.71 + n * 0.17), 1.2).r;
-            let top = 0.004 + (0.052 - n * 0.020) * heap;
+            let top = select(0.004 + (0.052 - n * 0.020) * heap, -1.0, open);
             let inner = clouds(vec2f(u, 0.71 + n * 0.17 + dir.y * 2.2), 1.0).r;
             let puff = mix(a.horizon * 0.80, a.crest * 1.08, clamp(dir.y / top * 0.5 + inner * 0.6 - 0.1, 0.0, 1.0)) + a.glow * pow(toward, 7.0) * 0.6;
             color = mix(color, mix(sky(normalize(vec3f(dir.x, 0.0, dir.z))), puff, smoothstep(0.0, 0.022, dir.y)), smoothstep(top + 0.002, top - 0.003, dir.y));
@@ -3528,6 +3531,18 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
         let k = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
         let normal = normalize((t * m.x - b * m.y) * k + flat * sqrt(max(1.0 - dot(m, m), 0.01)));
         skin = Skin(max(in.color.rgb, vec3f(0.0)) * picture * 1.15, normal, read.z, 0.0, select(1.0, 0.6, leaf));
+        if (in.form == VALE) {
+            // 바위는 세 방향에서 입혀 절벽에서도 늘어지지 않는다. 두 크기를 섞어 되풀이를 감춘다.
+            let steep = smoothstep(0.86, 0.66, flat.y);
+            // 하늘을 비추는 내에는 입히지 않는다.
+            let dry = 1.0 - smoothstep(0.96, 0.98, flat.y) * smoothstep(1.15, 1.35, picture.b / max(picture.r, 0.001));
+            let mean = vec2f(textureSampleLevel(pictures, picture_sampler, vec2f(0.5), CLIFF_PICTURE, 10.0).g, textureSampleLevel(pictures, picture_sampler, vec2f(0.5), GRASS_PICTURE, 10.0).g);
+            let rock = relief(s, CLIFF_PICTURE, 13.0, 1.5, flat);
+            let crag = wrap(s, CLIFF_PICTURE, 13.0).g / mean.x * wrap(s, CLIFF_PICTURE, 41.0).g / mean.x;
+            let turf = wrap(s, GRASS_PICTURE, 7.0).g / mean.y * wrap(s, GRASS_PICTURE, 29.0).g / mean.y;
+            skin.base *= mix(1.0, mix(mix(1.0, turf, 0.55), mix(1.0, crag, 0.70), steep), dry);
+            skin.normal = normalize(mix(flat, rock.normal, steep));
+        }
     }
     // 비는 위를 보는 면을 고루 적시고, 처마 밑은 얼룩으로만 젖는다.
     let damp = select(scene.misc.y, 0.0, in.form == DRY) * mix(0.25, 1.0, smoothstep(-0.1, 0.8, flat.y)) * mix(0.55, 1.0, stain(s.world, 2.7));
@@ -3544,7 +3559,9 @@ fn photo(in: Varying, s: Surface, at: Slopes, picture: vec3f, round: vec3f, view
     base *= mix(1.0, 0.45, skin.pool) * select(1.0, 0.25, in.form == SOIL && in.uv.y > 0.5);
     let normal = skin.normal;
     var direct = dot(normal, scene.sun.xyz);
-    if (in.form == SOIL) {
+    if (in.form == VALE) {
+        direct *= smoothstep(-0.05, 0.30, dot(flat, scene.sun.xyz));
+    } else if (in.form == SOIL) {
         // 먼 산은 그림자 지도에 없다. 해를 등진 비탈의 잔 돌기가 눈처럼 번득이지 않게 큰 면으로 가린다.
         let away = smoothstep(30.0, 90.0, far);
         direct *= smoothstep(mix(-0.08, 0.05, away), mix(0.22, 0.50, away), dot(flat, scene.sun.xyz));
@@ -3637,7 +3654,7 @@ fn paint(in: Varying, at: Slopes) -> vec4f {
     if (in.material == BRICK && in.form == FAR) {
         return vec4f(sunken(far_castle(in, s, normal, view), in.world, view), 1.0);
     }
-    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == NET || in.form == SOIL || in.form == DRY)) {
+    if (in.material == PLAIN && (in.form == SCAN || in.form == LEAF || in.form == NET || in.form == SOIL || in.form == DRY || in.form == VALE)) {
         return vec4f(photo(in, s, at, picture, normal, view), 1.0);
     }
     // 도형의 가장자리에서는 정점 색이 0 아래로 벗어나기도 한다. 그대로 두면 검은 점이 깜박인다.

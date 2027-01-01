@@ -675,3 +675,22 @@ fn forward_stays_toward_the_stone() {
         assert!(run(&mut w, 60 * 20, |_, _| forward(), |w| w.room() == Some(DOWN)), "{}", places(&w));
     }
 }
+
+/// 비계를 한 번 오르면 새 널 셋이 휘고, 동인 줄 셋이 조이고, 바람이 세 번 돈다. 둘이 나란히 올라도 한 자리에서 한 번만 운다.
+#[test]
+fn the_scaffold_answers_each_step() {
+    for who in [&[0][..], &[0, 1]] {
+        let mut w = wake(who, 0, 0.0);
+        let (mut heard, mut seen) = ([0; 3], 0);
+        while hoist_of(&w).stage == Stage::Rig && w.time() < 60 * 60 {
+            w.step([w.bot(0), if who.len() > 1 { w.bot(1) } else { Input::IDLE }]);
+            for n in w.notices.iter().filter(|n| n.tick > seen) {
+                if let crate::Event::Cue(k @ ramp::BOARD..=ramp::GUST) = n.event {
+                    heard[usize::from(k - ramp::BOARD)] += 1;
+                }
+            }
+            seen = w.tick;
+        }
+        assert_eq!(heard, [3, 3, 3], "{who:?}");
+    }
+}
