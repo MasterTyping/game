@@ -61,15 +61,18 @@ pub(crate) fn lamps() -> Vec<Vec3> {
     [spot(CRANE, 16.5, 209.0, 0.0), spot(CRANE, 13.2, 262.0, 0.0)].into_iter().chain(along(&helix(), 8.8, -1.45)).chain([spot(CRANE, 10.2, 277.0, DECK), spot(CRANE, 9.9, 201.0, DECK)]).collect()
 }
 
+/// 턱의 바깥 난간. 하역 널은 그만큼 나가 두른다.
+pub fn edge() -> Vec<Vec3> {
+    let arc = |from: f32, to: f32, r: f32| (0..=6).map(move |k| spot(CRANE, r, from + (to - from) * k as f32 / 6.0, 0.0));
+    [spot(CRANE, WALL[1], LEDGE[0] + 0.5, 0.0)].into_iter().chain(arc(LEDGE[0] + 0.5, BAY[0], LEDGE[2] - 0.1)).chain(arc(BAY[0], BAY[1], BAY[2] - 0.1)).chain(arc(BAY[1], ENDS[0], LEDGE[2] - 0.1)).collect()
+}
+
 pub(crate) fn level(l: &mut Level) {
     let c = AXIS[CRANE];
     shell(l, c, WALL, [-6.0, TOP], &[]);
     deck(l, c, [WALL[0], LEDGE[2]], [LEDGE[0], LEDGE[1]], 0.0);
     deck(l, c, [LEDGE[2] - 0.2, BAY[2]], [BAY[0], BAY[1]], 0.0);
-    // 턱의 바깥 난간. 하역 널은 그만큼 나가 두른다.
-    let edge = |from: f32, to: f32, r: f32| (0..=6).map(move |k| spot(CRANE, r, from + (to - from) * k as f32 / 6.0, 0.0));
-    let first = [spot(CRANE, WALL[1], LEDGE[0] + 0.5, 0.0)].into_iter().chain(edge(LEDGE[0] + 0.5, BAY[0], LEDGE[2] - 0.1)).chain(edge(BAY[0], BAY[1], BAY[2] - 0.1)).chain(edge(BAY[1], ENDS[0], LEDGE[2] - 0.1));
-    rail(l, &first.collect::<Vec<_>>(), RAIL);
+    rail(l, &edge(), RAIL);
     let road = helix();
     lane(l, &road, HALF);
     for side in [-HALF, HALF] {

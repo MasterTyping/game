@@ -1457,6 +1457,10 @@ mod tests {
                     if place == Place::Belfry && crate::belfry::off(&floor, p) > 2.0 || place == Place::Glass && crate::glass::off(&floor, p) > 2.0 || place == Place::Keep && crate::keep::off(&floor, p) > 2.0 || place == Place::Steeple && crate::steeple::off(p) > 2.0 {
                         continue;
                     }
+                    // 꼭대기에서 내려오는 계단에서는 뛰지 못한다.
+                    if place == Place::Summit && floor.room(p) == crate::summit::DOWN {
+                        continue;
+                    }
                     // 마당에서 계단으로 뛰어오르면 계단을 따라 돈다. 우물 마당은 길 위에서 뛸 때만 본다.
                     if let View::Chase { way: Way::Stairs(lines), .. } = floor.zones[here].view
                         && on(lines, p).is_none()
@@ -1496,7 +1500,8 @@ mod tests {
     #[test]
     fn distance_never_changes_the_number_of_screens() {
         for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
-            for room in 0..Level::of(place).floor_mut().edges.len() - 1 {
+            // 나란히 내려오는 마지막 계단만은 곁에 있으면 한 화면이다(`summit::tests::side_by_side`).
+            for room in (0..Level::of(place).floor_mut().edges.len() - 1).filter(|&n| place != Place::Summit || n != crate::summit::DOWN) {
                 let mut w = World::new(Level::of(place));
                 (0..2).for_each(|i| w.join(i));
                 // 방의 첫인상은 `a_gliding_opening_fills_one_screen`에서 본다. 여기서는 끝난 뒤를 잰다.

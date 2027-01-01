@@ -11,7 +11,7 @@ use sim::level::{Ball as Orb, Block, Bramble, Enemy, Hook, Level, Look, SwitchKi
 use sim::{DASH_TICKS, DT, FLIP_TICKS, Player, RADIUS, State, STOMP_HIT, STOMP_TICKS, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::{belfry, clock, crystal, devices, dressing, forms, fx, garden, glass, golem, hall, heart, hub, keep, roof, rooms, shops, spells, steeple, punch, theatre, throne, weather, well, works, worn};
+use crate::{belfry, clock, crystal, devices, dressing, forms, fx, garden, glass, golem, hall, heart, hub, keep, roof, rooms, shops, spells, steeple, summit, punch, theatre, throne, weather, well, works, worn};
 use crate::fx::{Bulk, Style};
 use crate::anim::{self, Animator, Cast, FILM, FILM_RISE, RING};
 use crate::critters::Critters;
@@ -263,6 +263,7 @@ pub fn scenery(level: &Level, room: Option<usize>) -> Vec<Instance> {
             Place::Glass => glass::decor(&mut out),
             Place::Keep => keep::decor(&mut out, level),
             Place::Steeple => steeple::decor(&mut out, level),
+            Place::Summit => summit::decor(&mut out, level),
             Place::Shop => shops::decor(&mut out, floor.keep),
         }
     } else {
@@ -327,7 +328,7 @@ pub(crate) fn theme(place: Place) -> &'static Theme {
         Place::Crystal | Place::Glass => &crystal::THEME,
         Place::Heart => &heart::THEME,
         Place::Throne => &throne::THEME,
-        Place::Roof | Place::Well | Place::Belfry | Place::Keep | Place::Steeple => &roof::THEME,
+        Place::Roof | Place::Well | Place::Belfry | Place::Keep | Place::Steeple | Place::Summit => &roof::THEME,
     }
 }
 
@@ -557,7 +558,7 @@ fn doorway(out: &mut Vec<Instance>, world: &World, foot: Vec3, turn: Quat, color
 /// 방과 방을 잇는 문. 스위치로 여는 문은 스위치와 같은 색이다.
 fn passages(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
     // 바위 문 사이는 저절로 건너므로 빛나는 문을 세우지 않는다.
-    if matches!(floor.place, Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) {
+    if matches!(floor.place, Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) {
         return;
     }
     for door in &floor.passages {
@@ -759,7 +760,7 @@ fn dangers(out: &mut Vec<Instance>, bones: &mut Vec<Mat4>, (troupe, puppet): (&T
     // 물에 잠긴 무도회장에서는 연잎 위가 바닥이다.
     let ground = floor.boss.as_ref().filter(|b| b.kind == Place::Crystal).map_or(floor.stage.ground(), sim::crystal::ballroom::ground);
     // 진 뒤에도 할 말이 남아 있으면 서 있다. 원소 도둑과 너새와 당목은 그 자리에 남고, 아리는 출구까지 함께 있다가 엔딩의 자리로 간다.
-    let staying = matches!(floor.place, Place::Heart | Place::Roof | Place::Belfry | Place::Keep | Place::Steeple) || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
+    let staying = matches!(floor.place, Place::Heart | Place::Roof | Place::Belfry | Place::Keep | Place::Steeple | Place::Summit) || floor.place == Place::Throne && world.finished.is_none() || world.falling().is_some() || world.talk.as_ref().is_some_and(|t| matches!(t.scene, Scene::Won(_)));
     let standing = floor.boss.as_ref().filter(|b| (b.hp > 0.0 || staying) && (floor.place != Place::Roof || sim::garden::nest::here(world)) && (floor.place != Place::Belfry || world.room() == Some(sim::belfry::DIAL)) && (floor.place != Place::Keep || world.room() == Some(sim::keep::FOOT)) && (floor.place != Place::Steeple || world.room() == Some(sim::steeple::STAGE)) && !glass::ours(world));
     // 빛은 깊이를 남기지 않는다. 보스의 표시와 먹구름, 바닥을 훑는 것, 날아오는 것의 차례로 그려야 맞는 것이 덮이지 않는다.
     if let Some(boss) = standing {
@@ -1374,7 +1375,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         // 방금 켜진 뒤 지난 틱. 이어 하는 판에서는 다 켜져 있다.
         let age = || world.notices.iter().rev().find(|n| n.event == Event::Saved && n.pos.distance(at + Vec3::Y * 2.0) < 0.5).map_or(60.0, |n| (world.tick - n.tick) as f32 + t);
         if old {
-            let at = match floor.place { Place::Well => well::shrine(i, at), Place::Belfry => sim::belfry::shrine(i, at), Place::Glass => sim::glass::shrine(i, at), Place::Keep => sim::keep::shrine(i, at), Place::Steeple => sim::steeple::shrine(i, at), _ => sim::roof::shrine(i, at) };
+            let at = match floor.place { Place::Well => well::shrine(i, at), Place::Belfry => sim::belfry::shrine(i, at), Place::Glass => sim::glass::shrine(i, at), Place::Keep => sim::keep::shrine(i, at), Place::Steeple => sim::steeple::shrine(i, at), Place::Summit => sim::summit::shrine(i, at), _ => sim::roof::shrine(i, at) };
             // 너새의 무대의 등롱은 딛고 선 지붕과 함께 떨어진다.
             let down = if floor.place == Place::Roof && floor.room(at) == sim::garden::nest::ROOM { roof::crown::west(world) } else { Some(0.0) };
             if let Some(down) = down {
@@ -1441,7 +1442,7 @@ fn treasures(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t
         }
     }
     // 보스를 이겨야 열리는 출구. 옛 성에서는 두레박이 내려오고(`keep::foot`), 첨탑에서는 지붕의 들창이 열린다(`steeple::stage`).
-    if !matches!(floor.place, Place::Hub | Place::Shop | Place::Well | Place::Keep | Place::Steeple) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
+    if !matches!(floor.place, Place::Hub | Place::Shop | Place::Well | Place::Keep | Place::Steeple | Place::Summit) && floor.last.is_none() && floor.boss.as_ref().is_none_or(|b| b.hp <= 0.0) {
         // 옮겨 다니는 무대는 마지막 자리에 문이 선다. 가운데에서 바깥을 보고 들어간다.
         let (foot, turn) = floor.stage.gate.map_or((world.level.at(world.level.length() - 1.0), Quat::IDENTITY), |at| (at, facing(Vec3::X)));
         doorway(out, world, foot, turn, hex(0xfff2a0), time, t);
@@ -1619,15 +1620,15 @@ pub fn actors(
         let size = 2.3 * (1.0 - rest.powi(3) * 0.3 + 0.25 * (rest * PI).sin());
         out.push(instance(Globe, p.prev_pos.lerp(p.pos, t), Quat::IDENTITY, Vec3::splat(size), color, BUBBLE));
     }
-    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && !matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple)) {
+    for s in world.level.switches.iter().filter(|s| matches!(s.kind, SwitchKind::Orb(_)) && s.on_until == 0 && !matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit)) {
         rooms::orb_film(&mut out, s.pos, time);
     }
-    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && !matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple)) {
+    for b in world.level.blocks.iter().filter(|b| b.look == Look::Barrier && !matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit)) {
         // 유리는 창살보다 얇아야 쇠가 뿌옇게 묻히지 않는다.
         let (turn, [wide, tall, _]) = devices::flat(b.half);
         out.push(Instance { form: PANE, ..instance(Box, b.center, b.rot * turn, Vec3::new(wide, tall, 0.04), Vec4::new(0.55, 0.78, 0.92, 0.09), GLOW) });
     }
-    only(&mut out, &world.level, world.room());
+    only(&mut out, &world.level, summit::shown(world));
     // 회랑에서 내다보는 홀의 끝은 방보다 멀다.
     glass::gallery::rose(&mut out, world, alive);
     if world.place() == Place::Well {
@@ -1781,6 +1782,8 @@ fn switches(out: &mut Vec<Instance>, world: &World, links: &Links, (t, time): (f
                 SwitchKind::Orb(_) | SwitchKind::Touch if world.place() == Place::Belfry => belfry::gear(rig.out, s, on, time),
                 _ if world.place() == Place::Keep => keep::gear(rig.out, world, s, on.then(|| links.age(n, t).unwrap_or(f32::MAX)), time),
                 _ if world.place() == Place::Steeple => steeple::gear(rig.out, world, s, on.then(|| links.age(n, t).unwrap_or(f32::MAX)), time),
+                // 거중기의 것은 `summit::crane`이 모두 그린다.
+                _ if world.place() == Place::Summit => {}
                 SwitchKind::Touch => garden::lock(rig.out, s.group, at, on, time),
                 SwitchKind::Orb(skill) => {
                     if !on {
@@ -2027,7 +2030,7 @@ fn player(
     let first = out.len();
     body.wear(out);
     for (k, lantern) in lanterns.iter().enumerate().filter(|&(k, _)| lantern::wearer(world, k) == Some(i)) {
-        lantern.draw(out, bones, (i, k), &cast.kid, model, (&look, t, world.lamp()));
+        lantern.draw(out, bones, (i, k), &cast.kid, model, (&look, t, world.wick(k)));
     }
     if struck {
         out[first..].iter_mut().filter(|i| i.material == HERO).for_each(|i| i.color = Vec4::new(9.0, 0.6, 0.45, 1.0));

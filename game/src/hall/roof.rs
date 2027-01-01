@@ -30,6 +30,8 @@ pub const KEEP: [Hall; 6] = [WALLED, WALLED, WALLED, WALLED, DEEP, WALLED];
 /// 볕뉘의 첨탑. 벽은 `steeple`이 모형으로 세운다. 앞의 세 방은 탑 속이고 나머지는 새벽 하늘 밑이다.
 pub const STEEPLE: [Hall; 5] = [TOWER, TOWER, TOWER, Hall { pit: -116.0, ..OPEN }, Hall { pit: -130.0, ..OPEN }];
 // 성의 높은 데라 구름바다는 골짜기의 마을 밑에 있다(`sim::steeple::RISE`).
+/// 남탑 꼭대기. 바깥은 첨탑보다 한 층 더 높고, 내려오는 길은 창으로 든 아침뿐이다.
+pub const SUMMIT: [Hall; 2] = [Hall { pit: -152.0, ..OPEN }, Hall { dim: 1.5, ..TOWER }];
 const TOWER: Hall = Hall { pit: -116.0, dim: 1.9, ..OPEN };
 const WALLED: Hall = Hall { dim: 1.6, ..OPEN };
 const DEEP: Hall = Hall { dim: 1.1, ..OPEN };

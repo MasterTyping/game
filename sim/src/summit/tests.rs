@@ -474,9 +474,15 @@ fn side_by_side() {
         assert!(w.time() < 60 * 60 && w.players.iter().flatten().all(|p| p.active()), "{}", places(&w));
         let gone = w.players.each_ref().map(|p| super::gone(&stair::ROAD, feet(p.as_ref().unwrap())));
         far = far.max((gone[0] - gone[1]).abs());
+        assert!(w.one_screen, "{}", places(&w));
     }
     println!("{far}");
     assert!(far < 3.5, "{far}");
+    // 멀리 떨어지면 저마다 제 화면을 본다.
+    let mut w = wake(&[0, 1], 3, 0.0);
+    w.players[1].as_mut().unwrap().seat(spot(DOWN, stair::ROUND, 80.0, stair::fall(80.0)) + Vec3::Y * RADIUS, Vec3::X);
+    w.step([Input::IDLE; 2]);
+    assert!(!w.one_screen);
 }
 
 /// 창가의 말은 다음 창에 닿기 전에 끝난다.

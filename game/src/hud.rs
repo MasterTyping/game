@@ -13,6 +13,7 @@ use sim::rpg::{BAG, BAG_WIDE, BAG_CELLS, ELEMENTS, Element, Event, Hero, Party, 
 use sim::shop::Bond;
 use sim::spell::Spell;
 use sim::story::{Mood, Speaker};
+use sim::summit::hoist::{Press, Stage};
 use sim::tips::Tip;
 use sim::{Choice, DT, GRAB_RADIUS, Special, World};
 
@@ -267,7 +268,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     let k = scale(ui);
     let pad = &app.settings.pad;
     let players: Vec<usize> = (0..2).filter(|&i| world.players[i].is_some()).collect();
-    let hidden = world.finished.is_some() && world.place() == Place::Throne && world.talk.is_none();
+    let hidden = world.finished.is_some() && world.place().last() && world.talk.is_none();
     // 위아래로 나눈 화면에서는 저마다 제 화면 위에 띄운다.
     let second = views.get(1).filter(|_| split.stacked).map(|&(_, (at, _))| at);
     if let [(_, (_, first)), (_, (at, _))] = views {
@@ -291,7 +292,11 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
             mine.iter().filter_map(|&i| world.tip(i)).for_each(|tip| target(ui, &tip, pose, (at, size), k));
         }
         for &i in mine.iter().filter(|_| !world.paused()) {
-            if let Some(p) = world.players[i].as_ref().filter(|p| p.ring > 0)
+            if let Some((at, press)) = sim::summit::hoist::calls(world, i) {
+                if let Some(at) = spot(at).filter(inside) {
+                    hoisting(ui, world, press, &buttons(devices[i], pad).spell, at, k);
+                }
+            } else if let Some(p) = world.players[i].as_ref().filter(|p| p.ring > 0)
                 && let Some(body) = spot(p.prev_pos.lerp(p.pos, t) + Vec3::Y * 0.5)
             {
                 ring::draw(ui, world, i, body, (at, size), t, k);
@@ -365,7 +370,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
         talk(ui, world, app.worn, devices, pad, k);
     } else if world.menu.is_some() {
         menu(ui, world, devices, app.settings, k);
-    } else if let Some(time) = world.finished.filter(|_| world.place() == Place::Throne) {
+    } else if let Some(time) = world.finished.filter(|_| world.place().last()) {
         credits(ui, world, world.since(time), k);
     } else if app.bars == 0.0 {
         banner(ui, world, &players, devices, k);
@@ -528,6 +533,26 @@ fn caught(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], pad: &Binds,
     }
 }
 
+/// 남탑 꼭대기의 장치 앞에서 누를 버튼. 누르는 것은 버튼이 눌렸다 떼였다 하고, 쥐는 것은 쥔 주먹과 눌린 버튼이, 놓는 것은 편 손과 떠오른 버튼이 알린다.
+fn hoisting(ui: &mut Ui, world: &World, press: Press, key: &str, at: Vec2, k: f32) {
+    let beat = (world.tick / 8).is_multiple_of(2);
+    let (marks, down): (&[Mark], f32) = match press {
+        Press::Tap => (&[], if beat { 0.0 } else { 6.0 }),
+        Press::Hold => (&[Mark::Hand(true)], 5.0),
+        Press::Let => (&[Mark::Hand(false)], if beat { -8.0 } else { -4.0 }),
+    };
+    glyphs(ui, marks, &[key], at + Vec2::Y * (down - 40.0) * k, 22.0 * k, 1.0);
+    // 둘이 함께 하는 것만 짧게 적는다.
+    let works = &world.level.floor.as_ref().expect("층 안이다").summit.hoist;
+    let about = match (works.stage, press) {
+        (Stage::Cover, _) => "짝의 등에 덮개를 씌운다",
+        (Stage::Grip, Press::Hold) => "함께 쥔다",
+        (Stage::Grip, _) => "함께 놓는다",
+        _ => return,
+    };
+    outlined(ui, about, at - Vec2::Y * 92.0 * k, 20.0 * k, rgba(CREAM, 1.0), Align::Center);
+}
+
 /// 피해를 적은 수가 비켜 앉는 자리. 글자 크기의 배수다. 잇따른 수와 한 틱에 함께 난 수(`twins`번째)가 서로 덮지 않게 네 자리를 돌아 쓴다.
 fn seat(tick: u32, twins: usize) -> Vec2 {
     [Vec2::new(-0.9, 0.0), Vec2::new(0.9, -0.3), Vec2::new(-0.9, -1.2), Vec2::new(0.9, -1.5)][(tick as usize / 5 + twins) % 4]
@@ -594,6 +619,8 @@ enum Mark {
     Sheet(Icon),
     /// 변신은 고양이의 얼굴로 알린다.
     Beast,
+    /// 쥔 주먹이면 참, 편 손이면 거짓.
+    Hand(bool),
 }
 
 /// 두 사람이 함께 보는 원소의 그림.
@@ -654,6 +681,19 @@ fn glyphs(ui: &mut Ui, marks: &[Mark], keys: &[&str], at: Vec2, size: f32, shown
                 let (at, wide) = (corner + side * 0.13, Vec2::splat(side * 0.74));
                 ui.rect(at, wide, rgba(0xd8b27a, shown), side);
                 ui.crop(CAT, Vec4::new(0.09, 0.0, 0.88, 0.79), at, wide, side, tint);
+            }
+            Mark::Hand(shut) => {
+                // 손등과 손가락 넷, 엄지. 쥐면 손가락이 짧게 접힌다.
+                let part = |x: f32, y: f32| corner + Vec2::new(x, y) * side;
+                let (ink, skin) = (rgba(INK, shown), rgba(0xe9c79c, shown));
+                let tall = if *shut { 0.20 } else { 0.46 };
+                let fingers = [(0.20, 0.06), (0.36, 0.0), (0.52, 0.02), (0.68, 0.10)];
+                for (grow, color) in [(0.035, ink), (0.0, skin)] {
+                    let mut pad = |x: f32, y: f32, wide: f32, high: f32| ui.rect(part(x - grow, y - grow), Vec2::new(wide + grow * 2.0, high + grow * 2.0) * side, color, (wide.min(high) * 0.45 + grow) * side);
+                    pad(0.20, 0.46, 0.62, 0.48);
+                    fingers.iter().for_each(|&(x, low)| pad(x, 0.52 - tall + low * if *shut { 0.3 } else { 1.0 }, 0.13, tall + 0.12));
+                    if *shut { pad(0.16, 0.62, 0.42, 0.15) } else { pad(0.04, 0.48, 0.22, 0.15) }
+                }
             }
             Mark::Lock => {
                 let part = |x: f32, y: f32| corner + Vec2::new(x, y) * side;
@@ -870,7 +910,7 @@ fn map(ui: &mut Ui, world: &World, floor: &Floor, aside: bool, k: f32) {
         ui.frame(Style::Blot, spot(p) - wide * k / 2.0, Vec2::splat(wide * k), k, rgba(color, 1.0));
     };
     let ground = match floor.place {
-        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry | Place::Keep | Place::Steeple => 0x8f9660,
+        Place::Hub | Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well | Place::Belfry | Place::Keep | Place::Steeple | Place::Summit => 0x8f9660,
         Place::Clock => 0xa8784a,
         Place::Crystal | Place::Glass => 0x7d9a98,
         Place::Heart => 0x86779a,
@@ -1469,8 +1509,9 @@ fn menu(ui: &mut Ui, world: &World, devices: [Option<Device>; 2], settings: &Set
         // 고른 줄의 설명만 보여 주어 글이 많아 보이지 않게 한다.
         let about = match world.rows()[rows[i]] {
             Choice::Home if world.place() == Place::Well => "이미 우물 마당에 있다",
+            Choice::Home if world.place() == Place::Summit && !world.can_go_home() => "등을 끈 뒤로는 안의 계단뿐이다",
             Choice::Home if !world.can_go_home() => "안뜰에 가 본 뒤부터 쓸 수 있다",
-            Choice::Home if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
+            Choice::Home if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) && !world.sure[i] => "층을 그만두고 우물 마당의 문 앞으로 돌아간다",
             Choice::Home if world.place() == Place::Rooms && world.sure[i] => "한 번 더 누르면 정원으로 돌아간다",
             Choice::Home if world.place() == Place::Garden && world.sure[i] => "한 번 더 누르면 돌아간다. 정원과 새 방에서 한 일은 사라진다",
             Choice::Home if world.sure[i] => "한 번 더 누르면 돌아간다. 이 층에서 한 일은 사라진다",
@@ -1571,8 +1612,9 @@ pub(crate) fn setting(settings: &Settings, choice: Choice) -> (Icon, &'static st
 
 /// 마지막 층을 깬 뒤 올라가는 이름들.
 fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
-    // 화면은 어두운 색끼리 섞이지 않아, 비치는 정도가 숫자보다 크다.
-    ui.rect(Vec2::ZERO, ui.size, rgba(0x050308, (seconds * 0.36).min(0.9)), 0.0);
+    // 화면은 어두운 색끼리 섞이지 않아, 비치는 정도가 숫자보다 크다. 꼭대기의 빈 밧줄은 비쳐 보인다.
+    let summit = world.place() == Place::Summit;
+    ui.rect(Vec2::ZERO, ui.size, rgba(0x050308, (seconds * 0.36).min(if summit { 0.45 } else { 0.9 })), 0.0);
     let middle = ui.size.x / 2.0;
     let time = fill("걸린 시간 {0}   레벨 {1}   기절 {2}번", &[&clock(world.tick - (seconds / DT).round() as u32), &world.party.level, &world.faints]);
     let lines: [(&str, f32, u32); 14] = [
@@ -1592,8 +1634,9 @@ fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
         ("이제 그대는 쉬어라. 남은 밤은 우리가 지키마.", 40.0, GOLD),
     ];
     let mut y = ui.size.y - seconds * 58.0 * k;
-    for (text, size, color) in lines {
-        if (-size * k..ui.size.y).contains(&y) && !text.is_empty() {
+    // shortcut: 옛 이야기의 두 줄만 뺀다, 끝 층의 이름들은 갈래 E가 따로 쓴다.
+    for (n, (text, size, color)) in lines.into_iter().enumerate() {
+        if !(summit && matches!(n, 1 | 13)) && (-size * k..ui.size.y).contains(&y) && !text.is_empty() {
             // 작은 금박은 밝은 배경에서 흐려진다.
             if color == GOLD && size >= 40.0 {
                 gilded(ui, text, Vec2::new(middle, y), size * k, 1.0, Align::Center);

@@ -1083,9 +1083,6 @@ impl World {
             }
             if self.place() == Place::Throne {
                 self.tell(Scene::Ending);
-            } else if self.place() == Place::Summit {
-                // 다시 오르면 처음부터 다시 묻고 답한다.
-                self.told.retain(|s| !matches!(s, Scene::Enter(Place::Summit) | Scene::Sight(Place::Summit, _) | Scene::Ask(_)));
             } else if self.place() == Place::Garden && ![Place::Clock, Place::Crystal].iter().any(|p| self.party.cleared.contains(p)) {
                 // 출구 대신 메뉴로 돌아갔다면, 불이나 물을 찾은 뒤에는 어울리지 않는 말이다.
                 self.tell(Scene::Exit);
@@ -1102,6 +1099,10 @@ impl World {
                     (self.falls, self.faints, self.kills) = (0, 0, 0);
                     self.enter(Place::Rooms);
                 } else {
+                    if self.place() == Place::Summit {
+                        // 다시 오르면 처음부터 다시 묻고 답한다.
+                        self.told.retain(|s| !matches!(s, Scene::Enter(Place::Summit) | Scene::Sight(Place::Summit, _) | Scene::Ask(_)));
+                    }
                     let end = self.level.length() - 1.0;
                     self.go(Way::Floor(self.place().next()), self.level.at(end), -self.level.dir(end));
                 }

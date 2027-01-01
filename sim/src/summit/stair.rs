@@ -60,7 +60,7 @@ pub static ROAD: LazyLock<Vec<Vec3>> = LazyLock::new(|| {
 
 pub static LINES: LazyLock<[[Vec<Vec3>; 2]; 2]> = LazyLock::new(|| [line(ROAD.clone()), line(ROAD.clone())]);
 
-pub(super) fn enter() -> (Vec3, Vec3) {
+pub fn enter() -> (Vec3, Vec3) {
     crate::keep::begin(&ROAD)
 }
 
@@ -78,7 +78,7 @@ pub fn door() -> Vec3 {
 }
 
 pub(super) fn view() -> View {
-    View::Chase { way: Way::Road(&ROAD), shot: Shot { back: 6.5, up: 2.8, ahead: 5.0, aim: 0.9, lens: 62.0, solid: true } }
+    View::Chase { way: Way::Road(&ROAD), shot: Shot { back: 5.0, up: 3.2, ahead: 5.0, aim: 0.9, lens: 62.0, solid: true } }
 }
 
 pub(crate) fn level(l: &mut Level) {

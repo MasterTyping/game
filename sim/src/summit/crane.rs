@@ -36,7 +36,7 @@ pub static CLOSE: LazyLock<[[Vec<Vec3>; 2]; 2]> = LazyLock::new(|| {
 
 /// 줄에서 돌집의 문까지. 역시 온 길부터다.
 pub static HOME: LazyLock<[[Vec<Vec3>; 2]; 2]> = LazyLock::new(|| {
-    onto(&CLOSE, [&[(2.6, 274.0), (3.0, 245.0), (4.6, 214.0), (6.8, 194.0), (9.0, 186.0)], &[(2.6, 230.0), (4.6, 208.0), (6.8, 192.0), (9.0, 186.0)]])
+    onto(&CLOSE, [&[(2.6, 274.0), (3.0, 245.0), (4.6, 214.0), (6.8, 198.0), (9.0, 190.0)], &[(2.6, 230.0), (4.6, 204.0), (6.8, 188.0), (9.0, 182.0)]])
 });
 
 /// 두 길의 끝에 마루의 자리(반지름과 각)들을 둥글게 잇는다.
@@ -62,8 +62,26 @@ fn paths() -> [Vec<Vec3>; 2] {
 }
 
 /// 돌집의 문. 사람은 가운데 쪽에서 다가온다.
-pub(super) fn out() -> (Vec3, Vec3) {
+pub fn out() -> (Vec3, Vec3) {
     (spot(CRANE, HEAD[1], HEAD[0], DECK), -crate::keep::around(1.0, HEAD[0], 0.0))
+}
+
+/// 마루에 두른 난간들. 들어서는 길의 바깥쪽과 안쪽, 마루의 둘레다.
+pub fn edges() -> Vec<Vec<Vec3>> {
+    let arc = |r: f32, from: f32, to: f32| { let n = ((to - from).abs() / 8.0).ceil() as usize; (0..=n).map(move |k| spot(CRANE, r, from + (to - from) * k as f32 / n as f32, DECK)).collect::<Vec<_>>() };
+    let outer: Vec<Vec3> = [ramp::at(ramp::ENDS[1] - 0.5)].into_iter().chain(paths()[0].iter().copied()).collect();
+    let outer: Vec<Vec3> = beside(&outer, -1.6).into_iter().take_while(|p| polar(CRANE, *p)[0] > FAN[2] - 0.1).collect();
+    let joins = polar(CRANE, outer[outer.len() - 1])[1];
+    vec![
+        outer,
+        arc(WALL[1] + 0.2, 208.0, 222.0),
+        vec![spot(CRANE, WALL[1] + 0.2, 208.0, DECK), spot(CRANE, FAN[2] - 0.1, 208.0, DECK)],
+        arc(FAN[2] - 0.1, 195.0, 208.0),
+        arc(FAN[2] - 0.1, joins, FAN[1]),
+        vec![spot(CRANE, FAN[2] - 0.1, FAN[1], DECK), spot(CRANE, INNER, FAN[1], DECK)],
+        arc(INNER - 0.1, FAN[1], FAN[0] + 360.0),
+        vec![spot(CRANE, INNER, FAN[0], DECK), spot(CRANE, HEAD[1], FAN[0], DECK)],
+    ]
 }
 
 pub(crate) fn level(l: &mut Level) {
@@ -78,18 +96,7 @@ pub(crate) fn level(l: &mut Level) {
     for way in &ways {
         lane(l, &[ramp::at(ramp::ENDS[1] - 1.0)].into_iter().chain(way.iter().copied().filter(|p| polar(CRANE, *p)[0] > FAN[2] - 1.0)).collect::<Vec<_>>(), 1.5);
     }
-    let arc = |r: f32, from: f32, to: f32| { let n = ((to - from).abs() / 8.0).ceil() as usize; (0..=n).map(move |k| spot(CRANE, r, from + (to - from) * k as f32 / n as f32, DECK)).collect::<Vec<_>>() };
-    // 들어서는 길의 바깥쪽과 안쪽.
-    let outer: Vec<Vec3> = [ramp::at(ramp::ENDS[1] - 0.5)].into_iter().chain(ways[0].iter().copied()).collect();
-    let outer: Vec<Vec3> = beside(&outer, -1.6).into_iter().take_while(|p| polar(CRANE, *p)[0] > FAN[2] - 0.1).collect();
-    rail(l, &outer, ramp::RAIL);
-    let joins = polar(CRANE, outer[outer.len() - 1])[1];
-    rail(l, &arc(WALL[1] + 0.2, 208.0, 222.0), ramp::RAIL);
-    rail(l, &[spot(CRANE, WALL[1] + 0.2, 208.0, DECK), spot(CRANE, FAN[2] - 0.1, 208.0, DECK)], ramp::RAIL);
-    // 마루의 둘레.
-    for edge in [arc(FAN[2] - 0.1, 195.0, 208.0), arc(FAN[2] - 0.1, joins, FAN[1]), vec![spot(CRANE, FAN[2] - 0.1, FAN[1], DECK), spot(CRANE, INNER, FAN[1], DECK)], arc(INNER - 0.1, FAN[1], FAN[0] + 360.0), vec![spot(CRANE, INNER, FAN[0], DECK), spot(CRANE, HEAD[1], FAN[0], DECK)]] {
-        rail(l, &edge, ramp::RAIL);
-    }
+    edges().iter().for_each(|edge| rail(l, edge, ramp::RAIL));
     rail(l, &(0..=12).map(|k| spot(CRANE, COLLAR, k as f32 * 30.0, DECK)).collect::<Vec<_>>(), 0.8);
     // 돌집: 문을 가운데로 낸 세 벽과 지붕.
     let (at, rot) = (out().0, turn(HEAD[0]));

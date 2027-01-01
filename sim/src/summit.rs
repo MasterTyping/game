@@ -102,6 +102,12 @@ pub fn climb(w: &mut World) {
     w.told.extend((0..4).map(Scene::Cellar));
 }
 
+/// 확인용. 마감돌까지 놓고 등을 끈 다음으로 친다.
+pub fn set(w: &mut World) {
+    w.level.switches.iter_mut().filter(|s| s.group != LAST).for_each(|s| s.on_until = u32::MAX);
+    w.told.push(Scene::Enter(Place::Summit));
+}
+
 /// 떨어진 사람을 받고, 사람들이 있는 방의 장치를 움직인다.
 pub(crate) fn step(w: &mut World) {
     let solo = w.solo();
@@ -186,7 +192,8 @@ pub(crate) fn shared(w: &World) -> Option<View> {
         // 나뉜 뒤에는 조금 더 가까워져야 합친다.
         return (a.pos.distance(b.pos) < if w.one_screen { stair::APART[1] } else { stair::APART[0] }).then(stair::view);
     }
-    hoist::view(w, 0).filter(|v| hoist::view(w, 1).as_ref() == Some(v))
+    // 등이 꺼지는 것도 한 화면으로 본다.
+    hoist::dimming(w).or_else(|| hoist::view(w, 0).filter(|v| hoist::view(w, 1).as_ref() == Some(v)))
 }
 
 /// 스틱의 앞. 따라가는 화면에서는 제 길이 가는 쪽이고, 마루의 멎은 화면에서는 화면의 안쪽이되 줄이 그쪽에 있으면 줄로 향한다.
@@ -219,7 +226,7 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     }
     let dir = onward(road, at, p.facing);
     // 한 길을 함께 가는 동안은 옆으로 비켜서 간다.
-    let apart = if room_of(at) == DOWN { 0.0 } else if at.y < DECK - 0.2 { b.lane * 0.7 } else { return b.walk(p.pos + dir * 8.0) };
+    let apart = if room_of(at) == DOWN || at.y < DECK - 0.2 { b.lane * 0.7 } else { return b.walk(p.pos + dir * 8.0) };
     let off = apart - (at - nearest(road, at).1).dot(dir.cross(Vec3::Y));
     b.walk(p.pos + (dir + dir.cross(Vec3::Y) * (off * 0.3).clamp(-0.3, 0.3)) * 8.0)
 }

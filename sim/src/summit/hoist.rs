@@ -517,8 +517,14 @@ fn grip(w: &mut World, broke: bool) {
 }
 
 /// 등이 꺼지는 것을 비추는 화면. 두 사람과 돌과 돌집과 그 너머의 마을이 함께 든다.
+const DIM: u32 = 150;
 fn darkening() -> View {
     View::Fixed(Eye { lens: 58.0, ..Eye::new(spot(CRANE, 6.5, 340.0, 24.0), spot(CRANE, 9.0, 170.0, 18.4)) })
+}
+
+/// 등이 꺼지는 것을 비추는 동안의 화면.
+pub(super) fn dimming(w: &World) -> Option<View> {
+    w.reveal.filter(|_| (DARK - 10..DARK + DIM).contains(&works(w).set)).map(|_| darkening())
 }
 
 fn after(w: &mut World) {
@@ -528,7 +534,7 @@ fn after(w: &mut World) {
     let (set, door, shown) = (works.set, works.door, works.shown);
     if set == DARK - 10 && !shown {
         w.level.floor_mut().summit.hoist.shown = true;
-        w.moment(darkening(), 150);
+        w.moment(darkening(), DIM);
     }
     let rung = set.checked_sub(TOLL).filter(|t| t % EVERY == 0 && t / EVERY < TOLLS);
     if let Some(n) = rung {
@@ -592,15 +598,15 @@ pub(super) fn view(w: &World, i: usize) -> Option<View> {
     }
     let eye = |eye: (f32, f32, f32), look: (f32, f32, f32), lens: f32| Some(View::Fixed(Eye { lens, ..Eye::new(spot(CRANE, eye.0, eye.1, eye.2), spot(CRANE, look.0, look.1, look.2)) }));
     if works.stage >= Stage::Ask && works.close {
-        return eye((8.6, 252.0, 22.5), (1.0, 252.0, 21.0), 36.0);
+        return eye((8.6, 252.0, 22.5), (1.0, 252.0, 21.45), 36.0);
     }
     if !works.arrived[i] {
         return None;
     }
     if works.stage <= Stage::Raise && works.y < TIERS[2] + 0.6 {
-        return eye((20.0, 255.0, 31.0), (11.5, 254.0, 16.5), 52.0);
+        return eye((21.0, 255.0, 36.0), (9.2, 254.0, 17.5), 56.0);
     }
-    eye((24.0, 255.0, 26.0), (7.0, 254.0, 16.5), 56.0)
+    eye((24.0, 255.0, 31.0), (5.6, 254.0, 19.3), 54.0)
 }
 
 /// `i`가 지금 눌러야 하는 것과 그 그림이 뜰 자리.

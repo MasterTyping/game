@@ -203,8 +203,8 @@ pub fn laid(out: &mut Vec<Instance>, k: usize, foot: Vec3, turn: f32) {
 
 /// 허리등이 두 틱 사이의 `t`에서 내는 빛.
 /// `glow`는 두 등의 밝기다(`World::lamp`).
-pub fn lights(lanterns: &[Lantern; 2], t: f32, glow: f32) -> impl Iterator<Item = Lamp> + '_ {
-    lanterns.iter().enumerate().filter_map(move |(k, l)| l.flames.map(|[a, b]| Lamp { at: a.lerp(b, t), radius: 3.6, color: hex(0xffb060) * 0.75 * glow, seed: k as f32 * 2.3 }))
+pub fn lights<'a>(lanterns: &'a [Lantern; 2], t: f32, world: &'a World) -> impl Iterator<Item = Lamp> + 'a {
+    lanterns.iter().enumerate().filter_map(move |(k, l)| l.flames.map(|[a, b]| Lamp { at: a.lerp(b, t), radius: 3.6, color: hex(0xffb060) * 0.75 * world.wick(k), seed: k as f32 * 2.3 }))
 }
 
 #[cfg(test)]
@@ -310,7 +310,7 @@ mod tests {
             let (p, look) = (world.players[0].as_ref().unwrap(), animator.look(&cast, 1.0));
             let model = crate::models::posture(&world, (0, p), 1.0, &look);
             lanterns.iter_mut().enumerate().for_each(|(k, l)| l.tick((0, k), &cast.kid, model, &look));
-            assert_eq!(lights(&lanterns, 0.5, 1.0).count(), 2);
+            assert_eq!(lights(&lanterns, 0.5, &world).count(), 2);
         }
         world.join(1);
         assert_eq!([0, 1].map(|k| wearer(&world, k)), [Some(0), Some(1)]);

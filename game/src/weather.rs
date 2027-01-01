@@ -194,6 +194,7 @@ pub fn of(place: Place) -> Option<&'static Weather> {
         Place::Glass => &MOON,
         Place::Keep => &STORM,
         Place::Steeple => &DAWN,
+        Place::Summit => &CLEAR,
         _ => return None,
     };
     Some(ASKED.unwrap_or(own))
@@ -290,7 +291,7 @@ mod tests {
             assert!(w.rim.iter().sum::<f32>() > 0.8, "{name}");
         }
         assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Rooms, Place::Shop, Place::Throne].into_iter().all(|p| of(p).is_none()));
-        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG) && of(Place::Glass) == Some(&MOON) && of(Place::Keep) == Some(&STORM) && of(Place::Steeple) == Some(&DAWN));
+        assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG) && of(Place::Glass) == Some(&MOON) && of(Place::Keep) == Some(&STORM) && of(Place::Steeple) == Some(&DAWN) && of(Place::Summit) == Some(&CLEAR));
     }
 
     #[test]

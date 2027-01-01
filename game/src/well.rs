@@ -463,12 +463,12 @@ pub fn seated(s: &mut Stage, feet: Vec3, near: Option<Vec3>, time: f32) {
 }
 
 /// 식구가 지니던 것을 마당에 놓는다. 마당의 것과 같은 결로 그려야 화면이 다가가도 비워지지 않는다.
-fn lent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat) {
+pub(crate) fn lent(out: &mut Vec<Instance>, shape: Shape, at: Vec3, rot: Quat) {
     out.push(Instance { form: SCAN, ..instance(shape, at, rot, Vec3::ONE, Vec3::ONE.extend(1.0), PLAIN) });
 }
 
 /// 처진 밧줄.
-fn slack(out: &mut Vec<Instance>, from: Vec3, to: Vec3, deep: f32) {
+pub(crate) fn slack(out: &mut Vec<Instance>, from: Vec3, to: Vec3, deep: f32) {
     let parts = (from.distance(to) / 0.5).ceil() as u32;
     let on = |k: u32| { let s = k as f32 / parts as f32; from.lerp(to, s) - Vec3::Y * deep * 4.0 * s * (1.0 - s) };
     (0..parts).for_each(|k| devices::cord(out, CordRope, on(k), on(k + 1), 1.0));
@@ -753,7 +753,7 @@ fn mason(out: &mut Vec<Instance>) {
     put(out, WellBowl, side + Vec3::Y * 0.36, Quat::from_rotation_y(1.1), Vec3::splat(1.5));
 }
 /// 그렝이의 모형에서 도르래의 고리가 있는 자리.
-const PULLEY: Vec3 = Vec3::new(-0.444, -0.20, -0.68);
+pub(crate) const PULLEY: Vec3 = Vec3::new(-0.444, -0.20, -0.68);
 /// 상에 눕힐 때 쓰는 그 가운데와, 바퀴의 납작한 쪽.
 const PULLEY_MIDDLE: Vec3 = Vec3::new(-0.436, 0.136, -0.731);
 const PULLEY_FLAT: Vec3 = Vec3::new(0.909, -0.244, 0.337);
