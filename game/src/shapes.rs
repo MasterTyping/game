@@ -1705,6 +1705,29 @@ pub enum Shape {
     KeeVault,
     // 방0 먹줄 마당 (Cou)
     // 방1 천장 위 (Att)
+    AttFace,
+    AttCrib0,
+    AttCrib1,
+    AttCrib2,
+    AttCrib3,
+    AttCrib4,
+    AttCrib5,
+    AttCrib6,
+    AttWest,
+    AttEast,
+    AttReel,
+    AttCoil,
+    AttPawl,
+    AttCheek,
+    AttSheave,
+    AttSeat,
+    AttTread,
+    AttLamp,
+    AttLampGlass,
+    AttWeb,
+    AttRib,
+    AttRim0,
+    AttRim1,
     // 방2 갈라진 고리 (Rin)
     // 방3 모형 성 (Mod)
     // 방4 지하실 (Cel)

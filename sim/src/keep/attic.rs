@@ -152,10 +152,10 @@ pub(crate) fn level(l: &mut Level) {
     // 통 속에서는 늘 서쪽 벽의 감개와 밧줄과 창살을 본다. 방은 돌고 화면은 돌지 않는다. 문 너머의 점을 향하므로 앞만 눌러도 벽을 따라 문에 닿는다.
     l.shot(west + Vec3::new(-0.6, -2.0, -14.0), west + Vec3::new(drum::LONG, 8.0, 14.0), View::Chase { way: Way::Hub(west - Vec3::X * 20.0), shot: Shot { back: 9.0, up: 6.5, ahead: 5.0, aim: 2.4, lens: 68.0, solid: true } });
     stairs(l, ATTIC, &LINES, SHOT);
-    // 다락 너머 통의 윗문에 걸린 작업등을 보고, 걸어갈 널길을 따라 등 뒤로 온다. 걸음을 떼는 쪽을 등지지 않을 만큼만 문 쪽을 본다.
+    // 본당으로 꺼진 구멍과 그 너머 통의 윗문에 걸린 작업등을 한 화면에 보고, 걸어갈 널길을 거슬러 등 뒤로 온다.
     let at = UPPER[10];
     let back = (UPPER[11] - UPPER[9]).with_y(0.0).normalize();
-    l.floor_mut().reveals.push((ATTIC, View::Rail { run: [Vec3::ZERO; 2], eye: [spot(ATTIC, 45.7, 170.0, HIGH + 7.0), at - back * 6.4 + Vec3::Y * 3.4], look: [west + Vec3::new(-12.0, HIGH - LOW + 1.0, 0.0), at + back * 9.0 + Vec3::Y], lens: 56.0 }));
+    l.floor_mut().reveals.push((ATTIC, View::Rail { run: [Vec3::ZERO; 2], eye: [AXIS[ATTIC] + Vec3::new(-47.0, HIGH + 5.2, -13.0), at - back * 6.4 + Vec3::Y * 3.4], look: [west + Vec3::new(-31.0, HIGH - LOW - 9.0, 0.0), at + back * 9.0 + Vec3::Y], lens: 56.0 }));
 }
 
 /// 통의 윗문에서 떨어지는 것은 길이라 받지 않는다.
