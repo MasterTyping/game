@@ -15,6 +15,8 @@ use crate::{Input, RADIUS, World};
 /// 이긴 뒤 여기까지 오면 층이 끝난다. 지붕 동쪽의 들창이다.
 pub const EXIT: f32 = AXIS[STAGE].x + OUT;
 pub const HATCH: Vec3 = Vec3::new(22.0, ROOF, 0.0);
+/// 일터와 첨탑의 벽 사이에 짐을 쌓은 시렁의 가운데가 축에서 떨어진 거리.
+pub const STORES: f32 = 12.25;
 /// 떨어진 사람을 그 단으로 오르는 길의 첫 점에 내려놓는 단계.
 pub const BELOW: std::ops::Range<u32> = 3..8;
 
