@@ -90,15 +90,13 @@ def bay(kind):
     if kind in (1, 5):  # 창으로 하늘이 보이게 뒤를 막지 않는다
         m = [loft.clad(path, 0.0, lambda s: TALL, None, hole, course, long, (-0.02, 0.09))]
     else:
-        m = k.ashlar(path, 0.0, TALL, seed, {2: 0.08, 3: 0.05, 4: 0.06}.get(kind, 0.02), (), course, long)
+        m = k.ashlar(path, 0.0, TALL, seed, -0.3, (), course, long)
     if kind == 1:
         m += around((0.62, 0.9, 3.62)) + reveal(0.60, 0.9, 3.1) + [k.dark(1.5, 0.1, 1.1, 0, 3.7, -0.55, 1.1), k.dark(1.4, 0.12, 1.5, 0, 0.80, -0.75, 1.3)]
         m.append(g.framed(path, BAY / 2, 0.9, 0.60, 2.1, 54).move(0, 0, 0.05))
         m.append(stone(1.9, 0.20, 0.9, 110, 0.04, 0.12, 7).move(0, 0.78, 0.12))
     else:
         m.append(k.dark(BAY, TALL, 0.3, 0, TALL / 2, -0.3 - 0.35 * (kind == 5), 0.4))
-    if kind == 2:
-        m += k.tears(path, 0.3, TALL - 0.3, 3)
     if kind == 3:
         for y in (1.55, 4.15):
             m.append(beam((-BAY / 2 - 0.05, y, 0.03), (BAY / 2 + 0.05, y, 0.03), 0.26, 0.24, "Oak", (0, 1, 0), 2).tint(g.dice.uniform(0.75, 1.0)))
@@ -246,7 +244,7 @@ def slit():
 
 
 def dome():
-    """둥근 천장의 한 낯(45도). 갈비가 이음을 덮고, 꼭대기의 테 밑으로 마감돌의 밑면이 보인다. 마루가 y 0이라 밑으로 내려간다."""
+    """둥근 천장의 한 낯(45도). 돌을 둥글게 켜켜이 물려 올렸고 갈비가 이음을 덮는다. 꼭대기에서는 바랜 쐐기돌의 테가 마감돌을 사방에서 문다. 마루가 y 0이라 밑으로 내려간다."""
     y = lambda r: -4.4 + 3.9 * (1 - ((r - 0.9) / 10.8) ** 2)
     r, a = np.linspace(11.7, 0.9, 16), np.linspace(-22.6, 22.6, 9)
     points = [(q * math.cos(math.radians(c)), y(q), -q * math.sin(math.radians(c))) for q in r for c in a]
@@ -255,13 +253,31 @@ def dome():
     shell = v.quads(points, [(face(i, j), face(i + 1, j), face(i + 1, j + 1), face(i, j + 1)) for i in range(15) for j in range(8)], "Hewn", uv)
     if shell.n[0, 0, 1] > 0:
         shell = v.Mesh(shell.p[:, ::-1], -shell.n[:, ::-1], shell.u[:, ::-1], shell.m, shell.c[:, ::-1])
-    m = [shell.tint(0.80, 0.72, 0.58)]
-    q = np.linspace(11.6, 1.0, 11)
+    m = [shell.tint(0.20, 0.18, 0.15)]
+    slope = lambda p, c: np.array((c - p, y(c) - y(p), 0))
+    # `p`에서 `c`까지의 켜에서 `a`도에 물린 돌. 낯이 방 쪽이고 켜와 켜의 이음은 어긋난다.
+    def laid(p, c, a, wide, thick, sink, tone):
+        t = stone(wide, np.linalg.norm(slope(p, c)) - 0.014, thick, 60, 0.03, 0.09, 5)
+        t.p[..., 0] *= 1 - 2 * t.p[..., 1] / np.linalg.norm(slope(p, c)) * (p - c) / (p + c)  # 가운데로 갈수록 좁다
+        t = g.set_(t, ((p + c) / 2, (y(p) + y(c)) / 2 + sink, 0), (0, 0, 1), slope(p, c)).spin(a)
+        m.append(t.tint(*(tone * np.array((1.0, 0.95, 0.86)))))
+    cut = [11.7, 10.6, 9.6, 8.5, 7.5, 6.6, 5.6, 4.7, 3.8, 3.0, 2.1]
+    for n, (p, c) in enumerate(zip(cut, cut[1:])):
+        mid = math.radians(45) * (p + c) / 2
+        edge = g.split(mid, 0.8, 1.9) if mid > 2.0 else np.array((0, mid * (0.4 + 0.2 * (n % 2)), mid))
+        for s0, s1 in zip(edge, edge[1:]):
+            laid(p, c, math.degrees((s0 + s1) / 2 / mid * math.radians(45)) - 22.5, s1 - s0 - 0.014, 0.30, 0.10 + g.dice.uniform(-0.02, 0.02), g.dice.uniform(0.80, 1.05))
+    # 마감돌을 무는 테: 밖으로 벌어진 큰 쐐기돌 둘과 그 둘레의 띠.
+    for a in (-11.25, 11.25):
+        t = stone(1.0, 1.26, 0.66, 130, 0.03, 0.06, 6)
+        t.p[..., 0] *= (1.47 - t.p[..., 1]) * math.radians(22.5) * 0.985
+        m.append(g.set_(t, (1.47, -0.66, 0), (0, 0, 1), (-1, 0, 0)).spin(a).tint(1.30, 1.22, 1.06))
+        m.append(stone(0.30, 0.46, 2.25 * math.radians(22.5) - 0.01, 70, 0.05, 0.05, 4).move(2.25, -0.72, 0).spin(a).tint(1.1, 1.02, 0.88))
+    q = np.linspace(11.6, 2.35, 10)
     for p, c in zip(q, q[1:]):
         one, two = np.array((p, y(p) - 0.16, 0)), np.array((c, y(c) - 0.16, 0))
         m.append(g.set_(stone(np.linalg.norm(two - one) - 0.012, 0.44, 0.48, 60, 0.03, 0.09, 5), (one + two) / 2, two - one).spin(-22.5))
     m = steeple.done(join(m), 12340, -9)
-    stain(m, 7.0, 0.0, 4.0, 1.2, (0.55, 0.58, 0.46), 12350)
     m.c = np.clip(m.c, 0, 1)
     return m
 

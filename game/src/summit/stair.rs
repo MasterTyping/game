@@ -166,6 +166,9 @@ pub fn decor(out: &mut Vec<Instance>, _: &Level) {
     lay(SumNet, 0, 10.6, 9.2, 0.0);
     lay(SumPack, 1, 10.72, -9.0, 0.0);
     lay(SumKit, 2, 10.75, -1.0, 0.0);
+    // 첫 층참의 이정표. 돌이 놓인 뒤라 불이 없다.
+    let at = sim::summit::shrine(3, Vec3::ZERO);
+    put(out, VilShrine, at, turned(at.x.to_degrees()), Vec3::splat(1.5));
 }
 
 /// 아래 문 밖: 여덟모의 발치를 두른 턱과 밧줄 난간, 꺼진 등 하나. 그 너머가 성과 골짜기의 아침이다.
@@ -207,14 +210,15 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, _: f32, t: f32) {
     }
     // 마감돌의 둘레로 새어 가운데를 내려오는 볕.
     fx::beam(out, c + Vec3::Y * 18.6, c + Vec3::Y * 0.1, 0.85, Style::Tint(hex(0xffe8c0)), 0.16);
-    // 다 내려온 사람들이 올려다볼 때 돌이 한 번 반짝인다.
-    let part = (works.look as f32 + t - 104.0) / 40.0;
-    if (0.0..1.0).contains(&part) {
-        let much = (part * TAU / 2.0).sin();
-        let at = c + Vec3::new(0.20, 18.2, 0.35);
-        fx::sprite(out, at, 2.2 * much, (hex(0xfff2c8), 0.9 * much), (1, 0.0, 0.0));
-        fx::sprite(out, at, 3.4, (hex(0xffe2a0), 0.45 * much), (0, 0.0, 0.0));
+    let much = gleam(works, t);
+    if much > 0.0 {
+        fx::sprite(out, c + Vec3::Y * 18.3, 4.4, (hex(0xffe2a0), 0.34 * much), (0, 0.0, 0.0));
     }
+}
+
+/// 다 내려온 사람들이 올려다볼 때 돌과 그 테가 한 번 환해지는 세기.
+fn gleam(works: &Works, t: f32) -> f32 {
+    (((works.look as f32 + t - 90.0) / 60.0).clamp(0.0, 1.0) * TAU / 2.0).sin()
 }
 
 /// 볕이 바로 드는 쪽의 창인지.
@@ -223,7 +227,7 @@ fn sunny(a: f32) -> bool {
 }
 
 /// 창마다 드는 아침빛과, 가운데로 내려온 볕이 바닥에서 되비친 빛.
-pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
+pub fn mood(world: &World, t: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
     // 벽 안이다.
     mood.wet = 0.0;
     glows.extend(walls().filter(|w| w.2 != Hole::None).map(|(a, y, _)| {
@@ -231,6 +235,8 @@ pub fn mood(world: &World, _: f32, mood: &mut Mood, glows: &mut Vec<Lamp>) {
         Lamp { at: spot(DOWN, WALL[0] - 1.4, a, y + 2.4), radius: 9.5, color: hex(color) * much, seed: 0.0 }
     }));
     glows.extend([3.0, 9.0, 15.0].map(|y| Lamp { at: AXIS[DOWN] + Vec3::Y * y, radius: 12.0, color: hex(0xffe8c0) * 9.0, seed: 0.0 }));
+    // 마감돌과 그것을 문 테의 낯.
+    glows.push(Lamp { at: AXIS[DOWN] + Vec3::Y * 17.2, radius: 5.5, color: hex(0xffe8c4) * (8.0 + 13.0 * gleam(works(world), t)), seed: 0.0 });
     // 아래 문의 볕. 닫혀 있어도 널의 틈으로 새어 문지방 앞이 환하다.
     let open = world.level.floor.as_ref().is_some_and(|f| f.summit.stair.open > 20);
     glows.push(Lamp { at: spot(DOWN, WALL[0] - 1.1, DOOR[0], 0.9), radius: if open { 11.0 } else { 7.0 }, color: hex(0xfff0d0) * if open { 20.0 } else { 12.0 }, seed: 0.0 });
