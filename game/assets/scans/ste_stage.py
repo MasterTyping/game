@@ -80,6 +80,9 @@ def slat(poly, way, tone, slot="Oak", top=0.0, thick=0.0, nails=True):
     flat = np.concatenate([inner, poly, poly])
     wide, long = v.GRAIN[slot]
     shift, flip = g.dice.random(2), g.dice.choice((-1, 1), 2)
+    # 그림의 왼쪽 끝에는 검게 썩은 자국이 있어, 여러 장에 나란히 서면 같은 그림인 것이 드러난다. 그 데를 비켜 떠낸다.
+    edge = (np.ptp(flat @ across) + thick) / 2 / wide
+    shift[0] = 0.05 + edge + shift[0] * max(0.86 - 2 * edge, 0.0) - (flat @ across).min() * flip[0] / wide - edge * flip[0]
     uv = np.stack([flat @ across * flip[0] / wide + np.concatenate([np.zeros(2 * n), np.full(n, thick / wide)]), flat @ way * flip[1] / long], -1) + shift
     m = quads(p, faces, slot, uv)
     low = m.p[..., 1] < drop - 0.008
@@ -116,7 +119,7 @@ def toned(base, spread=0.16):
     return np.array(base) * g.dice.uniform(1 - spread, 1 + spread) * (1 + g.dice.normal(0, 0.025, 3))
 
 
-def boards(box, way, planes=(), wide=(0.36, 0.54), long=(3.0, 5.4), base=OLD, gone=0.0, keep=None, top=0.0, nails=True, old=0.25):
+def boards(box, way, planes=(), wide=(0.36, 0.54), long=(3.0, 5.4), base=OLD, gone=0.0, keep=None, top=0.0, nails=True, old=0.25, fresh=0.0):
     """네모난 데를 `way`의 결로 덮은 널들. 줄마다 폭이 다르고 이음이 엇갈린다."""
     (x0, z0, x1, z1), way = box, np.array(way, float) / np.linalg.norm(way)
     across = np.array((-way[1], way[0]))
@@ -130,7 +133,7 @@ def boards(box, way, planes=(), wide=(0.36, 0.54), long=(3.0, 5.4), base=OLD, go
             if poly is None or g.dice.random() < gone or keep is not None and not keep(poly):
                 continue
             dark = g.dice.random() < old
-            out += slat(poly, way, toned(np.array(base) * (0.70 if dark else 1.0)), "Oak", top, nails=nails)
+            out += slat(poly, way, toned(np.array(base) * (0.70 if dark else 1.0) if fresh <= 0 or g.dice.random() > fresh else np.array(WARM) * 1.12), "Oak", top, nails=nails)
     return out
 
 
@@ -209,7 +212,7 @@ def court():
     lime = limed(q[:, ::-1], f[:, ::-1], seed + 2)
     line = lambda p: bool(bare(np.array(p[0]), np.array(p[1])) < 0.22)
     m = boards((-20.4, -20.4, 20.4, 20.4), (1, 0), sides(COURT), base=OLD, top=-0.016, keep=lambda poly: any(line(q) for q in [*poly, *((poly + np.roll(poly, -1, 0)) / 2), poly.mean(0)]) or np.linalg.norm(poly.mean(0)) > 16)
-    m = [worn(m, seed + 4, moss=0.25), lime, lining(rim(COURT))]
+    m = [worn(m, seed + 4, size=2.6, moss=0.25), lime, lining(rim(COURT))]
     # 첨탑의 평면: 여덟 모의 벽과 속, 겹친 두 네모에서 잡은 별, 갈비의 금과 모서리의 기둥
     free = lambda x, z: bare(np.array(x), np.array(z)) > 0.12
     ink, red = (0.10, 0.08, 0.07), (0.42, 0.20, 0.13)
@@ -439,6 +442,18 @@ def span(kind):
 
 # --- 지붕 ------------------------------------------------------------------------
 
+# 여덟 쪽의 널. 해와 비를 받은 만큼 바랜 정도가 다르고, 들마루도 같은 차례를 따른다.
+AGED = [(1.30, 1.05, 0.74), (1.06, 0.98, 0.86), (0.98, 0.94, 0.86), (1.20, 1.00, 0.74), (1.02, 0.90, 0.72), (1.24, 1.06, 0.80), (1.10, 1.00, 0.84), (1.16, 0.94, 0.68)]
+
+
+def spill(x0, z0, r, seed):
+    """쏟은 회가 굳어 닳은 자국."""
+    x, z = np.meshgrid(np.linspace(-1.5 * r, 1.5 * r, 17) + x0, np.linspace(-1.5 * r, 1.5 * r, 17) + z0, indexing="ij")
+    f = 0.9 - np.hypot(x - x0, (z - z0) * 1.35) / r + 0.55 * g.solid_noise(np.stack([x, x * 0, z], -1), 0.55, seed) + 0.25 * g.solid_noise(np.stack([x, x * 0, z], -1), 1.7, seed + 1)
+    q = pulled(np.stack([x, np.zeros_like(x), z], -1), f, (0, 2))
+    q[..., 1] = -0.02 + 0.045 * ease(0.0, 0.35, f)
+    return limed(q[:, ::-1], f[:, ::-1], seed + 2)
+
 def wedge(middle, half, r0, r1, turn, **more):
     """축에서 `middle`도를 보는 쐐기를 둘레를 따라 가는 널로 덮는다."""
     a = math.radians(middle)
@@ -452,12 +467,12 @@ def wedge(middle, half, r0, r1, turn, **more):
 
 
 def roof():
-    """첨탑의 꼭대기 마루. 여덟 갈비 사이를 둘레를 따라 널로 메워 별처럼 짰다. 갈비마다 쇠띠로 누르고 한가운데에 으뜸기둥의 머리를 쇠테로 묶었다."""
+    """첨탑의 꼭대기 마루. 여덟 갈비 사이를 둘레를 따라 널로 메워 별처럼 짰다. 갈비마다 쇠띠로 누르고 한가운데에 으뜸기둥의 머리를 쇠테로 묶었다.
+    끝내 올리지 못한 첨탑의 관이 분필 금으로 남았고, 그 여덟 기둥이 설 구멍은 널로 덮어 두었다."""
     m = []
     for n in range(8):
-        tone = np.array(OLD) * (1.16 if n % 2 else 0.98)
-        m += wedge(45.0 * n, 22.5, 0.95, CROWN, 0.0, base=tone, wide=(0.48, 0.66), old=0.16)
-    m = [worn(m, 10600, lambda x, z: 0.55 * np.exp(-((np.hypot(x, z) - 7.5) / 4.0) ** 2)), lining(rim(CROWN))]
+        m += wedge(45.0 * n, 22.5, 0.95, CROWN, 0.0, base=AGED[n], wide=(0.48, 0.66), old=0.14, fresh=0.05, nails=False)
+    m = [worn(m, 10600, lambda x, z: 0.55 * np.exp(-((np.hypot(x, z) - 7.5) / 4.0) ** 2), 2.6), lining(rim(CROWN))]
     for n in range(8):
         a = math.radians(45 * n + 22.5)
         way = np.array((math.cos(a), 0, math.sin(a)))
@@ -466,6 +481,15 @@ def roof():
             m.append(beam(way * (s1 - 0.5) + (0, 0.012, 0), way * (s1 - 0.1) + (0, 0.012, 0), 0.40, 0.012, "Iron", detail=0))
     m.append(b.turned([(-0.10, 1.0), (0.018, 0.98), (0.022, 0.0)], "Dark", 16).tint(1.1, 0.95, 0.75))
     m += [v.hoop(r, 0.07).spin(90, "x").move(0, 0.022, 0) for r in (0.97, 0.45)]
+    chalk, free = (1.5, 1.42, 1.28), lambda x, z: g.solid_noise(np.array([[x, 0.0, z]]), 0.3, 10620)[0] < 0.25
+    corner = [(14.6 * math.cos(math.radians(45 * n)), 14.6 * math.sin(math.radians(45 * n))) for n in range(9)]
+    m += stroke(corner, 0.10, 0.022, free, chalk, 10621) + stroke(flat_ring(12.6, 72), 0.06, 0.021, free, chalk, 10622) + stroke(flat_ring(5.2, 36), 0.08, 0.021, free, chalk, 10623)
+    for n in range(8):
+        m += stroke([corner[n], corner[(n + 3) % 8]], 0.06, 0.023, free, chalk, 10624)
+        lid = [beam((-0.52, 0.006, z), (0.52, 0.006, z), 0.24, 0.05, "Dark", detail=0).tint(1.5, 1.25, 0.95) for z in (-0.38, -0.13, 0.13, 0.38)]
+        lid += [beam((x, 0.012, -0.62), (x, 0.012, 0.62), 0.13, 0.06, "Oak", detail=0).tint(*WARM) for x in (-0.60, 0.60)] + [block(0.9, 0.012, 0.08, "Iron").move(0, 0.036, z) for z in (-0.3, 0.3)]
+        m.append(join(lid).move(14.6, 0, 0).spin(45 * n))
+    m += [spill(-8.6, 5.2, 1.9, 10630), spill(5.4, -9.4, 1.5, 10634), spill(-3.0, -12.4, 0.9, 10638)]
     return join(m)
 
 
@@ -478,11 +502,11 @@ def wing(hatch):
     turn = lambda p: np.stack([p[..., 0] * math.cos(lean) - p[..., 1] * math.sin(lean), p[..., 0] * math.sin(lean) + p[..., 1] * math.cos(lean)], -1)
     clear = lambda poly: not any(x0 < p[0] < x1 and z0 < p[1] < z1 for x0, z0, x1, z1 in hole for p in turn(np.concatenate([poly, (poly + np.roll(poly, -1, 0)) / 2, [poly.mean(0)]])))
     for s in (-1, 1):
-        m += wedge(11.25 * s, 11.25, CROWN + 0.01, WING, 11.25, base=np.array(OLD) * (1.08 if s > 0 else 0.94), keep=clear, wide=(0.42, 0.56), long=(1.6, 3.2) if hatch else (3.0, 5.0))
+        m += wedge(11.25 * s, 11.25, CROWN + 0.01, WING, 11.25, base=AGED[3 if s > 0 else 2], keep=clear, wide=(0.42, 0.56), nails=False, fresh=0.07, long=(1.6, 3.2) if hatch else (3.0, 5.0))
     under = [q for a in (-22.5, 0.0, 22.5) for q in [(WING / math.cos(math.pi / 16) * math.cos(math.radians(a)), WING / math.cos(math.pi / 16) * math.sin(math.radians(a)))]]
     under = [(CROWN * math.cos(math.radians(-22.5)), CROWN * math.sin(math.radians(-22.5))), *under, (CROWN * math.cos(math.radians(22.5)), CROWN * math.sin(math.radians(22.5)))]
     back = lambda p: np.stack([p[..., 0] * math.cos(lean) + p[..., 1] * math.sin(lean), -p[..., 0] * math.sin(lean) + p[..., 1] * math.cos(lean)], -1)
-    m = [worn(m, 10640 + hatch)]
+    m = [worn(m, 10640 + hatch, size=2.6)]
     if hatch:  # 들창의 네 둘레로 나누어 댄다
         ways = [(np.array((1.0, 0)), at - hx), (np.array((-1.0, 0)), -at - hx), (np.array((0, 1.0)), -hz), (np.array((0, -1.0)), -hz)]
         mid = [(np.array((-1.0, 0)), hx - at), (np.array((1.0, 0)), at + hx)]

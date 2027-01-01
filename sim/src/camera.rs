@@ -1035,6 +1035,9 @@ impl World {
         let spot = |p: &Player| if p.active() { p.pos } else { p.safe };
         let floor = self.level.floor.as_ref();
         let nest = rival.is_some() && floor.is_some_and(|f| embraced(f.place));
+        let crossing = floor.is_some_and(|f| matches!(f.place, Place::Keep | Place::Steeple) && self.players.iter().flatten().any(|p| p.active() && f.stage.guide(p.pos).is_some()));
+        // 첨탑에서 오르는 동안은 위에서 기다리는 볕뉘보다 길과 사람을 가까이 담는다.
+        let near = rival.filter(|_| !crossing || self.place() == Place::Keep);
         // 사람에게 가장 가까운 처진 줄. 막 끊긴 줄도 두 끝이 튕기는 1초 동안은 비춘다.
         let sagging = |people: &[Vec3], tied: Option<Vec3>| {
             let knots = floor.filter(|_| nest)?.props.iter().filter(|p| p.kind == PropKind::Plate && (p.hp > 0.0 || p.ticks < 60)).map(|p| p.pos);
@@ -1122,7 +1125,7 @@ impl World {
             camera.cut &= view.is_some() || self.level.tall();
             let was = camera.dir;
             // 좁은 반쪽 화면에서도 보스가 보이게 그쪽을 조금 더 비춘다.
-            let lean = rival.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.45, 0.0, 0.3)).clamp_length_max(6.0));
+            let lean = near.map_or(Vec3::ZERO, |b| ((b - p.pos) * Vec3::new(0.45, 0.0, 0.3)).clamp_length_max(6.0));
             // 돌지 않는 화면은 그만큼 더 옮기고 물러나야 둘이 다 담긴다. 보스가 순간 이동을 해도 천천히 옮긴다.
             // 보스가 순간이동해도 화면은 미끄러져 간다.
             let (goal, rate) = if self.calm { (lean * Vec3::new(1.15, 1.0, 1.0), 0.1) } else { (lean, 0.3) };
@@ -1152,8 +1155,8 @@ impl World {
                         Some(hub) if nest => Way::Hub(rival.map_or(hub, |foe| here + (hub.lerp(foe, NEST_LEAN) - here) * 100.0)),
                         // 건너가는 사람은 다음 자리를, 먼저 닿은 사람은 다리로 오는 그를 마주 본다.
                         Some(hub) if coming && f.stage.guide(here).is_none() => Way::Hub(rival.map_or(hub, |foe| here + (foe - here) * 100.0)),
-                        // 옛 성에서 다음 자리로 건너는 동안은 길을 따라 본다. 앞만 눌러도 다리목에 닿는다.
-                        Some(hub) => match Some(&f.stage).filter(|s| f.place == Place::Keep && self.players.iter().flatten().any(|p| p.active() && s.guide(p.pos).is_some())).and_then(|s| crate::keep::foot::road(s, here)) {
+                        // 옛 성과 첨탑에서 다음 자리로 건너는 동안은 길을 따라 본다. 앞만 눌러도 다리목에 닿는다.
+                        Some(hub) => match Some(&f.stage).filter(|_| crossing).and_then(|s| crate::keep::foot::road(s, here)) {
                             // 등지고 있었으면 홱 돌지 않고 조금씩 돌아선다.
                             Some(road) => Way::Line(Quat::from_rotation_y(turn(camera.dir, road).clamp(-1.0, 1.0)) * camera.dir),
                             None => Way::Hub(rival.map_or(hub, |foe| hub.lerp(foe, HUB_LEAN))),
@@ -1192,7 +1195,7 @@ impl World {
                 let middle = a.midpoint(b);
                 // 보스가 순간이동해도 화면은 미끄러져 간다. 너새를 이긴 뒤에는 떨어지는 상까지 셋을 담는다.
                 let spoil = spoil.map(|s| s.pos.with_y(s.foot + crate::sign::TALL));
-                let goal = rival.or(spoil).map_or(Vec3::ZERO, |foe| (foe - middle).clamp_length_max(REACH));
+                let goal = near.or(spoil).map_or(Vec3::ZERO, |foe| (foe - middle).clamp_length_max(REACH));
                 camera.lean = if fresh { goal } else { was_lean + (goal - was_lean) * 0.07 };
                 let foe = middle + camera.lean;
                 // 너새의 무대에서는 사람에게 가장 가까운 처진 매듭까지 담는다. 매듭이 생기거나 바뀌거나 되감겨도 용수철처럼 천천히 떠나 천천히 멎는다.
@@ -1802,8 +1805,8 @@ mod tests {
                     let (old, old_road) = (w.cameras, on_road(&w));
                     w.step([w.bot(0), w.bot(1)]);
                     let Some(boss) = w.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos).filter(|_| !w.paused()) else { continue };
-                    // 옛 성에서 다음 자리로 건너는 동안은 싸움이 아니라 길을 따라 본다.
-                    let road = place == Place::Keep && old_road | on_road(&w);
+                    // 옛 성과 첨탑에서 다음 자리로 건너는 동안은 싸움이 아니라 길을 따라 본다.
+                    let road = matches!(place, Place::Keep | Place::Steeple) && old_road | on_road(&w);
                     let most = if road { TURN } else { FOE_TURN[1] };
                     for (now, old) in w.cameras.iter().zip(old).filter(|_| all > 0) {
                         let step = turn(old.dir, now.dir).abs();

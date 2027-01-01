@@ -2,17 +2,18 @@
 //!
 //! 짓다 만 첨탑의 둘레에 길의 뼈대가 미리 서 있다. 볕뉘가 걷어 둔 널은 위쪽 마루 밑에 말려 있다가, 자리를 옮길 때 살을 타고 미끄러져 내려와 길이 되고 지나면 도로 감겨 올라간다.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use glam::{Mat3, Quat, Vec3};
 use sim::World;
 use sim::keep::around;
 use sim::level::{Level, Switch};
-use sim::steeple::stage::{HATCH, STORES};
+use sim::steeple::stage::{HATCH, STAGED, STAGING, STORES};
 use sim::steeple::{AXIS, RISE, STAGE};
 use sim::throne::spire::{COURT, COURT_ROUND, CROWN, LANDING, LANDINGS, PADS, PORCH, RAMP, RAMPS, ROOF, SPIRE};
 
 use super::{EMBER, QUIET, Sound};
+use crate::devices::cord;
 use crate::fx;
 use crate::glass::{self, beam, facing};
 use crate::hall::{Lamp, Mood};
@@ -195,20 +196,31 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
             let at = c + top.lerp(foot, s) - drop - Vec3::Y * 0.3;
             beam(out, at - side * wide * 0.48, at + side * wide * 0.48, 1.0);
         }
+        // 두 끝의 가로대가 길의 옆으로 내밀어 도르래를 인다.
+        for end in [top, foot] {
+            let at = c + end - Vec3::Y * 0.72;
+            beam(out, at - side * (wide / 2.0 + 0.55), at + side * (wide / 2.0 + 0.55), 1.0);
+            for s in [-1.0, 1.0] {
+                wheel(out, c + end + side * s * (wide / 2.0 + ASIDE) - Vec3::Y * LOW, way);
+            }
+        }
     }
     props(out);
     // 지붕과, 들마루가 나올 자리의 뼈대.
     bleached(out, SteRoof, c + Vec3::Y * ROOF, Quat::IDENTITY, Vec3::ONE);
-    let under = ROOF - 0.60;
-    for k in 0..16 {
-        let (a, next) = (flat(22.5 * k as f32), flat(22.5 * (k + 1) as f32));
-        beam(out, c + a * 11.0 + Vec3::Y * under, c + a * 25.6 + Vec3::Y * under, 1.5);
-        for r in [CROWN + 0.25, 21.0, 24.9] {
-            beam(out, c + a * r + Vec3::Y * (under - 0.34), c + next * r + Vec3::Y * (under - 0.34), 1.1);
+    for k in (0..16).filter(|k| !SLID.contains(k)) {
+        spoke(out, k, 0.0);
+    }
+    // 들마루가 나올 자리의 밖에 내민 발판. 끝내 올리지 못한 첨탑에 쓰려던 짐이 그대로 남았다.
+    for (n, a) in STAGING.into_iter().enumerate() {
+        let (away, at) = (flat(a), c + around(STAGED, a, ROOF));
+        for r in [-0.6, 0.55] {
+            let (mid, side) = (at + away * r - Vec3::Y * 0.5, away.cross(Vec3::Y) * 5.1);
+            beam(out, mid - side, mid + side, 1.2);
         }
-        if k % 2 == 1 {
-            beam(out, c + a * 12.6 + Vec3::Y * (ROOF - 9.0), c + a * 22.6 + Vec3::Y * (under - 0.4), 2.0);
-            beam(out, c + a * 12.6 + Vec3::Y * (ROOF - 4.6), c + a * 17.4 + Vec3::Y * (under - 0.3), 1.4);
+        put(out, [SteStore2, SteStore0, SteStore1][n], at, facing(-away), Vec3::ONE);
+        if n == 2 {
+            [-3.2, -0.9, 2.9].into_iter().enumerate().for_each(|(k, s)| glass::heap(out, k, at - away.cross(Vec3::Y) * s + Vec3::Y * 0.68, facing(-away)));
         }
     }
     // 문간: 층계탑의 밑과 곁탑으로 건너는 널.
@@ -228,6 +240,62 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
     }
 }
 
+/// 널을 끄는 줄이 길의 옆으로 비켜난 거리와 윗면보다 낮은 깊이, 추가 오르내리는 거리. 겹도르래라 추는 널보다 훨씬 조금 움직인다.
+const ASIDE: f32 = 0.32;
+const LOW: f32 = 0.14;
+const SUNK: f32 = 1.7;
+/// 들마루를 끄는 도르래가 축에서 떨어진 거리.
+const DRAG: f32 = 26.3;
+
+/// 가로대 위에 거꾸로 세운 도르래. `at`이 바퀴의 가운데고 줄은 `way`로 지난다.
+fn wheel(out: &mut Vec<Instance>, at: Vec3, way: Vec3) {
+    put(out, SteSheave, at - Vec3::Y * 0.50, facing(way.with_y(0.0).normalize()) * Quat::from_rotation_z(PI), Vec3::splat(0.8));
+}
+
+/// 바퀴 `at`의 바깥쪽으로 넘어가 매달린 추. `down`만큼 내려가 있다.
+fn load(out: &mut Vec<Instance>, at: Vec3, way: Vec3, down: f32) {
+    let over = at + way.with_y(0.0).normalize() * 0.24;
+    let hook = over - Vec3::Y * (0.55 + SUNK * down);
+    cord(out, CordRope, hook, over, 0.8);
+    put(out, DruWeight, hook, facing(way.with_y(0.0).normalize()), Vec3::ONE);
+}
+
+/// 길의 널을 끄는 것: 두 옆의 줄이 널 끝의 가로대를 문 채 두 끝의 도르래에 걸렸다. 내려올 때는 아래의 추가 내려앉고 걷힐 때는 위의 추가 내려앉는다. 어느 쪽으로 기울지는 볕뉘가 쥔 줄이 정한다.
+fn hauled(out: &mut Vec<Instance>, [top, foot]: [Vec3; 2], wide: f32, part: f32, hand: Option<Vec3>) {
+    let way = (foot - top).normalize();
+    let side = Vec3::Y.cross(way).normalize();
+    for s in [-1.0, 1.0] {
+        let off = side * s * (wide / 2.0 + ASIDE) - Vec3::Y * (LOW - 0.24);
+        cord(out, CordRope, top + off, foot + off, 0.8);
+        load(out, top + off - Vec3::Y * 0.24, -way, part);
+        load(out, foot + off - Vec3::Y * 0.24, way, 1.0 - part);
+        if let Some(hand) = hand {
+            cord(out, CordRope, hand, top + off, 0.8);
+        }
+    }
+    let lead = top.lerp(foot, (1.0 - part).clamp(0.02, 0.985)) + Vec3::Y * 0.09;
+    beam(out, lead - side * (wide / 2.0 + 0.45), lead + side * (wide / 2.0 + 0.45), 0.55);
+}
+
+/// 지붕의 밑에서 밖으로 내민 들보 하나와 다음 들보까지의 띠장. `back`만큼 지붕 밑으로 들어가 낮게 놓여 있다가, 다 나온 다음에 제 높이로 올라앉는다.
+fn spoke(out: &mut Vec<Instance>, k: usize, back: f32) {
+    let (a, next) = (flat(22.5 * k as f32), flat(22.5 * (k + 1) as f32));
+    let under = ROOF - 0.60;
+    let c = AXIS[STAGE] - a * back - Vec3::Y * back.min(0.7);
+    beam(out, c + a * 11.0 + Vec3::Y * under, c + a * 26.9 + Vec3::Y * under, 1.5);
+    wheel(out, c + a * DRAG + Vec3::Y * (ROOF - LOW), a);
+    for r in [CROWN + 0.25, 21.0, 24.9] {
+        beam(out, c + a * r + Vec3::Y * (under - 0.34), c + next * r + Vec3::Y * (under - 0.34), 1.1);
+    }
+    if k % 2 == 1 {
+        beam(out, c + a * 12.6 + Vec3::Y * (ROOF - 9.0), c + a * 22.6 + Vec3::Y * (under - 0.4), 2.0);
+        beam(out, c + a * 12.6 + Vec3::Y * (ROOF - 4.6), c + a * 17.4 + Vec3::Y * (under - 0.3), 1.4);
+    }
+}
+
+/// 동쪽 일터에서 지붕으로 오르는 길 위의 들보. 눈과 사람 사이를 가로지르므로 들마루와 함께 밀려 나온다.
+const SLID: [usize; 5] = [12, 13, 14, 15, 0];
+
 /// 마루 밑에서 그물의 귀로 내민 팔.
 fn arm(out: &mut Vec<Instance>, root: Vec3, way: Vec3, long: f32) {
     let tip = root + way * long - Vec3::Y * (CAUGHT - 0.1);
@@ -242,7 +310,8 @@ const SPREAD: [f32; 9] = [45.0, 30.0, 15.0, 0.0, -15.0, -30.0, -45.0, -60.0, -75
 
 /// 둥근 마루의 테 밑에 걸린 그물 한 폭과 그 팔. `open`만큼 펼쳐졌다.
 fn net(out: &mut Vec<Instance>, mid: Vec3, away: Vec3, r: f32, open: f32) {
-    let root = mid + away * (r - 3.2) - Vec3::Y * CAUGHT;
+    // 접힌 팔은 지붕 밑으로 당겨 두어 오르는 길을 꿰지 않는다.
+    let root = mid + away * (r - 3.2 - 7.0 * (1.0 - open)) - Vec3::Y * CAUGHT;
     put(out, SteNet, root + away * (1.0 + NET[1] / 2.0 * open), facing(away), Vec3::new((r + 1.0) * 15f32.to_radians() / NET[0], 1.0, open));
     let side = away.cross(Vec3::Y) * r * 7.5f32.to_radians();
     beam(out, root + side - away * 1.6 - Vec3::Y * 1.6, root + side + away * (0.2 + 5.2 * open), 0.7);
@@ -302,9 +371,26 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, _: f32) {
             }
         }
     }
-    for (n, ((top, foot, wide), p)) in rails().zip(roads).enumerate().filter(|(_, (_, p))| p.part < 1.0) {
+    let hand = floor.boss.as_ref().filter(|b| b.awake).map(|b| b.pos + b.facing * 0.5 + Vec3::Y * 0.5);
+    for (n, ((top, foot, wide), p)) in rails().zip(roads).enumerate() {
         let off = c + shaken(p, n);
-        laid(out, [top + off, foot + off], wide, p.part);
+        // 비탈의 널은 볕뉘가 위에서 줄을 풀어 내린다.
+        let pays = n < RAMPS.len() && p.phases.contains(&floor.stage.phase) && p.part > 0.0;
+        hauled(out, [top + off, foot + off], wide, p.part, hand.filter(|_| pays));
+        if p.part < 1.0 {
+            laid(out, [top + off, foot + off], wide, p.part);
+        }
+    }
+    // 들마루도 뼈대의 끝에 걸린 추가 끌어낸다.
+    for k in 0..16 {
+        let (away, p) = (flat(22.5 * k as f32), &wings[k / 2]);
+        let back = if SLID.contains(&k) { 10.6 * p.part } else { 0.0 };
+        if SLID.contains(&k) {
+            spoke(out, k, back);
+        }
+        let (lip, at) = (c + away * (25.3 - DRAWN * p.part) + Vec3::Y * (ROOF - 0.3), c + away * (DRAG - back) + Vec3::Y * (ROOF - LOW - back.min(0.7)));
+        cord(out, CordRope, lip, at + Vec3::Y * 0.24, 0.8);
+        load(out, at, away, 1.0 - p.part);
     }
     if wings[0].part < 1.0 {
         SPREAD.iter().for_each(|&a| net(out, c + Vec3::Y * ROOF, flat(a), CROWN + 10.6, 1.0 - wings[0].part));

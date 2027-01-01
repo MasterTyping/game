@@ -138,7 +138,7 @@ pub struct Piece {
     /// 도는 가운데. 없으면 무대의 가운데다.
     pub(crate) hub: Option<Vec3>,
     /// 단계가 바뀐 뒤 늦게 움직이기 시작하는 틱.
-    late: u32,
+    pub(crate) late: u32,
     /// 이 단계들에는 밟을 수 있는 채로 이만큼 솟아 있다.
     pub rise: Option<(Range<u32>, f32)>,
     /// 기둥이면 `Stage::posts`의 번호와, 들이받혀 바닥에 박혀 있을 남은 틱.
