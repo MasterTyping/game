@@ -1008,6 +1008,30 @@ mod tests {
         }
     }
 
+    /// 새 게임에서 끝 층까지 간다. 혼자 1P, 혼자 2P, 둘이 같은 차례로 지나고 같은 것을 배운다.
+    #[test]
+    fn new_castle_can_be_finished_alone_and_together() {
+        for players in [&[0][..], &[1], &[0, 1]] {
+            let mut w = World::new(Level::of(Place::Roof));
+            w.story = true;
+            players.iter().for_each(|&i| w.join(i));
+            let mut order = vec![Place::Roof];
+            while w.finished.is_none() || w.place() != Place::Summit {
+                w.step([w.bot(0), w.bot(1)]);
+                if order.last() != Some(&w.place()) {
+                    println!("{players:?} {:?} {}", w.place(), w.tick);
+                    order.push(w.place());
+                }
+                let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
+                assert!(w.time() < 60 * 1200, "{players:?} {:?} {at:?}", w.place());
+            }
+            use Place::*;
+            assert_eq!(order, [Roof, Well, Belfry, Well, Glass, Well, Keep, Well, Steeple, Well, Summit]);
+            assert_eq!(w.party.cleared, crate::well::LEAVES);
+            println!("{players:?} 전체 {}틱, 레벨 {}, 기절 {}, 지갑 {}, {:?} {:?}", w.tick, w.party.level, w.faints, w.party.purse, w.party.skills, w.party.weapons);
+        }
+    }
+
     /// 방에 막 들어선 사람과 카메라 사이에 문이 서지 않는다.
     #[test]
     fn doors_never_hide_who_just_came_in() {

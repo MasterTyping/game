@@ -5,12 +5,14 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use sim::World;
-use sim::save::{Progress, Save};
+use sim::save::{Progress, Save, Stamp, VERSION};
 
 pub struct Slot {
     path: PathBuf,
     /// 마지막으로 쓴 내용. 바뀐 것이 없으면 다시 쓰지 않는다.
     last: Option<Progress>,
+    /// 열면서 치워 둔 다른 판의 기록의 이름. 시작 화면에서 알린다.
+    pub aside: Option<String>,
 }
 
 impl Slot {
@@ -22,7 +24,7 @@ impl Slot {
     fn at(path: PathBuf, world: &mut World) -> Option<Self> {
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Some(Self { path, last: None }),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Some(Self { path, last: None, aside: None }),
             // 읽지 못한 파일을 새 기록으로 덮어쓰면 안 된다. 글이 아닌 것이 들어 있으면 망가진 파일이다.
             Err(e) if e.kind() != ErrorKind::InvalidData => {
                 eprintln!("저장 파일을 읽을 수 없어 이번에는 저장하지 않습니다: {e}");
@@ -30,14 +32,18 @@ impl Slot {
             }
             Err(_) => String::new(),
         };
-        let mut slot = Self { path, last: None };
+        let mut slot = Self { path, last: None, aside: None };
+        if let Ok(Stamp { version }) = serde_json::from_str(&text)
+            && version != VERSION
+        {
+            slot.aside = Some(slot.set_aside(&format!("v{version}-"))?);
+            return Some(slot);
+        }
         match serde_json::from_str::<Save>(&text) {
             Ok(save) if world.restore(&save) => slot.last = Some(save.progress),
             _ => {
                 eprintln!("저장 파일이 맞지 않아 새로 시작합니다");
-                if !slot.set_aside("broken") {
-                    return None;
-                }
+                slot.set_aside("broken")?;
             }
         }
         Some(slot)
@@ -63,21 +69,18 @@ impl Slot {
 
     /// 새로 시작한다. 지금까지의 기록은 이름만 바꿔 남겨 둔다.
     pub fn clear(&mut self) -> bool {
-        let moved = self.set_aside("old");
+        let moved = self.set_aside("old").is_some();
         if moved {
             self.last = None;
         }
         moved
     }
 
-    /// 앞서 치워 둔 것을 덮어쓰지 않게 빈 이름을 찾는다.
-    fn set_aside(&self, why: &str) -> bool {
-        let free = (1..).map(|n| self.path.with_file_name(format!("save.{why}{n}.json"))).find(|p| !p.exists());
-        let moved = fs::rename(&self.path, free.expect("번호는 끝이 없다"));
-        if let Err(e) = &moved {
-            eprintln!("예전 저장 파일을 옮길 수 없습니다: {e}");
-        }
-        moved.is_ok()
+    /// 앞서 치워 둔 것을 덮어쓰지 않게 빈 이름을 찾는다. 옮긴 이름을 돌려주고, 옮기지 못하면 `None`이다.
+    fn set_aside(&self, why: &str) -> Option<String> {
+        let free = (1..).map(|n| format!("save.{why}{n}.json")).find(|n| !self.path.with_file_name(n).exists()).expect("번호는 끝이 없다");
+        fs::rename(&self.path, self.path.with_file_name(&free)).inspect_err(|e| eprintln!("예전 저장 파일을 옮길 수 없습니다: {e}")).ok()?;
+        Some(free)
     }
 }
 
@@ -111,7 +114,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("wind-castle-test-{}", std::process::id()));
         let path = folder.join("save.json");
         let open = || {
-            let mut world = World::new(Level::of(sim::castle::Place::Garden));
+            let mut world = World::new(Level::of(sim::castle::Place::Roof));
             (Slot::at(path.clone(), &mut world).unwrap(), world)
         };
         let (mut slot, mut world) = open();
@@ -131,6 +134,38 @@ mod tests {
             fs::write(&path, junk).unwrap();
             assert!(open().0.is_empty());
             assert_eq!(fs::read(folder.join(format!("save.broken{}.json", n + 1))).unwrap(), junk);
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// 다시 만들기 전의 게임이 쓴 기록과 앞으로의 기록은 한 바이트도 바뀌지 않고 옆에 남고, 그 이름을 알린다. 옮길 수 없으면 덮어쓰지 않는다.
+    #[test]
+    fn other_versions_are_kept_aside() {
+        let folder = std::env::temp_dir().join(format!("wind-castle-aside-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("save.json");
+        let old = include_str!("../assets/save.v3.json");
+        let newer = r#"{"version":5,"tomorrow":true}"#;
+        for (text, name) in [(old, "save.v3-1.json"), (old, "save.v3-2.json"), (newer, "save.v5-1.json")] {
+            fs::write(&path, text).unwrap();
+            let mut world = World::new(Level::of(sim::castle::Place::Roof));
+            let mut slot = Slot::at(path.clone(), &mut world).unwrap();
+            assert!(slot.is_empty() && slot.aside.as_deref() == Some(name) && !path.exists());
+            assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), text);
+            // 새 기록은 다음에 열 때 치우지 않는다.
+            slot.write(&world);
+            let again = Slot::at(path.clone(), &mut world).unwrap();
+            assert!(!again.is_empty() && again.aside.is_none());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let allow = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
+            fs::write(&path, old).unwrap();
+            allow(0o555);
+            let slot = Slot::at(path.clone(), &mut World::new(Level::of(sim::castle::Place::Roof)));
+            allow(0o755);
+            assert!(slot.is_none() && fs::read_to_string(&path).unwrap() == old);
         }
         fs::remove_dir_all(folder).unwrap();
     }

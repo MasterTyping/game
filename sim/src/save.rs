@@ -7,10 +7,16 @@ use crate::{World, castle, chat, rooms, summit};
 use crate::castle::{Place, Swap};
 use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
-use crate::story::{Scene, Speaker};
+use crate::story::Scene;
 
-/// 저장 형식이 바뀌면 올린다. 다른 판의 파일은 읽지 않는다. 층의 배치는 `Floor::stamp`가 가려낸다.
-const VERSION: u32 = 3;
+/// 저장 형식이 바뀌면 올린다. 다른 판의 파일은 읽지 않고 옆으로 치워 둔다. 층의 배치는 `Floor::stamp`가 가려낸다. 3까지는 다시 만들기 전의 게임이다.
+pub const VERSION: u32 = 4;
+
+/// 파일의 판만. 다른 판에는 지금 없는 층의 이름이 있어 `Save`로는 읽히지 않는다.
+#[derive(Deserialize)]
+pub struct Stamp {
+    pub version: u32,
+}
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Save {
@@ -122,9 +128,7 @@ impl World {
         party.cleared.iter().for_each(|&p| self.party.clear(p));
         // 새 방에서 저장했으면 돌아갈 정원이 있다. 빈 상태는 어느 배치와도 맞지 않아 처음부터 시작한다.
         self.away = away.clone().or_else(|| (*place == Place::Rooms).then(Floor::default));
-        // 옥좌가 없던 때의 기록은 심장에서 엔딩을 봤다. 옥좌를 깨면 새 엔딩이 나오고, 다시 쓴 아리의 이야기도 처음부터 듣는다.
-        let old = party.cleared.contains(&Place::Heart) && !party.cleared.contains(&Place::Throne);
-        self.told = told.iter().copied().filter(|s| !(old && matches!(s, Scene::Ending | Scene::Chat(Speaker::Princess, _)))).collect();
+        self.told.clone_from(told);
         self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, &self.told);
         // 층을 마치자마자 저장한 기록은 마당의 상태가 없다. 이기고 돌아온 자리에서 창과 덮개부터 본다.
         if *place == Place::Well && saved.is_none() {
@@ -250,20 +254,6 @@ mod tests {
         let mut again = garden();
         assert!(again.restore(&serde_json::from_str(&text).unwrap()));
         again
-    }
-
-    /// 옥좌가 없던 때 엔딩을 본 기록도 옥좌에 갈 수 있고, 옥좌를 깨기 전에는 엔딩을 보지 않은 것이 된다.
-    #[test]
-    fn old_endings_lead_to_the_throne() {
-        let mut w = World::new(Level::of(Place::Hub));
-        w.party.cleared = vec![Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
-        w.told = vec![Scene::Won(Place::Heart), Scene::Ending, Scene::Chat(Speaker::Princess, 0)];
-        let mut again = reload(&w);
-        assert!(again.told == [Scene::Won(Place::Heart)] && Place::Throne.open(&again.party));
-        // 새 엔딩은 지우지 않는다.
-        again.party.cleared.push(Place::Throne);
-        again.told.push(Scene::Ending);
-        assert!(reload(&again).told.contains(&Scene::Ending));
     }
 
     #[test]

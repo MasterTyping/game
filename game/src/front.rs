@@ -4,7 +4,7 @@ use glam::{Vec2, Vec4};
 use sim::Choice;
 
 use crate::hud::{ASH, BONE, INK, QUILL, RUST, SUBTITLE, TITLE, gilded, prompts, rgba, setting, within};
-use crate::lang::{LANGS, tr};
+use crate::lang::{LANGS, fill, tr};
 use crate::settings::{DETAILS, Knob, Settings};
 use crate::title::{COLUMN, beside, fit};
 use crate::ui::{Align, Style, Ui};
@@ -156,8 +156,8 @@ pub(crate) fn heading(ui: &mut Ui, text: &str, middle: Vec2, size: f32, shown: f
     gilded(ui, text, middle, size, shown, Align::Center);
 }
 
-/// 제목과 메뉴. `sure`는 새로 시작을 한 번 눌렀는지다.
-pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bool, time: f32) {
+/// 제목과 메뉴. `sure`는 새로 시작을 한 번 눌렀는지이고, `aside`는 이번에 치워 둔 옛 기록의 이름이다.
+pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bool, aside: Option<&str>, time: f32) {
     let k = fit(ui.size);
     let wide = beside(ui.size);
     let middle = if wide { COLUMN / 2.0 * k + 22.0 * k } else { ui.size.x / 2.0 };
@@ -188,7 +188,9 @@ pub fn draw(ui: &mut Ui, menu: &Menu, settings: &Settings, saved: bool, sure: bo
         if chosen {
             let light = 1.05 + 0.13 * (time * 3.0).sin();
             ui.frame(Style::Chosen, at, Vec2::new(352.0, step - 4.0) * k, k, Vec4::new(light, light, light, 1.0));
-            ui.text(text, Vec2::new(middle, top + size.y - 45.0 * k), within(ui, text, 16.0 * k, 330.0 * k), rgba(RUST, 1.0), Align::Center);
+            // 옛 기록이 사라진 줄 알지 않게, 시작하려는 사람에게 먼저 알린다.
+            let text = aside.filter(|_| row == Row::Start).map_or(text.to_owned(), |name| fill("옛 게임의 기록은 {0}에 남겨 두었다", &[&name]));
+            ui.text(&text, Vec2::new(middle, top + size.y - 45.0 * k), within(ui, &text, 16.0 * k, 330.0 * k), rgba(RUST, 1.0), Align::Center);
         }
         ui.text(name, at + Vec2::new(20.0, 6.0) * k, 22.0 * k, ink, Align::Left);
         let shown = if chosen && !value.is_empty() { format!("< {} >", tr(&value)) } else { value };

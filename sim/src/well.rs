@@ -193,7 +193,7 @@ pub struct Works {
     gates: [Vec<usize>; 3],
     stairs: [Vec<usize>; 3],
     pub laid: [bool; 3],
-    /// 화면이 안내하는 위의 계단의 수. 두레박을 타는 발코니에서 깨어난 사람이 거기를 떠날 때까지는 두레박 쪽만 본다. 그보다 큰 것은 5층을 이긴 다음이다: `HOMEWARD`는 상으로 내려가는 길, `SERVED`는 상의 덮개 앞, `UPWARD`는 끝 층의 문이다.
+    /// 화면이 안내하는 위의 계단의 수. 두레박을 타는 발코니에서 깨어난 사람이 거기를 떠날 때까지는 두레박 쪽만 본다. 그보다 큰 것은 5층을 이긴 다음이다: `HOMEWARD`는 상으로 내려가는 길, `SERVED`는 상의 덮개 앞, `UPWARD`는 끝 층의 문이다. `BEGUN`은 1층만 이겼을 때다.
     guided: usize,
 }
 
@@ -267,12 +267,22 @@ static LINKED: LazyLock<[[Vec<Vec3>; 2]; 5]> = LazyLock::new(|| {
     [on(first, 1.0), on(second, -1.0), right, wrong, [door.clone(), door]]
 });
 
+/// 1층을 이기고 바닥에 내려온 뒤의 길. 이미 이긴 첫 문을 지나 둘째 발코니의 2층 문까지 오른다.
+static SECOND: LazyLock<[[Vec<Vec3>; 2]; 3]> = LazyLock::new(|| {
+    let [first, second, _, _, door] = LINKED.clone();
+    let on = |[up, _]: [Vec<Vec3>; 2], side: f32| {
+        let up: Vec<Vec3> = up.into_iter().chain(across_to(side, STOREY * 2.0)).collect();
+        let down = up.iter().rev().copied().collect();
+        [up, down]
+    };
+    [on(first, 1.0), on(second, -1.0), door]
+});
+
 /// 넷째 계단까지 이어진 뒤의 길. 셋째 발코니에서도 벽 쪽으로 돌아 넷째 발코니의 4층 문까지 간다.
 static HIGHER: LazyLock<[[Vec<Vec3>; 2]; 6]> = LazyLock::new(|| {
     let [first, second, _, _, door] = LINKED.clone();
     let [right, wrong] = [1.0, -1.0].map(|side| {
-        let gate: &[[f32; 2]] = if side > 0.0 { &[[-15.9, 2.5]] } else { &[[-13.9, -3.0], [-13.2, -0.6], [-14.2, 1.5], [-15.9, 2.5]] };
-        turned(side, hair(side, STOREY * 3.0).into_iter().chain(reach(side)).chain(gate.iter().map(|[x, z]| AXIS + Vec3::new(*x, TOP, *z))).collect())
+        turned(side, hair(side, STOREY * 3.0).into_iter().chain(reach(side)).chain(across_to(side, TOP)).collect())
     });
     [first, second, right, wrong, door, onward()]
 });
@@ -351,15 +361,20 @@ fn bend(side: f32, y: f32) -> [Vec3; 4] {
     [[-14.46, 4.7], [-13.9, 3.3], [-12.6, 2.9], [-11.6, 3.1]].map(|[x, z]| AXIS + Vec3::new(x, y, side * z))
 }
 
+/// 서쪽 발코니에 벽 쪽 계단으로 올라온 사람이 171도의 문 앞으로 가는 자리.
+fn across_to(side: f32, y: f32) -> impl Iterator<Item = Vec3> {
+    let gate: &[[f32; 2]] = if side > 0.0 { &[[-15.9, 2.5]] } else { &[[-13.9, -3.0], [-13.2, -0.6], [-14.2, 1.5], [-15.9, 2.5]] };
+    gate.iter().map(move |[x, z]| AXIS + Vec3::new(*x, y, *z))
+}
+
 /// 동쪽 발코니에서 안쪽 계단을 올라온 사람이 벽 쪽 계단으로 도는 자리.
 fn hair(side: f32, y: f32) -> [Vec3; 3] {
     [[11.6, 3.1], [12.6, 2.9], [13.9, 3.3]].map(|[x, z]| AXIS + Vec3::new(x, y, side * z))
 }
 
-/// 넷째 발코니에서 4층의 문 앞에 선 사람의 길. 어느 쪽을 보고 들어서든 문으로 가고, 앞만 눌러도 문 앞에 머문다.
-static THRESHOLD: LazyLock<[[Vec<Vec3>; 2]; 1]> = LazyLock::new(|| {
-    let line = vec![AXIS + Vec3::new(-10.6, TOP, 2.5), AXIS + Vec3::new(-15.9, TOP, 2.5)];
-    [[line.clone(), line]]
+/// 둘째 발코니에서 2층의 문 앞에 선 사람과, 넷째 발코니에서 4층의 문 앞에 선 사람의 길. 어느 쪽을 보고 들어서든 문으로 가고, 앞만 눌러도 문 앞에 머문다.
+static THRESHOLD: LazyLock<[[[Vec<Vec3>; 2]; 1]; 2]> = LazyLock::new(|| {
+    [STOREY * 2.0, TOP].map(|y| { let line = vec![AXIS + Vec3::new(-10.6, y, 2.5), AXIS + Vec3::new(-15.9, y, 2.5)]; [[line.clone(), line]] })
 });
 
 /// 둘째 발코니에서 돌아 `side` 쪽 셋째 계단을 오르고 `on`으로 이어지는 길과, 그 길을 내려와 두레박 앞으로 가는 길.
@@ -560,7 +575,7 @@ pub(crate) fn level() -> Level {
     // 발코니의 테를 넘어서자마자 돌아, 두레박이 움직이기 전에 자리를 잡는다. 바닥에서 뛴 사람의 화면은 돌리지 않게 높은 데까지만 둔다.
     l.shot(v(14.7, 7.0, -3.1), v(17.4, TOP + 2.5, 0.2), RIDE);
     // 넷째 발코니의 문 쪽 절반에서는 문을 본다. 두레박 쪽 화면은 문을 등진다.
-    l.shot(v(6.0, TOP - 0.5, 0.9), v(13.0, TOP + STOREY - 1.0, 4.6), View::Chase { way: Way::Stairs(&*THRESHOLD), shot: SHOT });
+    l.shot(v(6.0, TOP - 0.5, 0.9), v(13.0, TOP + STOREY - 1.0, 4.6), View::Chase { way: Way::Stairs(&THRESHOLD[1]), shot: SHOT });
     l.shot(v(6.0, STOREY * 2.0 - 0.5, -4.2), v(14.8, STOREY * 3.0 - 1.0, 4.2), across(STOREY * 2.0));
     l.shot(v(6.0, TOP - 0.5, -4.2), v(14.8, TOP + STOREY - 1.0, 4.2), across(TOP));
     let walk = View::Chase { way: Way::Stairs(&LINES[..4]), shot: SHOT };
@@ -593,6 +608,8 @@ const HOMEWARD: usize = NIGHT + 1;
 /// 서기가 덮개를 놓은 뒤 둘을 다 챙길 때까지와, 그 뒤다.
 const SERVED: usize = NIGHT + 2;
 const UPWARD: usize = NIGHT + 3;
+/// 1층만 이겨 아직 이어진 위의 계단이 없을 때다. 바닥에서 둘째 문으로 오른다.
+const BEGUN: usize = NIGHT + 4;
 /// `Works::scene`에서 열리는 끝 층의 문.
 const OPENING: u8 = 9;
 
@@ -637,8 +654,8 @@ fn lay(l: &mut Level, n: usize) {
 /// 화면도 이어진 길을 안다.
 fn guide(floor: &mut crate::castle::Floor, count: usize) {
     floor.well.guided = count;
-    if count > NIGHT {
-        let shot = |lines| View::Chase { way: Way::Stairs(lines), shot: SHOT };
+    let shot = |lines| View::Chase { way: Way::Stairs(lines), shot: SHOT };
+    if count > NIGHT && count != BEGUN {
         let lines = match count { HOMEWARD => &DOWNWARD[..], SERVED => &ASIDE[..], _ => &ROOFWARD[..] };
         floor.zones[GATEWAY..=WALK].iter_mut().for_each(|z| z.view = shot(lines));
         if count == UPWARD {
@@ -650,11 +667,15 @@ fn guide(floor: &mut crate::castle::Floor, count: usize) {
         return;
     }
     // 난간의 틈 앞에서는 두레박으로, 거기까지는 이어진 계단을 따라 안내한다. 올라와 위의 계단으로 도는 사람은 틈 앞의 바깥으로 지난다.
-    let shot = |lines| View::Chase { way: Way::Stairs(lines), shot: SHOT };
-    for (near, lines) in floor.zones[GAPS].iter_mut().zip(GATE.iter()).take(if count == NIGHT { 0 } else { count }) {
+    if count == BEGUN {
+        // 아직 갈 수 없는 넷째 발코니의 구역을 둘째 발코니로 옮겨 쓴다.
+        let gate = &mut floor.zones[GATEWAY];
+        (gate.low.y, gate.high.y, gate.view) = (STOREY * 2.0 - 0.5, STOREY * 3.0 - 1.0, shot(&THRESHOLD[0]));
+    }
+    for (near, lines) in floor.zones[GAPS].iter_mut().zip(GATE.iter()).take(match count { NIGHT => 0, BEGUN => 1, _ => count }) {
         (near.low, near.high, near.view) = (near.low.with_x(12.2).with_z(-2.2), near.high.with_z(2.2), shot(lines));
     }
-    floor.zones[WALK].view = shot([&LINKED[..], &LINKED[..], &HIGHER[..], &HIGHEST[..]][count]);
+    floor.zones[WALK].view = shot(if count == BEGUN { &SECOND[..] } else { [&LINKED[..], &LINKED[..], &HIGHER[..], &HIGHEST[..]][count] });
     if count == NIGHT {
         // 계단이 끝까지 이어졌다. 이미 이긴 4층의 문에 멎지도, 두레박을 타고 도로 내려가지도 않는다.
         let up = floor.zones[WALK].view;
@@ -866,13 +887,14 @@ pub(crate) fn step(w: &mut World) {
             [1.0, -1.0].into_iter().for_each(|side| w.notify(Event::Cue(LAID), [climb, reach, last][n](side)[1]));
         }
     }
+    let begun = w.party.cleared.contains(&Place::Roof) && !w.party.cleared.contains(&Place::Belfry);
     let floor = w.level.floor_mut();
     let count = floor.well.laid.iter().filter(|l| **l).count();
     let near = |p: Vec3| floor.zones[GAPS].iter().any(|z| p.cmpge(z.low).all() && p.cmple(z.high).all());
     let people = || w.players.iter().flatten();
     let guided = floor.well.guided;
     // 한 사람이라도 내려섰으면 둘 다 상으로 안내한다. 쉬는 짝을 기다리면 내려간 사람이 두레박을 맴돈다.
-    let goal = if count == NIGHT { aim } else { count };
+    let goal = if count == NIGHT { aim } else if count == 0 && begun { BEGUN } else { count };
     if guided != goal && people().next().is_some() && (count == NIGHT || people().all(|p| !near(p.pos))) {
         guide(floor, goal);
     }
@@ -1027,17 +1049,19 @@ fn stand(w: &mut World) {
 /// 이기기 전에는 첫 문으로, 이긴 뒤에는 바닥으로 걸어간다. 짝은 반대쪽 계단으로 간다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(p) = &w.players[i] else { return Input::default() };
-    if w.level.floor.as_ref().is_some_and(|f| f.well.laid[NIGHT - 1]) {
-        // 길이 끝까지 이어졌다. 앞만 눌러 5층의 문까지 오르고, 이기고 돌아왔으면 상까지 내려가 덮개를 챙긴다.
-        return Input { stick: Vec2::Y, special: grasp(w, i).is_some() && w.tick % 30 == 0, ..Input::IDLE };
+    let down = w.party.cleared.contains(&Place::Roof);
+    if down && w.level.floor.as_ref().is_some_and(|f| f.well.laid[NIGHT - 1] || !f.well.homing) {
+        // 바닥을 밟은 다음은 아직 이기지 못한 문으로 오르는 길이다. 앞만 눌러 오르고, 5층을 이기고 돌아왔으면 상까지 내려가 덮개를 챙긴다.
+        let next = w.level.door(p.pos).is_some_and(|d| !w.party.cleared.contains(&d.to) && d.to.open(&w.party));
+        return Input { stick: Vec2::Y, special: (next || grasp(w, i).is_some()) && w.tick % 30 == 0, ..Input::IDLE };
     }
     let b = Bot::new(w, i, p);
-    let (feet, down) = (b.feet(), w.party.cleared.contains(&Place::Roof));
+    let feet = b.feet();
     let flat = feet - AXIS;
     let a = flat.z.atan2(flat.x).to_degrees();
     let side = if i == 0 { 1.0 } else { -1.0 };
     let above = w.party.cleared.contains(&Place::Glass) && feet.y > STOREY * 2.0 + 0.1;
-    if above || w.party.cleared.contains(&Place::Belfry) && feet.y < STOREY * 2.0 + 0.1 {
+    if above || down && feet.y < STOREY * 2.0 + 0.1 {
         // 두레박을 타는 발코니에서는 두레박을 탄다. 실린 동안에는 서 있는다.
         // 둘이면 저마다 반쪽에 선다. 틈을 지나기 전에는 가운데로 가야 난간의 끝에 걸리지 않는다.
         let half = if flat.with_y(0.0).length() < RIM - 0.4 { b.lane * 3.8 } else { 0.0 };
@@ -1147,6 +1171,7 @@ mod tests {
     fn every_camp_leads_to_the_door_and_the_ground() {
         for (players, camp, won) in [vec![0], vec![1], vec![0, 1]].into_iter().flat_map(|p| [0, 1, 2].map(|c| (p.clone(), c))).flat_map(|(p, c)| [false, true].map(|w| (p.clone(), c, w))).chain([vec![0], vec![1], vec![0, 1]].into_iter().flat_map(|p| [3, 4].map(|c| (p.clone(), c, true)))) {
             let mut w = wake(&players, camp, 0.0, won);
+            w.level.floor_mut().well.homing = won;
             let mut lost = [0; 2];
             let there = |w: &World| players.iter().all(|&i| if won { at(w, i).y < 1.0 } else { at(w, i).distance(door()) < DOOR_REACH });
             while !there(&w) && w.fade.is_none() {
@@ -1789,6 +1814,25 @@ mod tests {
         }
     }
 
+    /// 1층을 이기고 바닥에 내려선 뒤로도 앞만 누르면, 이긴 첫 문에 멎지 않고 둘째 문까지 올라 거기 머문다. 떨어지지도 가려지지도 않는다.
+    #[test]
+    fn forward_after_the_first_win_finds_the_second_door() {
+        let end = |w: &World, i: usize| at(w, i).distance(spot(16.1, UPPER[0], UPPER[1]) - AXIS) < DOOR_REACH;
+        for players in [&[0][..], &[1], &[0, 1]] {
+            let mut w = wake(players, 2, 0.0, true);
+            let (mut run, mut stay) = ([0; 2], 0);
+            while stay < 120 {
+                w.step([UP; 2]);
+                stay = if players.iter().all(|&i| end(&w, i)) { stay + 1 } else { 0 };
+                assert!(w.time() < 60 * 70 && w.falls == 0, "{players:?} {}", at(&w, players[0]));
+                for &i in players {
+                    run[i] = if w.reveal.is_none() && hidden(&w, i).is_some() { run[i] + 1 } else { 0 };
+                    assert!(run[i] <= 20, "{players:?} {} {:?}", at(&w, i), hidden(&w, i));
+                }
+            }
+        }
+    }
+
     /// 2층을 이긴 뒤 첫 발코니에서 앞만 누르면, 둘째 발코니에서 돌아 셋째 발코니의 문까지 오른다. 이기기 전에는 계단이 없어 발코니의 끝에 선다.
     #[test]
     fn forward_climbs_past_the_laid_bridge() {
@@ -2020,6 +2064,9 @@ mod tests {
     fn the_view_turns_to_look_down_the_stairs() {
         for i in 0..2 {
             let mut w = wake(&[i], 2, 0.0, true);
+            w.level.floor_mut().well.homing = true;
+            let side = if i == 0 { 1.0 } else { -1.0 };
+            w.players[i].as_mut().unwrap().seat(flights(side)[1][20] + Vec3::Y * (RADIUS + 0.3), Vec3::X);
             let mut wrong = 0;
             while at(&w, i).y > STOREY + 2.0 {
                 w.step([0, 1].map(|n| if n == i { w.bot(n) } else { Input::IDLE }));

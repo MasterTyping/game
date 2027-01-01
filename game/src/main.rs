@@ -424,7 +424,7 @@ impl App {
             // 1P 패드가 끊겼다 다시 연결된 경우 캐릭터는 그대로 있다.
             if self.world.players[i].is_some() {
                 self.world.regrip(i);
-            } else if self.world.menu.is_some() || self.world.talk.as_ref().is_some_and(|t| t.scene != Scene::Start) {
+            } else if self.world.menu.is_some() || self.world.talk.as_ref().is_some_and(|t| t.scene != Scene::Enter(Place::Roof)) {
                 // 메뉴나 대화를 넘기려다 둘째 사람을 부르지 않게 한다.
                 return;
             } else {
@@ -1043,7 +1043,7 @@ impl App {
         title::alive(&mut instances, time);
         instances.sort_by_key(Instance::order);
         let mut ui = Ui::new(size);
-        front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], time);
+        front::draw(&mut ui, &self.menu, &self.settings, self.kept(), self.world.sure[0], self.slot.as_ref().and_then(|s| s.aside.as_deref()), time);
         if let Some(console) = &self.console {
             pads::draw(&mut ui, console, &self.settings.pad, &self.connected(), false, time);
         }
@@ -1569,10 +1569,10 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     heard
 }
 
-/// 성 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
+/// 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
 fn level() -> Level {
     let rooms = std::env::args().any(|a| a == "--rooms");
-    let place = if rooms { Place::Rooms } else { asked("--place=").unwrap_or(Place::Garden) };
+    let place = if rooms { Place::Rooms } else { asked("--place=").unwrap_or(Place::Roof) };
     if std::env::args().any(|a| a == "--course") { Level::greybox() } else if place == Place::Shop { Level::shop(asked("--keep=").unwrap_or(Place::Hub)) } else { Level::of(place) }
 }
 

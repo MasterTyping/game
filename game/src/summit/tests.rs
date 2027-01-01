@@ -1,6 +1,6 @@
 use sim::World;
 use sim::level::Level;
-use sim::summit::{crane, ramp, stair};
+use sim::summit::{AXIS, RISE, crane, ramp, stair};
 
 use super::*;
 
