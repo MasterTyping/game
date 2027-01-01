@@ -17,7 +17,7 @@ pub struct Works {
     /// 이 사람이 없는 동안 메아리가 그의 길을 걷는다. 돌아온 사람이 제 길 하나를 다 걸을 때까지 이어진다.
     pub(super) echo: [bool; 2],
     /// 아무것도 누르지 않고 서 있은 틱. 새 층에서만 센다.
-    pub(super) rest: [u32; 2],
+    pub(crate) rest: [u32; 2],
     /// 듣는 방의 노래와 의자들.
     pub hall: Hall,
     /// 싸움이 끝난 뒤 모두가 마지막 문 앞에 가만히 선 틱.

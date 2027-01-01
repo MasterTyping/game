@@ -1113,7 +1113,9 @@ impl World {
             // 제 화면이 없는 자리에서도 놀이 중에 비추는 화면은 보인다.
             let view = own.map(|own| self.reveal.map_or(own, |r| r.0)).or(self.reveal.filter(|r| r.2[0] == r.2[1]).map(|r| r.0));
             let mut camera = self.cameras[i];
-            let turned = !camera.cut && (view != camera.view || joint != camera.joint);
+            // 첨탑에서 떨어져 방울에 싸인 사람은 돌아갈 널이 몇 미터 떨어져 있다. 화면은 거기로 미끄러져 간다.
+            let caught = self.place() == Place::Steeple && !p.active() && camera.anchor.distance(spot(p) + Vec3::Y * 0.5) > 1.5;
+            let turned = !camera.cut && (view != camera.view || joint != camera.joint || caught);
             // 한 화면이 막 합쳐졌다. 그 뒤로는 무대가 옮겨 가도 미끄러져 간다.
             // 여는 화면이나 비추던 순간이나 멈춘 화면이 끝나도 새로 합친 것과 같다. 그동안 둘의 가운데를 따라가지 않았다.
             let fresh = camera.cut || !camera.joint || camera.view.is_some_and(|v| v.middle().is_some());

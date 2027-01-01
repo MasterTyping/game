@@ -59,11 +59,11 @@ pub const QUIET: Sound = (0.0, &[]);
 const STEPS: usize = 41;
 const CUES: usize = 80;
 
-// shortcut: 걸음과 계단의 소리는 옛 만찬장과 오르간의 것이다, 밥상과 계단을 짓는 갈래가 제 `SOUNDS`로 바꾼다
+// shortcut: 걸음의 소리는 옛 만찬장의 것이다, 밥상을 짓는 갈래가 제 `SOUNDS`로 바꾼다
 static SOUNDS: [Sound; CUES] = {
     let (mut all, mut n) = ([QUIET; CUES], 0);
     while n < STEPS {
-        all[n] = throne::works::WORKS.sounds[n];
+        all[n] = if n < 5 { throne::works::WORKS.sounds[n] } else { stair::SOUNDS[n - 5] };
         n += 1;
     }
     n = 0;
@@ -76,6 +76,8 @@ static SOUNDS: [Sound; CUES] = {
 
 fn cue(out: &mut Vec<Instance>, at: Vec3, n: u8, age: f32, seed: u32) {
     match n {
+        // 계단에서는 널이 쉴 새 없이 놓인다. 먼지구름 대신 톱밥만 튄다.
+        0..=4 if at.x > SPANS[STAIR][0] => stair::cue(out, at, n, age, seed),
         0..=4 => board::cue(out, at, n, age, seed),
         5..=40 => stair::cue(out, at, n - 5, age, seed),
         56..=63 => hush::cue(out, at, n - 56, age, seed),
@@ -106,7 +108,7 @@ pub fn mood(world: &World, t: f32, mood: &mut hall::Mood, glows: &mut Vec<hall::
         mood.density *= 0.3;
         mood.far = 2200.0;
     }
-    if let Some(at) = goal(room) {
+    if let Some(at) = goal(&world.level, room) {
         // 볕뉘의 등은 방의 어디서나 읽히는 하나뿐인 흰 빛이다.
         glows.push(hall::Lamp { at, radius: 22.0, color: hex(WHITE) * 34.0, seed: 3.0 });
     }
@@ -120,7 +122,8 @@ pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     wind::decor(out, level);
     stage::decor(out, level);
     for room in BOARD..=STAGE {
-        lamps(room).iter().for_each(|&at| lamp(out, at));
+        // 계단의 등은 기둥의 등걸이에 걸려 있어 방이 그린다.
+        lamps(room).iter().filter(|_| room != STAIR).for_each(|&at| lamp(out, at));
         if let Some((sill, inward)) = amber(room) {
             let (foot, ahead) = frame(room, sill, inward);
             sconce(out, foot + ahead.cross(Vec3::Y) * 2.95 + Vec3::Y * 3.35 + ahead * 0.4, ahead);
@@ -137,7 +140,7 @@ fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         let (foot, ahead) = frame(room, sill, inward);
         worn::fire(out, foot + ahead.cross(Vec3::Y) * 2.95 + Vec3::Y * 3.35 + ahead * 0.4 + facing(ahead) * (WICK - Vec3::Y * 0.1), 0.24, 1.0, time, 3);
     }
-    if let Some(at) = goal(room) {
+    if let Some(at) = goal(&world.level, room) {
         white(out, at, time);
     }
     doors(out, world, room);

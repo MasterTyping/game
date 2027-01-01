@@ -267,7 +267,7 @@ pub(crate) fn step(w: &mut World) {
             continue;
         }
         let sets = &w.level.floor.as_ref().expect("옥좌다").sets;
-        let foot = |i: usize| w.players[i].as_ref().filter(|_| solo || i == lane.owner || lane.curved()).and_then(|p| lane.foot(p, sets));
+        let foot = |i: usize| w.players[i].as_ref().filter(|_| solo || i == lane.owner || lane.curved() || lane.folds.is_some()).and_then(|p| lane.foot(p, sets));
         let fresh = |&i: &usize| w.players[i].as_ref().is_some_and(|p| p.ground.is_some()) && foot(i).is_some_and(|f| (f - lane.lit).abs() < NEAR);
         // 오래 쉬는 사람은 빛을 붙들고 있지 않는다. 그의 그림자가 마저 걷는다.
         let lead = lane.lead.filter(|&i| foot(i).is_some()).or_else(|| (0..2).find(fresh)).filter(|&i| solo || !rest[i]);

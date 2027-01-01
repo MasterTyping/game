@@ -261,8 +261,8 @@ pub fn amber(room: usize) -> Option<(Vec3, Vec3)> {
 }
 
 /// 층의 목표인 볕뉘의 등이 방마다 매달린 데. 지나온 방에서는 `UP`만큼 감겨 올라간다. 무대에서는 볕뉘가 들고 있다.
-pub fn goal(room: usize) -> Option<Vec3> {
-    [board::LAMP, stair::LAMP, hush::LAMP, wind::LAMP].get(room).copied()
+pub fn goal(level: &Level, room: usize) -> Option<Vec3> {
+    [board::LAMP, stair::lamp(level), hush::LAMP, wind::LAMP].get(room).copied()
 }
 
 /// 혼자일 때 옅게 비치는 짝. 길의 `s`에서 `next`를 보고 걷는다.
