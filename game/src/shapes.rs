@@ -1191,6 +1191,13 @@ pub enum Shape {
     VilCrag2,
     VilBoulder,
     VilCastleCrag,
+    /// 창밖에 멀리 보이는 집과 나무. `assets/scans/village_far.py`가 가까이서 보는 것을 줄였다.
+    VilHouseFar,
+    VilBarnFar,
+    VilCottageFar,
+    VilStableFar,
+    VilTreeFar,
+    VilTreeBFar,
     VilYard,
     // 물계단
     GutShellLow,
@@ -2634,8 +2641,10 @@ pub fn build() -> Meshes {
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/hall.glb"), &HALL));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/peddlers.glb"), &PEDDLERS));
     ranges.extend(load(&mut vertices, &mut textures, include_bytes!("../assets/dressing/theatre.glb"), &THEATRE));
+    // `village_far.glb`는 그림 없이 바로 앞의 `village.glb`의 것을 쓴다.
+    let mut shared = HashMap::new();
     for (glb, parts) in crate::works::LANES.iter().flat_map(|w| w.kits) {
-        ranges.extend(load(&mut vertices, &mut textures, glb, parts));
+        ranges.extend(borrow(&mut vertices, &mut textures, Some(&mut shared), glb, parts));
     }
     textures.extend(film(include_bytes!("../assets/fire.jpg")));
     textures.extend(film(include_bytes!("../assets/dust.jpg")));

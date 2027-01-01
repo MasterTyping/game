@@ -303,7 +303,7 @@ pub fn surround(out: &mut Vec<Instance>) {
     for n in 0..26u32 {
         let luck = |k: u32| random(n * 19 + k + 14100);
         let (at, lamp) = home(n);
-        put(out, [VilHouse, VilCottage, VilBarn, VilCottage, VilStable][n as usize % 5], at, Quat::from_rotation_y(luck(3) * TAU), Vec3::splat(1.1));
+        put(out, [VilHouseFar, VilCottageFar, VilBarnFar, VilCottageFar, VilStableFar][n as usize % 5], at, Quat::from_rotation_y(luck(3) * TAU), Vec3::splat(1.1));
         put(out, VilBoulder, at - Vec3::Y * 4.4, Quat::from_rotation_y(luck(4) * TAU), Vec3::splat(4.6));
         if let Some(foot) = lamp {
             put(out, VilLamp, foot, Quat::IDENTITY, Vec3::splat(LAMP));
@@ -313,7 +313,7 @@ pub fn surround(out: &mut Vec<Instance>) {
         let luck = |k: u32| random(n * 23 + k + 14900);
         let z = 112.0 + 50.0 * luck(1);
         let at = far(-90.0 + 180.0 * luck(0), slope(z) - 0.4, -z);
-        put(out, [VilTree, VilTreeB, VilDeadTree][n as usize % 3], at, Quat::from_rotation_y(luck(2) * TAU), Vec3::splat(1.1 + 0.8 * luck(3)));
+        put(out, [VilTreeFar, VilTreeBFar, VilDeadTree][n as usize % 3], at, Quat::from_rotation_y(luck(2) * TAU), Vec3::splat(1.1 + 0.8 * luck(3)));
     }
 }
 

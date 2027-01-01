@@ -110,8 +110,11 @@ const KIT: &[(Shape, &str)] = &[
     (VilCastleCrag, "VilCastleCrag"),
 ];
 
+/// 멀리서 보는 집과 나무. 그림은 `village.glb`의 것을 빌린다.
+const AWAY: &[(Shape, &str)] = &[(VilHouseFar, "VilHouseFar"), (VilBarnFar, "VilBarnFar"), (VilCottageFar, "VilCottageFar"), (VilStableFar, "VilStableFar"), (VilTreeFar, "VilTreeFar"), (VilTreeBFar, "VilTreeBFar")];
+
 pub const WORKS: Works = Works {
-    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (include_bytes!("../assets/scans/ridge.glb"), ridge::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
+    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/village_far.glb"), AWAY), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (include_bytes!("../assets/scans/ridge.glb"), ridge::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
     standing: &[],
     plain: &[],
     jutting: &[],
@@ -134,6 +137,8 @@ pub fn form(shape: Shape) -> Option<u32> {
     let n = shape as u32;
     match shape {
         VilLampGlass | VilCastleLights | CastleLights | WellPanes | ScaMelt => None,
+        VilHouseFar | VilBarnFar | VilCottageFar | VilStableFar => Some(SCAN),
+        VilTreeFar | VilTreeBFar => Some(LEAF),
         LoftScreen | LoftSides | LoftNetHalf | LoftBale | LoftFloor => Some(NET),
         _ if (GutShellLow as u32..=RidgeTube as u32).contains(&n) || (WellWall0 as u32..=WellClapper as u32).contains(&n) => Some(SCAN),
         _ if (VilRidge0 as u32..=VilYard as u32).contains(&n) => Some(EARTH),

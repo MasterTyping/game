@@ -797,8 +797,11 @@ impl Renderer {
                 let large = |i: &Instance, at: Vec3, reach: f32| faces(i, pose.eye) && (!small(i) || reach > at.distance(pose.eye) * speck);
                 let gaps = gaps(pose.eye, own);
                 let mut lists: [Vec<usize>; 5] = Default::default();
-                for n in visible((instances, &around), 0..instances.len(), lens, large) {
-                    let list = if n >= lights { 4 } else if n >= solid { 3 } else { self.kind(&instances[n], around[n], &gaps) as usize };
+                let shown = visible((instances, &around), 0..instances.len(), lens, large);
+                // 먼 마을은 세모가 픽셀만큼 작고 서로 가려, 깊이부터 깔아야 같은 데를 여러 번 칠하지 않는다.
+                let village = shown.iter().any(|&n| afar(instances[n].shape));
+                for n in shown {
+                    let list = if n >= lights { 4 } else if n >= solid { 3 } else if village && backdrop(instances[n].shape) { Kind::Near as usize } else { self.kind(&instances[n], around[n], &gaps) as usize };
                     lists[list].push(n);
                 }
                 // 껍데기는 거꾸로 그린다. 벽의 판보다 그 앞의 창과 기둥이 먼저 서야 가려진 곳을 두 번 칠하지 않는다.
@@ -987,6 +990,17 @@ enum Kind {
     Solid,
     /// 하늘과, 셰이더가 비치게 하거나 오려 내는 것
     Odd,
+}
+
+/// 창밖에 멀리 보이는 집.
+fn afar(shape: u32) -> bool {
+    (Shape::VilHouseFar as u32..=Shape::VilStableFar as u32).contains(&shape)
+}
+
+/// 먼 마을과, 그 둘레의 바위와 땅과 성.
+fn backdrop(shape: u32) -> bool {
+    use Shape::*;
+    afar(shape) || [VilBoulder, VilYard, VilCastleCrag, CastleSouth, CastleNorth, CastleNave].iter().any(|s| *s as u32 == shape)
 }
 
 /// 알파로 오려 내는 것.
