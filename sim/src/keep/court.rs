@@ -126,9 +126,9 @@ pub(crate) fn lanterns() -> Vec<Vec3> {
 
 pub(crate) fn lamps() -> Vec<Vec3> {
     let [way, walk, high] = [part(0), part(1), part(3)];
-    let beside = super::beside(way, 2.25);
-    // 널다리의 들린 끝에 하나 선다. 건너편 끝은 가로벽에 박힌 작업등이 비춘다.
-    [along(&way[..SPAN[0] - 6], 8.6, 2.25), vec![beside[SPAN[0] - 1]], along(&way[SPAN[1] + 6..], 8.6, 2.25), along(walk, 8.6, -1.4), along(high, 8.6, -1.3)].concat()
+    // 널다리의 두 끝에 하나씩 서서 그 가운데까지 비춘다. 건너편 것은 갱 쪽에 서서, 창살로 드는 사람의 등 뒤를 따라가는 눈을 막지 않는다.
+    let ends = [(SPAN[0] - 1, 2.25), (SPAN[1] + 1, -2.25)].map(|(n, by)| super::beside(way, by)[n]);
+    [along(&way[..SPAN[0] - 6], 8.6, 2.25), ends.into(), along(&way[SPAN[1] + 6..], 8.6, 2.25), along(walk, 8.6, -1.4), along(high, 8.6, -1.3)].concat()
 }
 
 const SHOT: Shot = Shot { back: 9.0, up: 4.4, ahead: 5.0, aim: 1.0, lens: 62.0, solid: true };
