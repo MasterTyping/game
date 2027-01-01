@@ -193,9 +193,10 @@ fn lines(out: &mut Vec<Instance>, world: &World, (tip, at): (Vec3, Vec3), time: 
 fn door(out: &mut Vec<Instance>, set: f32) {
     let (foot, rot) = head();
     let fall = smooth(((set - hoist::OPEN as f32) / 34.0).clamp(0.0, 1.0));
-    let aside = Vec3::new(-0.4 * fall, 0.25 * (fall * TAU / 2.0).sin(), 2.9 * fall);
+    // 난간 밖으로 나가지 않게 물레 쪽의 마루에 눕는다.
+    let aside = Vec3::new(0.0, 0.25 * (fall * TAU / 2.0).sin(), -2.1 * fall);
     let first = out.len();
-    put(out, SumStrut, foot + rot * aside, rot * Quat::from_rotation_y(0.5 * fall) * Quat::from_rotation_z(-0.35 * fall), Vec3::new(1.0, 1.0 - 0.86 * fall, 1.0));
+    put(out, SumStrut, foot + rot * aside, rot * Quat::from_rotation_y(0.08 * fall), Vec3::new(1.0, 1.0 - 0.93 * fall, 1.0));
     out[first..].iter_mut().for_each(priced);
     let open = smooth(((set - hoist::OPEN as f32 - 24.0) / 40.0).clamp(0.0, 1.0));
     for side in [1.0f32, -1.0] {

@@ -145,7 +145,7 @@ def head():
             t = (n + 0.5) / 5
             for x in np.arange(-0.30, DEEP + 0.3, 0.52):
                 m.append(block(0.50, 0.04, 0.62, "Slate").spin(s * 34, "x").move(x + 0.26, tall + 0.95 + 1.35 * t, s * (wide + 0.35) * (1 - t)).tint(g.dice.uniform(0.6, 1.0)))
-    gable = [(0, tall + 0.8, -wide), (0, tall + 0.8, wide), (0, tall + 2.2, 0)]
+    gable = [(0, tall + 0.84, -wide - 0.35), (0, tall + 0.84, wide + 0.35), (0, tall + 2.32, 0)]  # 슬레이트의 밑까지 막는다
     for x, face in ((-0.02, (0, 1, 2)), (DEEP + 0.02, (1, 0, 2))):
         m.append(v.refine(v.quads([(x, p[1], p[2]) for p in gable], [face], "Rubble", [(0, 0), (2.4, 0), (1.2, 0.9)]), 0.5).tint(0.8, 0.7, 0.55))
     m.append(beam((-0.35, tall + 2.42, 0), (DEEP + 0.35, tall + 2.42, 0), 0.22, 0.16, "Slate"))
