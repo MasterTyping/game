@@ -110,6 +110,9 @@ const GRIP: f32 = 0.6;
 /// 보통 화면의 세로 시야(도).
 pub const LENS: f32 = 55.0;
 
+/// 거인을 담으려고 그를 두는 화면의 가운데 넓이와, 옆으로 도는 가장 큰 각, 머리끝을 가운데에서 이만큼 위에 두려고 드는 가장 큰 각(라디안).
+const GIANT: [f32; 4] = [0.42, 0.9, 0.32, 0.34];
+
 /// 화면을 옆으로 기울이는 가장 큰 각도(라디안)와, 한 틱에 기우는 비율.
 const BANK: f32 = 0.21;
 const BANKING: f32 = 0.08;
@@ -659,6 +662,9 @@ pub struct Camera {
     going: Vec3,
     /// 옆벽에서 비켜선 만큼.
     aside: Vec3,
+    /// 모형 성에서 올려다볼 거인과, 그를 담으려고 몸을 가운데 두고 옆으로 돌고 위로 든 각(라디안).
+    giant: Option<Vec3>,
+    gaze: Vec2,
     /// 방의 끝에서 안쪽으로 돌린 만큼(m).
     inward: f32,
     /// 그래도 몸이 가려진 정도. 그리는 쪽에서 둘레의 벽을 그만큼 넓게 비운다.
@@ -689,7 +695,7 @@ pub struct Camera {
 impl Camera {
     pub(crate) fn new(focus: Vec3, dir: Vec3) -> Self {
         let pose = View::line(dir, STAGE).pose(focus, dir);
-        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
+        Self { focus, dir, heading: dir, held: false, grip: Vec2::ZERO, zone: None, view: None, pose, lead: Vec3::ZERO, lean: Vec3::ZERO, knot: [Vec3::ZERO; 2], tied: None, anchor: focus, near: 1.0, lift: 0.0, going: Vec3::ZERO, aside: Vec3::ZERO, giant: None, gaze: Vec2::ZERO, inward: 0.0, veil: 0.0, clear: 1.0, sunk: 0.0, swing: Swing::default(), free: None, tip: 0.0, still: 0, nudge: 0.0, leveling: false, peek: false, joint: false, reach: TOGETHER, center: focus, cut: true }
     }
 
     pub fn pose(&self) -> Pose {
@@ -791,6 +797,21 @@ impl Camera {
         if self.tip != 0.0 {
             let (focus, spin) = (self.focus, Quat::from_axis_angle(dir.cross(Vec3::Y), -self.tip));
             pose = pose.map(|p| focus + spin * (p - focus));
+        }
+        let gaze = self.giant.filter(|_| self.free.is_none()).map_or(Vec2::ZERO, |at| {
+            let side = turn(dir, (at - pose.eye).with_y(0.0).normalize_or(dir));
+            let half = ((pose.lens / 2.0).to_radians().tan() * wide * GIANT[0]).atan();
+            let rise = |v: Vec3| v.y.atan2(v.with_y(0.0).length());
+            let lift = rise(at - pose.eye) - rise(pose.target - pose.eye) - GIANT[2];
+            Vec2::new((side - side.clamp(-half, half)).clamp(-GIANT[1], GIANT[1]), lift.clamp(0.0, GIANT[3]))
+        });
+        self.gaze += (gaze - self.gaze) * ease(0.08);
+        if self.gaze != Vec2::ZERO {
+            // 눈을 낮추고 나머지는 고개를 든다. 눈이 낮은 담 밑으로 가라앉지도, 사람이 화면 밑으로 밀려나지도 않는다.
+            let (focus, spin) = (self.focus, Quat::from_rotation_y(self.gaze.x));
+            let lift = |part: f32| Quat::from_axis_angle(dir.cross(Vec3::Y), self.gaze.y * part);
+            pose = pose.map(|p| focus + spin * lift(0.7) * (p - focus));
+            pose.target = pose.eye + spin * lift(0.3) * spin.inverse() * (pose.target - pose.eye);
         }
         let inward = match (view, &level.floor) {
             (View::Side { shot, .. }, Some(f)) => {
@@ -1191,6 +1212,7 @@ impl World {
                 camera.anchor = body.0 + Vec3::Y * 0.5;
             }
             let tilt = camera.pose.roll;
+            camera.giant = crate::keep::model::gaze(self, i);
             camera.follow(shown, body, turned, &self.level, slow, wide);
             // 한 화면을 함께 보면 둘의 기울기를 반씩 섞는다. 기울어도 스틱의 방향은 그대로다.
             let bank = floor.filter(|_| !self.calm && self.reveal.is_none()).map_or(0.0, |f| if self.one_screen { (f.bank[0] + f.bank[1]) / 2.0 } else { f.bank[i] });

@@ -1549,6 +1549,9 @@ pub fn actors(
         let first = out.len();
         rings[i] = Some((player(&mut out, &mut bones, world, (i, p), t, &casts[i], (&animators[i], &forms[i], lanterns)), animators[i].wait()));
         crate::heart::model::echo(&mut out, first, world, p);
+        if p.active() {
+            keep::model::echo(&mut out, first, world, p.pos);
+        }
     }
     // 옛 성에서 혼자 걷는 사람 곁의 짝. 등에서 비친 그림자다.
     if let (Some(stand), Some((i, ghost))) = (world.shade(), mate(world)) {
@@ -1558,6 +1561,7 @@ pub fn actors(
         if !world.fleshed() {
             keep::shaded(&mut out, first, &stand, world.tick);
         }
+        keep::model::echo(&mut out, first, world, ghost.pos);
     }
     // 지하실의 침상에 누운 짝.
     if let (Some(i), Some((_, p))) = (world.sleeper(), players().next()) {
