@@ -257,6 +257,7 @@ fn walking_surfaces() {
     cellar::recall(&mut w.level, &HEARD);
     court::solve(&mut w.level);
     crate::heart::model::settle(&mut w.level);
+    crate::heart::drum::settle(&mut w.level);
     let mut holes = vec![];
     for (n, line) in roads.into_iter().enumerate() {
         let (mut far, mut gap) = (0.0, 0.0);
@@ -578,7 +579,7 @@ fn the_ring_splits_the_pair() {
 /// 여는 화면은 벽을 뚫지 않고 부드럽게 와서 사람의 등 뒤에서 끝난다.
 #[test]
 fn opening_glides() {
-    for room in [COURT, RING] {
+    for room in [COURT, ATTIC, RING] {
         let mut w = wake(&[0], FIRST[room], 0.0);
         w.level.floor_mut().visited[room] = false;
         w.cut_cameras();
@@ -642,7 +643,8 @@ fn leaping_off_the_road_gains_nothing() {
                 let gained = far(landed) - begin;
                 most[room] = most[room].max(gained);
                 // 봇은 벽을 돌아가지 못하므로, 사람처럼 여덟 쪽으로 뛰며 벗어난 다음에 맡긴다.
-                let back = near(landed) < 3.0 || run(&mut w, 400, bot, |w| near(feet(w)) < 2.0) || (0..8).any(|k| {
+                // 통의 바닥은 어디나 길이다.
+                let back = near(landed) < 3.0 || room == ATTIC && attic::within(landed) || run(&mut w, 400, bot, |w| near(feet(w)) < 2.0) || (0..8).any(|k| {
                     let mut w = wake(&[0], FIRST[room], 0.0);
                     let way = Quat::from_rotation_y(k as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X;
                     w.players[0].as_mut().unwrap().seat(landed + Vec3::Y * (RADIUS + 0.1), way);

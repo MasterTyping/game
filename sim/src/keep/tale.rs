@@ -147,7 +147,7 @@ pub const MARKS: Vec3 = Vec3::new(-101.2, 0.0, -18.0);
 /// `line`째 대사에서 얼굴 대신 비출 것. 지하실의 것은 `frame`에 있다.
 pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
     match (scene, line) {
-        (Scene::Sight(Place::Keep, 0), 0) => Some((super::spot(ATTIC, super::attic::HOLE[1], super::attic::HOLE[0], super::attic::FLOOR + 6.0), Some([17.0, 0.3, 0.95]))),
+        (Scene::Sight(Place::Keep, 0), 0) => Some((super::spot(ATTIC, super::attic::HOLE[1], super::attic::HOLE[0], super::attic::FLOOR + 2.0), Some([22.0, 0.3, 1.2]))),
         // 비계의 단마다 감긴 실까지, 남탑의 세 단이 한 화면에 든다.
         (Scene::Sight(Place::Keep, 2 | 4), 0 | 2) => Some((super::model::HEART + Vec3::new(12.0, 8.6, 22.2), Some([19.0, 0.25, 0.1]))),
         _ => None,
