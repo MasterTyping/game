@@ -1320,7 +1320,9 @@ fn shout(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], k: f32) {
     let size = 26.0 * k;
     let (first, gap) = (ui.width(tr(name), size), 16.0 * k);
     let wide = first + gap + ui.width(tr(line.text), size);
-    let at = Vec2::new((ui.size.x - wide) / 2.0, ui.size.y - 118.0 * k);
+    // 위아래로 나뉜 화면에서는 아래쪽 사람을 덮지 않게 그 화면의 위쪽에 띄운다.
+    let low = if world.stacked() && !world.solo() && !world.one_screen { ui.size.y / 2.0 + 26.0 * k } else { ui.size.y - 118.0 * k };
+    let at = Vec2::new((ui.size.x - wide) / 2.0, low);
     ui.rect(at - Vec2::new(24.0, 11.0) * k, Vec2::new(wide + 48.0 * k, size * 1.35 + 22.0 * k), rgba(0x15100c, 0.62 * shown), 0.0);
     ui.text(name, at, size, rgba(own, shown), Align::Left);
     ui.text(line.text, at + Vec2::X * (first + gap), size, rgba(0xf4ead6, shown), Align::Left);

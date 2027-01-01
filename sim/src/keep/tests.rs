@@ -258,6 +258,7 @@ fn walking_surfaces() {
     court::solve(&mut w.level);
     crate::heart::model::settle(&mut w.level);
     crate::heart::drum::settle(&mut w.level);
+    ring::recall(&mut w.level);
     let mut holes = vec![];
     for (n, line) in roads.into_iter().enumerate() {
         let (mut far, mut gap) = (0.0, 0.0);

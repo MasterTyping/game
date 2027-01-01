@@ -644,9 +644,11 @@ impl World {
         let gap = (other.foot - body.foot).with_y(0.0);
         // 놀던 눈이 있던 쪽에 선다.
         let from = self.players.iter().position(Option::is_some).map_or(Vec3::ZERO, |i| self.cameras[i].eye());
-        let front = gap.try_normalize().filter(|_| person || !boss).unwrap_or(body.front);
+        // 비 치는 다리는 좁아, 나란히 선 둘을 다리가 뻗은 쪽에서 마주 본다.
+        let abreast = person && scene == Scene::Sight(Place::Keep, 1);
+        let front = gap.try_normalize().filter(|_| (person || !boss) && !abreast).unwrap_or(body.front);
         // 둘이 나란히 서서 말하면 얼굴이 있는 쪽에 선다.
-        let mate = self.hero(if who == Speaker::One { 1 } else { 0 }).filter(|_| person && neosae);
+        let mate = self.hero(if who == Speaker::One { 1 } else { 0 }).filter(|_| person && neosae || abreast);
         // 너새와 말할 때는 짝이 앞을 막지 않고 뒤에 서게 비춘다.
         let toward = if let Some(m) = mate { body.foot - m.foot } else if alone { body.front } else { from - body.foot };
         let side = 1f32.copysign(toward.dot(Vec3::Y.cross(front)));
@@ -678,6 +680,7 @@ impl World {
                 true if gap.length() < 3.0 => 2.2,
                 true => 1.1,
                 // 덩치 큰 이웃의 어깨는 화면을 다 가리므로 둘의 옆에서 본다.
+                false if abreast => 0.3,
                 false if person => 0.9,
                 false if facing => 0.5,
                 false => 0.62,
@@ -685,8 +688,13 @@ impl World {
             take([Vec3::new(side * turn, 0.10, far * 1.12), Vec3::new(side * turn * 0.8, 0.06, far * 0.94)], [48.0, 45.0], 420)
         };
         // 너새의 몸이 앞을 막으면 챙 넓은 모자 위로 오르기 전에 옆으로 조금 더 비켜 본다.
-        let turns: &[f32] = if neosae && person { &[0.0, -0.3, -0.6, 0.35, 0.8, 1.4] } else { &[0.0, 0.35, 0.8, 1.4] };
-        let shot = self.place_eye(take, None, true, &around(take, turns));
+        let turns: &[f32] = if abreast { &[0.0, -0.2, 0.2, -0.4, 0.4] } else if neosae && person { &[0.0, -0.3, -0.6, 0.35, 0.8, 1.4] } else { &[0.0, 0.35, 0.8, 1.4] };
+        let mut shot = self.place_eye(take, None, true, &around(take, turns));
+        if abreast && shot.eye[1].z < 1.2 {
+            // 짝이 바로 앞에 서 있으면 짝이 없는 쪽으로 비켜 다가간다. 그쪽이 널벽이면 짝을 크게 돌아 반대쪽에서 본다.
+            let places: Vec<Take> = [0.3, 0.45, 0.6, -1.35, -1.55].iter().flat_map(|&turn| [1.0, 0.8, 0.65, 0.5].map(|part| take.aside(side * turn, 0.0).closer(part))).collect();
+            shot = self.place_eye(take, None, false, &places);
+        }
         if person && self.place().remade() && shot.eye[1].z < 1.2 {
             // 곁에 선 짝과 물건에 다 막히면 얼굴에 파묻히지 않고 물러나 둘을 함께 담는다.
             let low = |t: Take| t.look.map(|l| l - Vec3::Y * t.eye[1].z * 0.1);
@@ -731,6 +739,7 @@ impl World {
         let family = self.folk.iter().filter(|_| folks).map(|s| body(s.feet + Vec3::Y * 0.9, Vec3::new(0.5, 0.9, 0.5)));
         // 마을의 돌담과 우물, 이정표의 등롱은 보이지 않는 상자로 막혀 있다. 낮은 눈앞을 가리지만 능력을 배우는 화면은 이미 고른 자리 그대로 둔다.
         let village = self.level.blocks.iter().filter(|b| self.talk.is_some() && self.place().remade() && b.look == Look::Unseen && b.half.y < 2.0 && b.solid()).cloned();
+        let bridge = floor.filter(|f| self.talk.is_some() && f.place == Place::Keep && f.room(pivot) == crate::keep::RING).into_iter().flat_map(|_| crate::keep::ring::walls());
         let shrines = floor.filter(|f| self.talk.is_some() && f.place == Place::Roof).into_iter().flat_map(|f| f.camps.iter().enumerate()).map(|(n, at)| body(crate::roof::shrine(n, *at) + Vec3::Y * 0.5, Vec3::new(0.7, 0.55, 0.7)));
         // 다다르면 켜지는 것에는 등불이나 바람개비가 선다. 엉겅퀴밭과 풍차의 끝에서는 문 옆으로 비켜 있다.
         let vanes = self.level.switches.iter().filter(|s| s.kind == SwitchKind::Touch && s.group != HALVES).map(|s| {
@@ -748,7 +757,7 @@ impl World {
         });
         // 눈이 바람기둥 속에 들면 날리는 것이 코앞을 덮는다.
         let drafts = floor.iter().flat_map(|f| f.winds.iter().filter(|w| f.place == Place::Roof && f.room(w.pos) == crate::garden::nest::ROOM)).map(|w| body(w.pos + Vec3::Y * w.height / 2.0, Vec3::new(w.radius + 0.6, w.height / 2.0, w.radius + 0.6)));
-        lamps.chain(arches).chain(drafts).chain(heroes).chain(others).chain(family).chain(village).chain(shrines).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
+        lamps.chain(arches).chain(drafts).chain(heroes).chain(others).chain(family).chain(village).chain(bridge).chain(shrines).chain(vanes).chain(foes).chain(boss).chain(globe).chain(bellies).chain(self.clutter.iter().cloned()).filter(|b| b.overlap(pivot, 0.01).is_none()).collect()
     }
 
     /// 눈이 지나는 길이 트인 정도. 1이면 비추는 것이 내내 보이고 눈이 벽에 닿지 않는다.

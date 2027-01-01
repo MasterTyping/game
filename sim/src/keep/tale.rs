@@ -150,6 +150,7 @@ pub(crate) fn look(scene: Scene, line: usize) -> Option<crate::tale::Look> {
         (Scene::Sight(Place::Keep, 0), 0) => Some((super::spot(ATTIC, super::attic::HOLE[1], super::attic::HOLE[0], super::attic::FLOOR + 2.0), Some([22.0, 0.3, 1.2]))),
         // 비계의 단마다 감긴 실까지, 남탑의 세 단이 한 화면에 든다.
         (Scene::Sight(Place::Keep, 2 | 4), 0 | 2) => Some((super::model::HEART + Vec3::new(12.0, 8.6, 22.2), Some([19.0, 0.25, 0.1]))),
+        (Scene::Sight(Place::Keep, 1), 0) => Some((super::ring::CASTLE + Vec3::Y * 12.0, None)),
         _ => None,
     }
 }
@@ -383,7 +384,7 @@ pub(super) fn arrived(w: &World) -> bool {
 
 /// 놀이를 멈추지 않고 화면 밑에 뜨는 말이 머무는 틱. 짧은 말은 빨리 비켜, 말하는 데가 지나기 전에 다음 말이 나온다.
 pub fn dwell(line: &Line) -> u32 {
-    40 + 6 * line.text.chars().count() as u32
+    30 + 5 * line.text.chars().count() as u32
 }
 
 /// 외친 말의 줄과, 이미 한 말. 저장하지 않으므로 이어 하면 다시 외칠 수 있다.
@@ -410,7 +411,11 @@ pub(crate) fn call(w: &mut World, lines: &'static [Line]) {
 const COME: [&[Line]; 2] = [&[wonder(One, "이리 와 봐라. 혼자 볼 것이 아니다.")], &[wonder(Two, "이리 와 봐라. 혼자 볼 게 아니다.")]];
 
 /// 고리의 두 쪽으로 갈라져 갱을 사이에 두고 한다. 같은 쪽을 함께 걸으면 하지 않는다.
-const ACROSS: &[Line] = &[say(One, "거기 있나."), say(Two, "있다. 등이 보인다."), say(One, "네 쪽이 낮다."), say(Two, "여기서는 네 쪽이 높다.")];
+/// 솟는 길에 선 사람이 먼저 부른다: 1P일 때와 2P일 때다.
+const ACROSS: [&[Line]; 2] = [
+    &[say(One, "거기 있나."), say(Two, "있다. 등이 보인다."), say(One, "네 쪽이 낮다."), say(Two, "여기서는 네 쪽이 높다.")],
+    &[say(Two, "거기 있나."), say(One, "있다. 등이 보인다."), say(Two, "네 쪽이 낮다."), say(One, "여기서는 네 쪽이 높다.")],
+];
 
 /// `SIGHTS[n]`을 볼 자리인지. `feet`은 앞선 사람의 발이다.
 fn seen(w: &World, n: usize, feet: Vec3) -> bool {
@@ -419,7 +424,7 @@ fn seen(w: &World, n: usize, feet: Vec3) -> bool {
     let (r, a) = polar(room, feet).into();
     match n {
         0 => room == ATTIC && off.y > 60.0 && (186.0..198.0).contains(&a),
-        1 => room == RING && r > 48.0 && off.z < -28.0,
+        1 => room == RING && r > 48.0 && off.z < -35.0,
         2 | 4 => room == MODEL && (72.0..80.0).contains(&off.x) && off.z > -2.0,
         _ => room == CELLAR && off.y < 0.5 && off.x > -52.0 && !w.level.floor.as_ref().is_some_and(|f| f.fort.cellar.back),
     }
@@ -474,8 +479,9 @@ pub(crate) fn step(w: &mut World) {
     let all = feet.len() == bodies().count();
     // 갈림에서 돈 각. 양수면 솟는 쪽이다.
     let turned: Vec<f32> = feet.iter().map(|f| (polar(RING, *f)[1] - super::ring::DOORS[0] + 180.0).rem_euclid(360.0) - 180.0).collect();
-    if room == RING && all && turned.iter().all(|a| (super::ring::APART + 2.0..110.0).contains(&a.abs())) && (turned.len() == 1 || turned[0] * turned[1] < 0.0) && feet.iter().all(|f| f.x < super::ring::BRIDGE[0].x) {
-        call(w, ACROSS);
+    if room == RING && all && turned.iter().all(|a| (super::ring::APART - 6.0..110.0).contains(&a.abs())) && (turned.len() == 1 || turned[0] * turned[1] < 0.0) && feet.iter().all(|f| f.x < super::ring::BRIDGE[0].x) {
+        let one = w.players[0].is_some() == (turned[0] > 0.0);
+        call(w, ACROSS[usize::from(!one)]);
     }
     let deep = |f: &Vec3| f.x < AXIS[CELLAR].x - 100.0;
     if w.story && room == CELLAR && w.talk.is_none() && !w.told.contains(&Scene::Cellar(3)) && let [Some(a), Some(b)] = &w.players {
