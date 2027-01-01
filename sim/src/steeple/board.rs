@@ -197,6 +197,10 @@ pub(crate) fn level(l: &mut Level) {
     for (from, to) in [(v(west - 1.0, DEEP, -WALL), v(west, TALL, WALL)), (v(east, DEEP, -WALL), v(east + 1.0, TALL, WALL)), (v(west, DEEP, -WALL - 1.0), v(east, TALL, SHELF - WALL)), (v(west, DEEP, WALL - SHELF), v(east, TALL, WALL + 1.0)), (SERVE - v(0.45, 0.0, 0.9), SERVE + v(0.45, 0.8, 0.9))] {
         l.wall(from, to, Look::Unseen);
     }
+    // 보이지 않는 벽은 눈을 막지 않는다. 그려진 두 긴 벽은 눈도 넘지 못한다.
+    for side in [-1.0, 1.0] {
+        l.wall(v(west, DEEP, side * (WALL + 0.5) - 0.5), v(east, TALL, side * (WALL + 0.5) + 0.5), Look::Stage);
+    }
     for hub in HUBS {
         l.disc(hub + Vec3::Y * SHOULDER, OVEN, 0.0, SHOULDER - DEEP);
         // 상에서 뛰어 가마에 올라서지 못한다.
@@ -234,7 +238,7 @@ pub(crate) fn level(l: &mut Level) {
     let ropes = [0, 1].map(|_| l.wall(v(-0.1, SUNKEN, -WIDE / 2.0), v(0.1, SUNKEN + ROPE, WIDE / 2.0), Look::Unseen));
     l.floor_mut().steeple.board = Works { ropes, edge: [None; 2], perched: [0; 2] };
     // 두 사람과 두 상이 늘 한 화면에 있어야 내 걸음이 무엇을 움직이는지 안다.
-    let shot = Shot { back: 11.5, up: 5.0, ahead: 9.0, aim: 4.1, lens: 60.0, solid: false };
+    let shot = Shot { back: 11.5, up: 5.0, ahead: 9.0, aim: 4.1, lens: 60.0, solid: true };
     l.both(v(west - 1.0, DEEP, -WALL), v(east + 1.0, 60.0, WALL), View::Chase { way: Way::Road(&CENTER), shot });
     // 두 그릇에서 물러나 두 사람의 등 뒤로 온다.
     l.floor_mut().reveals.push((BOARD, View::Rail { run: [Vec3::ZERO; 2], eye: [v(78.0, 4.4, 3.0), v(-5.0, 7.4, 0.0)], look: [LAMP - Vec3::Y * 1.6, v(20.0, 1.2, 0.0)], lens: 58.0 }));
@@ -431,6 +435,22 @@ mod tests {
             }
             println!("{who:?} {gone:?} {}틱, 기다림 {longest}", w.tick - from);
             assert!(w.falls == 0 && longest < 300, "{who:?} {gone:?} {} {longest}", w.falls);
+        }
+    }
+
+    /// 혼자여도 둘이어도 눈이 두 긴 벽을 넘지 않는다. 넘으면 벽의 등짝이 화면을 덮는다.
+    #[test]
+    fn the_eye_stays_in_the_hall() {
+        for who in ALL {
+            let mut w = wake(who, 0, 0.0);
+            while !over(&w) {
+                w.step([w.bot(0), w.bot(1)]);
+                for (i, _) in w.players.iter().enumerate().filter(|p| p.1.is_some()) {
+                    let eye = w.cameras[i].pose().eye;
+                    assert!(w.fade.is_some() || eye.z.abs() < WALL, "{who:?} {eye} {:?}", places(&w));
+                }
+                assert!(w.tick < 60 * 120, "{who:?} {:?}", places(&w));
+            }
         }
     }
 

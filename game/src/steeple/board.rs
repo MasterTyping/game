@@ -13,7 +13,7 @@ use sim::steeple::board::{BOWLS, CELL, DEEP, DOOR, GULF, GULFS, HALF, HUBS, LAMP
 use sim::steeple::{BOARD, SPANS};
 use sim::throne::steps::{Lane, PART};
 
-use super::{PLANK, Sound, TIER, knock, row};
+use super::{PLANK, Sound, TIER, knock};
 use crate::devices::cord;
 use crate::fx;
 use crate::glass::{beam, facing};
@@ -217,20 +217,26 @@ pub fn decor(out: &mut Vec<Instance>, _level: &Level) {
     put(out, SteServe, SERVE, Quat::from_rotation_y(FRAC_PI_2), Vec3::ONE);
 }
 
+/// 벽 한 줄(두 단). 밑은 국과 사람의 김에 절어 누렇고, 칸마다 바랜 정도가 다르다.
+fn row(out: &mut Vec<Instance>, ends: [Vec3; 2], ahead: Vec3, tiers: usize) {
+    let first = out.len();
+    super::row(out, ends, ahead, tiers);
+    for wall in &mut out[first..] {
+        let at = wall.model.w_axis;
+        let luck = |k: u32| random((at.x * 3.0 + at.y * 7.0 + at.z * 11.0).abs() as u32 + k);
+        // 화덕 곁일수록 그을었다.
+        let soot = 1.0 - 0.38 * smooth(20.0, 9.0, HUBS[1].distance(at.truncate().with_y(0.0)));
+        let tone = Vec3::new(1.34, 1.12, 0.86).lerp(Vec3::new(1.10, 1.06, 0.96), luck(1)) * (0.84 + 0.30 * luck(2)) * soot;
+        wall.color = tone.extend(1.0).to_array().into();
+    }
+}
+
 /// 밥집의 껍데기: 벽과 처마 밑의 긴 창, 지붕, 두 화덕, 벽가에 남은 마루, 6 m 밑의 흙바닥.
 fn hall(out: &mut Vec<Instance>, west: f32, east: f32) {
     let v = Vec3::new;
     let low = -TIER;
     for (from, to, ahead) in [(v(west, low, -WALL), v(east, low, -WALL), Vec3::Z), (v(west, low, WALL), v(east, low, WALL), Vec3::NEG_Z)] {
         row(out, [from, to], ahead, 2);
-    }
-    for (x, ahead) in [(west, Vec3::X), (east, Vec3::NEG_X)] {
-        for (from, to) in [(-WALL, -super::BAY / 2.0), (super::BAY / 2.0, WALL)] {
-            row(out, [v(x, low, from), v(x, low, to)], ahead, 2);
-        }
-        // 문의 칸은 `doors`가 그린다.
-        row(out, [v(x, low, -super::BAY / 2.0), v(x, low, super::BAY / 2.0)], ahead, 1);
-        put(out, SteGable, v(x, 0.0, 0.0), facing(ahead), Vec3::ONE);
     }
     put(out, VilYard, v((west + east) / 2.0, DEEP - 0.1, 0.0), Quat::IDENTITY, v(1.3, 0.3, 1.3));
     for n in 0..9usize {
@@ -385,6 +391,10 @@ pub fn scene(out: &mut Vec<Instance>, world: &World, time: f32, t: f32) {
         }
     }
     hearth(out, time);
+    ends(out, world);
+    daylight(out);
+    // 멀리서도 읽히게 볕뉘의 등이 먼지 낀 공기를 밝힌다.
+    fx::sprite(out, LAMP, 13.0, (hex(super::WHITE), 0.30), (0, 0.0, 0.0));
     // 두 그릇에서 오르는 김.
     for (n, bowl) in BOWLS.into_iter().enumerate() {
         for k in 0..5u32 {
@@ -436,11 +446,14 @@ fn raft(out: &mut Vec<Instance>, floor: &Floor, lane: &Lane, world: &World, t: f
         let (at, rot) = set.place(t, (middle, rot));
         leaf(out, side, from + (n as f32 + 0.5) * PART, at + rot * Vec3::Y * b.half.y, rot);
     }
+    // 판이 맞은편에 물리면 줄은 할 일을 마친다. 앞사람이 나아가는 만큼 감겨 올라간다.
+    let off = world.players.iter().flatten().map(|p| p.pos.x - at(side, from + GULF, 0.0).x).fold(f32::MIN, f32::max);
+    let up = if gone > GULF - RAFT - 0.05 { smooth(1.0, 5.0, off) } else { 0.0 };
     for s in [0.15, RAFT - 0.15] {
         let s = from + gone + s;
         let (inner, outer) = (at(side, s, -hand * (WIDE / 2.0 - 0.1)), at(side, s, hand * (WIDE / 2.0 - 0.1)));
         for (foot, head) in [(inner, amid(s, hand * APART, RAIL - WHEEL)), (outer, outer.with_y(RAIL - WHEEL))] {
-            cord(out, CordRope, foot - Vec3::Y * 0.1, head, 0.5);
+            cord(out, CordRope, (foot - Vec3::Y * 0.1).lerp(head, up * 0.85), head, 0.5);
             put(out, SteSheave, head.with_y(RAIL), way(side, s), Vec3::splat(0.9));
         }
         // 네 줄이 받친 가로장.
@@ -469,6 +482,33 @@ fn hearth(out: &mut Vec<Instance>, time: f32) {
             worn::fire(out, heart + to.cross(Vec3::Y) * by + Vec3::Y * 0.1, size, 1.0, time, seed + (by * 5.0) as i32 as u32 % 7);
         }
         fx::sprite(out, heart + to * 0.6 + Vec3::Y * 0.6, 4.2, (hex(0xff7a2c), 0.34), (0, 0.0, 0.0));
+    }
+}
+
+/// 문이 난 두 끝벽. 들어선 사람의 등 뒤에 선 눈이 벽을 넘어가 있으면 `doors`처럼 그리지 않는다. 벽의 등짝이 화면을 덮는다.
+fn ends(out: &mut Vec<Instance>, world: &World) {
+    let [west, east] = SPANS[BOARD];
+    for (x, ahead) in [(west, Vec3::X), (east, Vec3::NEG_X)] {
+        if (0..2).any(|i| world.players[i].is_some() && (world.cameras[i].pose().eye.x - x) * ahead.x < 0.4) {
+            continue;
+        }
+        let at = |z: f32| Vec3::new(x, -TIER, z);
+        let half = super::BAY / 2.0;
+        row(out, [at(-WALL), at(-half)], ahead, 2);
+        row(out, [at(half), at(WALL)], ahead, 2);
+        // 문의 칸은 `doors`가 그린다.
+        row(out, [at(-half), at(half)], ahead, 1);
+        put(out, SteGable, Vec3::X * x, facing(ahead), Vec3::ONE);
+    }
+}
+
+/// 북쪽의 긴 창으로 비껴 든 새벽이 국 김과 먼지에 걸린 줄기. 해는 날씨표의 것과 같은 쪽이다.
+fn daylight(out: &mut Vec<Instance>) {
+    let sun = Vec3::from_array(crate::weather::DAWN.sun).normalize();
+    for (n, x) in [39.0, 52.5, 64.0, 78.5, 93.0f32].into_iter().enumerate() {
+        let from = Vec3::new(x, 10.6, -WALL);
+        let wide = [2.4, 3.2, 2.2, 3.0, 2.6][n];
+        fx::beam(out, from, from - sun * 44.0, wide, fx::Style::Tint(hex(0xff9a48)), 0.03);
     }
 }
 
