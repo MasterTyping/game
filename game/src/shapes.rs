@@ -1364,6 +1364,20 @@ pub enum Shape {
     WellGiftGlass,
     /// 반짝의 발자국. +z가 앞이다.
     WellTread,
+    /// 다섯째 계단이 얹힌 벽의 들보. 계단은 `WellClimb`의 것을 두 층 위에 놓는다.
+    WellHolds,
+    WellHoldsB,
+    WellCoverD,
+    /// 바닥의 문: 빗장을 지른 것과, 빗장을 들어내고 열어 둔 것.
+    WellShut,
+    WellAjar,
+    /// 마을의 등에 씌우는 덮개. 원점은 불꽃의 자리다.
+    WellHood,
+    /// 밥상의 밤에 국을 부어 먹는 두 그릇과, 거기서 움직이는 것.
+    WellDish,
+    WellSoup,
+    WellSpoon,
+    WellLadle,
     // 칸은 여기까지다.
     // 여기부터는 `PACKS`에 담아 부를 때만 올린다. 늘 맨 끝이어야 한다.
     SeogiHead,

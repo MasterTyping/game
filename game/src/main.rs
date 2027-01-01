@@ -796,9 +796,14 @@ impl App {
         for (i, animator) in self.animators.iter_mut().enumerate() {
             animator.human = self.world.place().remade();
             animator.sag = sag;
+            animator.sit = self.world.supping().is_some() || self.world.shade().is_some_and(|s| s.pose == sim::folk::Pose::Sit) && self.world.players[i].is_none();
             animator.give = passing.map_or([(Vec3::ZERO, 0.0); 2], |p| p.1[i]);
             if let Some((hand, _, much)) = rose.filter(|_| i == 0) {
                 animator.give[0] = (hand, much);
+            }
+            animator.palms = None;
+            if let Some((hands, palms)) = well::supper::hands(&self.world, i) {
+                (animator.give, animator.palms) = (hands, Some(palms));
             }
             if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
                 animator.tick(&self.casts[i], p, false, false);
@@ -1565,8 +1570,7 @@ fn main() {
     }
     // 확인용. `--place=Well --won=Belfry`: 그 층을 막 이기고 우물 마당으로 돌아온다. 앞의 층도 이긴 것으로 친다.
     if let Some(n) = asked("--won=").and_then(|p| sim::well::LEAVES.iter().position(|q| *q == p)) {
-        world.party.cleared.extend(&sim::well::LEAVES[..=n]);
-        sim::well::arrive(&mut world.level, sim::well::LEAVES[n], true);
+        sim::well::win(&mut world, n);
     }
     // 확인용. `--wand=6`: 모든 무기를 가지고 그 번호를 든 채로 시작한다.
     let wand = std::env::args().find_map(|a| a.strip_prefix("--wand=")?.parse().ok()).filter(|w| *w < sim::rpg::WEAPONS.len());

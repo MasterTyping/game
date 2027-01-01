@@ -259,9 +259,13 @@ pub fn rain(out: &mut Vec<Instance>, world: &World, weather: &Weather, time: f32
             }
         }
     }
+    pour(out, if world.calm { 2 } else { 4 });
+}
+
+/// 눈을 둘러싼 빗줄기를 먼 것부터 `shells`겹.
+pub fn pour(out: &mut Vec<Instance>, shells: usize) {
     // 자리는 셰이더가 눈에 맞춘다. 먼 겹부터 그린다.
     // 화면을 차분하게 두면 눈앞을 스치는 두 겹은 내리지 않는다.
-    let shells = if world.calm { 2 } else { 4 };
     for (n, radius) in [34.0, 15.0, 6.5, 2.8].into_iter().enumerate().take(shells) {
         let shell = instance(Ball, Vec3::ZERO, Quat::IDENTITY, Vec3::splat(7000.0), Vec4::new(radius, n as f32, 0.0, 0.5), GLOW);
         out.push(Instance { form: POUR, ..shell });

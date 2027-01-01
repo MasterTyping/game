@@ -63,7 +63,7 @@ pub const PARTS: &[(Shape, &str)] = &[
 ];
 
 /// 들창의 틈으로 내다보는 밤. 불가와 등불 말고는 거의 보이지 않는다.
-static NIGHT: Weather = Weather {
+pub static NIGHT: Weather = Weather {
     tone: Tone { low: [0.022, 0.026, 0.036], high: [0.095, 0.120, 0.165], key: [0.10, 0.13, 0.19], mist: [0.008, 0.011, 0.016], density: 0.0065, wet: 1.0 },
     sun: [0.40, 0.78, -0.48],
     far: 620.0,
@@ -441,7 +441,7 @@ fn barred(out: &mut Vec<Instance>, n: f32, time: f32) {
 /// 1P의 오른손이 꽃을 쥔 자리와, 꽃을 맞출 줄기의 밑, 손을 뻗은 몫. 줄기는 문지기의 손가락에 있다. 혼자 온 사람이 2P면 1P의 그림자가 건넨다.
 pub fn rose(world: &World, folk: &Folk, t: f32) -> Option<(Vec3, Vec3, f32)> {
     let talk = world.talk.as_ref().filter(|k| k.scene == Scene::Cellar(0) && k.at() == 2)?;
-    let stem = folk.pinch(t)? - Vec3::Y * 0.03;
+    let stem = folk.pinch("L", t)? - Vec3::Y * 0.03;
     let (feet, facing) = world.players[0].as_ref().map(|p| (p.pos - Vec3::Y * sim::RADIUS, p.facing)).or_else(|| world.shade().map(|s| (s.feet, s.facing)))?;
     let (left, after) = (talk.wait as f32 - t, if talk.wait > 0 { 0.0 } else { talk.age as f32 + t });
     let from = feet + facing * 0.32 + facing.cross(Vec3::Y) * 0.14 + Vec3::Y * 0.92;
@@ -456,7 +456,7 @@ const HELD: [f32; 2] = [0.11, 0.03];
 /// 문지기가 내민 양철 줄기와, 거기 맞춘 꽃. 막내가 만들기로 한 줄기와 버팀이 품고 다닌 꽃이 한 송이가 된다.
 pub fn sprig(out: &mut Vec<Instance>, world: &World, folk: &Folk, t: f32) {
     let Some(talk) = world.talk.as_ref().filter(|k| k.scene == Scene::Cellar(0) && k.at() >= 2) else { return };
-    let (Some(stem), Some(s)) = (folk.pinch(t).map(|p| p - Vec3::Y * 0.03), world.folk.iter().find(|s| s.who == Who::Jangyeo)) else { return };
+    let (Some(stem), Some(s)) = (folk.pinch("L", t).map(|p| p - Vec3::Y * 0.03), world.folk.iter().find(|s| s.who == Who::Jangyeo)) else { return };
     let left = if talk.at() == 2 { talk.wait as f32 - t } else { 0.0 };
     if left > 80.0 {
         return;

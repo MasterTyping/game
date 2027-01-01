@@ -24,6 +24,7 @@ from village import TAU, bar, beam, block, ease, join, noise, quads, smooth  # n
 
 v.SLOTS[:] = ["Hewn", "Mossy", "Rubble", "Oak", "Dark", "Iron", "Slate", "Plaster", "Canvas", "Bark"]
 WAYS = ((0, 8), (189, 16), (9, 24), (189, 32))  # 길이 이어지는 문. 1층으로 나가는 문과, 세 층을 이기고 돌아오는 문이다
+UNDER = (180, 0)  # 4층의 밑에서 올라오는 바닥의 문. 굴은 늘 깊고, 닫힌 문짝과 빗장은 `hatch`가 따로 짓는다
 GLOW = len(v.SLOTS)  # 그림이 없는 칸. 불 켜진 창이 쓴다
 
 WALL, CROWN, STOREY = 17.5, 48.0, 8.0
@@ -33,8 +34,8 @@ PARAPET, THICK = 0.9, 0.5
 PIER = (13.2, 17.0)
 LIFT = 7.0  # 위의 두 계단이 매달린 높이
 # 셋째와 넷째 계단의 밧줄을 맨 각과, 거기서 도르래를 단 팔까지의 높이. 셋째의 팔은 넷째가 내려앉는 길을 비켜 더 높거나 낮다. `game/src/well.rs`의 `HUNG`과 같다
-HUNG = (((148, 5.9), (118, 14.4), (76, 9.7), (30, 5.9)), ((150, 5.9), (94, 5.9), (72, 5.9), (38, 5.9)))
-DOORS = ((0, 8, 1.25, 2.3), (189, 16, 1.10, 2.2), (171, 16, 1.10, 2.2), (9, 24, 1.10, 2.2), (-9, 24, 1.10, 2.2), (189, 32, 1.10, 2.2), (171, 32, 1.10, 2.2), (0, 40, 1.10, 2.2), (180, 0, 1.6, 2.2))  # 각, 바닥, 반폭, 홍예가 시작하는 높이
+HUNG = (((148, 5.9), (118, 14.4), (76, 12.6), (30, 5.9)), ((150, 5.9), (94, 5.9), (72, 5.9), (38, 5.9)))
+DOORS = ((0, 8, 1.25, 2.3), (189, 16, 1.10, 2.2), (171, 16, 1.10, 2.2), (9, 24, 1.10, 2.2), (-9, 24, 1.10, 2.2), (189, 32, 1.10, 2.2), (171, 32, 1.10, 2.2), (9, 40, 1.10, 2.2), (-9, 40, 1.10, 2.2), (180, 0, 1.6, 2.2))  # 각, 바닥, 반폭, 홍예가 시작하는 높이
 LIGHTS = ((-99.2, 13.6), (-90, 13.6), (-80.8, 13.6))  # 큰 창의 세 칸
 PANE = (1.12, 5.0)
 BLIND = ((48, 13), (75, 21), (112, 20.2), (140, 12), (-40, 22), (-130, 25), (-35, 34), (45, 33), (90, 38), (-90, 33), (-140, 37), (140, 40), (28, 4.5), (-28, 4.5), (152, 4.5), (-150, 5))  # 막힌 창
@@ -106,7 +107,7 @@ def shell():
     mid = np.degrees(np.arctan2(outer.p[..., 2].mean(1), outer.p[..., 0].mean(1)))
     h = outer.p[..., 1].mean(1)
     gone = (np.abs(mid + 90) < 16) & (h > 12) & (h < 21)  # 창으로는 밖이 보이고
-    for a, y in WAYS:  # 이어지는 문의 굴은 겉벽을 지나 이어진다
+    for a, y in WAYS + (UNDER,):  # 이어지는 문의 굴은 겉벽을 지나 이어진다
         gone |= (np.abs((mid - a + 180) % 360 - 180) < 7) & (h > y - 1.2) & (h < y + 5)
     outer = outer[~gone]
     v.STONE, v.COURSE = 0.72, 0.56
@@ -156,13 +157,11 @@ def opening(a, y, half, spring):
     high = spring + half + 0.15
     if (a, y) in WAYS:
         out += passage(half, high)
+    elif (a, y) == UNDER:
+        out += recess(half, high, 3.0, 0.42)
     else:
         out += recess(half, high, 0.9)
         out.append(g.leaf(2 * half + 0.3, high).move(0, 0, 0).spin(180).move(0, 0, -0.62))
-    if a not in (171, 189, 9, -9) and y > 8:  # 비계목 둘을 엇질러 박아 막았다. 위층의 밧줄이 풀려야 걷힌다
-        out += boards(half, high)
-    if y == 0:
-        out += [beam((-half - 0.5, h, -0.35), (half + 0.5, h, -0.35), 0.22, 0.2, "Oak", (0, 1, 0), 1) for h in (0.9, 1.9)]
     m = join(out)
     return hung(m, a, y)
 
@@ -182,7 +181,7 @@ def wall(middle):
         if away(a) < 45:
             out.append(hung(framed(flat_path(3), 3, 0, 0.55, 1.5, 34), a, y))
     clear = lambda a, y, r=3.2: all(abs((a - q + 180) % 360 - 180) * WALL / 57.3 > r + half - 1 or not h - 0.6 < y < h + 4.2 for q, h, half, _ in DOORS) and not (abs((a + 90 + 180) % 360 - 180) < 17 and 12.8 < y < 20.6)
-    # 돌림띠와, 걷어 낸 계단이 얹혔던 내민돌과 들보 구멍
+    # 돌림띠
     for y in (15.55, 23.55, 31.55, 39.55, 47.3):
         a = middle - 45 + g.dice.uniform(0, 1)
         while a < middle + 45:
@@ -191,16 +190,38 @@ def wall(middle):
             a += math.degrees(w / WALL)
             if g.dice.random() > 0.10 and clear(q, y) and a <= middle + 45.3:
                 out.append(bent(stone(w - 0.015, 0.28, 0.44, 30, 0.03, 0.12).move(0, 0, 0.02), WALL, q, y))
-    for n in range(4, 5):
-        for side in (-1, 1):
-            for k in range(18, 163, 12):
-                a = side * k if n % 2 else 180 - side * k
-                y = 8.0 * n + 8.0 * (k - 18) / 144 - 0.35
-                if away(a) < 45 and clear(a, y, 2.2):
-                    long = g.dice.uniform(0.28, 0.55)
-                    out.append(hung(stone(0.42, 0.40, long + 0.5, 60, 0.04, 0.16, 7).move(0, 0, long / 2 - 0.25), a, y - 0.2))
-                    out.append(hung(skinned(block(0.34, 0.36, 0.08), "Rubble").tint(0.07), a, y + 0.32, WALL - 0.02))
     return stained(join(out), 910, 0).move(0, -24, 0)
+
+
+def hatch(shut):
+    """바닥의 문의 두 문짝과 참나무 빗장 둘. 닫혀 있을 때는 마당 쪽에서 빗장을 질렀고, 열리면 문짝은 안쪽으로 젖혀지고 들어낸 빗장은 문 옆 벽에 기대섰다."""
+    half, high = 1.6, 3.95
+    out, turn = [], 0 if shut else 78
+    for s in (-1, 1):
+        a = math.radians(turn)
+        out.append(g.leaf(half + 0.10, high).spin(-s * turn + 180 * (s > 0)).move(s * (half + 0.12 - math.cos(a) * half / 2), 0.02, -0.66 - math.sin(a) * half / 2))
+        out += [block(0.12, 0.26, 0.34, "Iron").move(s * (half + 0.34), h, 0.02) for h in (0.86, 1.86)]  # 빗장을 거는 꺾쇠
+    if shut:
+        out += [beam((-half - 0.5, h, -0.16), (half + 0.5, h, -0.16), 0.22, 0.2, "Oak", (0, 1, 0), 1) for h in (0.9, 1.9)]
+    else:
+        out += [beam((-half - q, 0.0, 0.62 + 0.1 * k), (-half - q - 0.35, 3.1, 0.16), 0.22, 0.2, "Oak", (0, 0, 1), 1) for k, q in enumerate((0.95, 1.35))]
+    return hung(aged(v.refine(join(out), 0.8), 1460 + shut, moss=0.1, far=0.5, dark=0.3), *UNDER).move(0, 0, 0)
+
+
+def hood():
+    """마을의 등에 씌우는 헌 천 덮개. 원점은 불꽃의 자리이고, 끈으로 묶은 밑은 자락이 들쭉날쭉하다."""
+    n, rows = 30, ((0.02, 0.47), (0.10, 0.45), (0.19, 0.36), (0.235, 0.20), (0.25, 0.02), (0.235, -0.13), (0.215, -0.19), (0.27, -0.27), (0.33, -0.40))
+    p = []
+    for k, (r, y) in enumerate(rows):
+        for i in range(n):
+            a = TAU * i / n
+            fold = 1 + (0.03 + 0.13 * (k > 6) + 0.05 * (k > 2)) * math.sin(5 * a + 0.7 * math.sin(2 * a)) + 0.05 * math.sin(11 * a + k)
+            p.append((r * fold * math.cos(a), y + (0.05 * math.sin(7 * a) if k == len(rows) - 1 else 0) + 0.012 * math.sin(3 * a + k), r * fold * math.sin(a)))
+    faces = [(k * n + i, k * n + (i + 1) % n, (k + 1) * n + (i + 1) % n, (k + 1) * n + i) for k in range(len(rows) - 1) for i in range(n)]
+    uv = [(q[0] * 1.3 + q[2], q[1] * 1.6) for q in p]
+    # 안쪽 낯은 겹치지 않게 조금 좁혀 따로 세운다.
+    out, back = smooth(quads(p, [f[::-1] for f in faces], "Canvas", uv), 50), smooth(quads([(x * 0.96, y, z * 0.96) for x, y, z in p], faces, "Canvas", uv), 50)
+    return join([join([out, back]).tint(0.80, 0.72, 0.58), v.hoop(0.235, 0.022).spin(90, "x").move(0, -0.18, 0)])
 
 
 def window():
@@ -519,8 +540,8 @@ def jibs(side, n):
     return out
 
 
-def rests(side):
-    """셋째 계단이 내려앉는 자리와 매달린 데. 낮은 데는 아래 널길에 선 기둥이, 높은 데는 벽에 박은 긴 들보와 버팀목이 받친다. 그 위에는 도르래를 단 팔이 벽에서 뻗는다."""
+def rests(side, hung_=True):
+    """셋째 계단이 내려앉는 자리와 매달린 데. `hung_`이 거짓이면 두 층 위의 다섯째 계단의 것이다. 그 계단은 매단 적이 없어 팔이 없다. 낮은 데는 아래 널길에 선 기둥이, 높은 데는 벽에 박은 긴 들보와 버팀목이 받친다. 그 위에는 도르래를 단 팔이 벽에서 뻗는다."""
     r, half = INNER
     out = []
     y = lambda a: rises(0, a)
@@ -538,13 +559,13 @@ def rests(side):
         out.append(hung(stone(0.56, 0.44, 0.9, 60, 0.04, 0.14, 7).move(0, 0, -0.1), side * a, h - 0.36))
         if a > 118:
             continue
-        if side < 0 and 80 < a < 100:  # 큰 창 앞에서는 버팀목 대신 위의 벽에서 쇠막대로 당긴다
+        if side < 0 and 80 < a < 100 and hung_:  # 큰 창 앞에서는 버팀목 대신 위의 벽에서 쇠막대로 당긴다
             out += [g.rod(at(WALL + 0.05, side * a + s, h + 3.7), at(12.95, side * a + s, h + 0.12), 0.028) for s in (-0.5, 0.5)]
             out.append(hung(block(0.62, 0.30, 0.08, "Iron"), side * a, h + 3.7))
         else:
             out.append(beam(at(12.7, side * a, h - 0.05), at(WALL + 0.1, side * a, h - 3.3), 0.22, 0.22, "Oak", detail=1))
             out.append(hung(stone(0.56, 0.44, 0.9, 60, 0.04, 0.14, 7).move(0, 0, -0.1), side * a, h - 3.5))
-    out += jibs(side, 0)
+    out += jibs(side, 0) if hung_ else []
     return aged(v.refine(join(out), 0.9), 1442 + side, moss=0.35, far=0.7, rays=12, dark=0.3, streak=0.3).move(0, -20, 0)
 
 
@@ -662,8 +683,8 @@ def leaf(k=0):
 
 
 def crown():
-    """우물의 테. 덮개 둘은 아직 덮여 있고, 칸마다 걸친 겹들보에 도르래가 매달렸다. +x가 해의 맞은편이다."""
-    out = [across(-WALL + LEAF * k - 0.02, -WALL + LEAF * (k + 1), 971 + k, 0.05) for k in range(2)]
+    """우물의 테. 덮개 하나는 아직 덮여 있고, 칸마다 걸친 겹들보에 도르래가 매달렸다. +x가 해의 맞은편이다."""
+    out = [across(-WALL + LEAF * k - 0.02, -WALL + LEAF * (k + 1), 971 + k, 0.05) for k in range(1)]
     rest = []
     for k in range(1, 5):
         x = -WALL + LEAF * k
@@ -706,21 +727,35 @@ def lathed(profile, slot, sides=20):
     return g.lathe(profile, slot, sides).spin(-90, "x")
 
 
+def dish():
+    """빈 나무 그릇. 원점은 밑이다."""
+    return lathed([(0.0, 0.0), (0.0, 0.052), (0.012, 0.060), (0.045, 0.104), (0.100, 0.122), (0.102, 0.112), (0.055, 0.094), (0.028, 0.050), (0.026, 0.0)], "Oak", 24).tint(0.9, 0.82, 0.72)
+
+
+def soup():
+    """그릇에 담긴 국의 낯. 원점은 그릇의 밑이다."""
+    def pool(r, y, x=0, z=0, n=24):
+        ring = [(x + r * math.cos(TAU * k / n), y, z + r * math.sin(TAU * k / n)) for k in range(n)]
+        m = quads([*ring, (x, y + r * 0.05, z)], [(n, (k + 1) % n, k) for k in range(n)])
+        m.m[:] = GLOW
+        return m
+    bits = ((0.03, 0.045, 0.020, 7, (0.19, 0.095, 0.04)), (-0.05, 0.01, 0.024, 5, (0.20, 0.155, 0.095)), (0.015, -0.05, 0.016, 6, (0.07, 0.10, 0.03)), (0.066, -0.012, 0.017, 7, (0.17, 0.085, 0.04)), (-0.03, -0.055, 0.013, 5, (0.20, 0.155, 0.095)), (-0.055, 0.055, 0.012, 6, (0.07, 0.10, 0.03)))
+    return join([pool(0.105, 0.081).tint(0.115, 0.078, 0.042)] + [pool(q, 0.087, x, z, n).tint(*c) for x, z, q, n, c in bits])
+
+
 def bowl(full=False):
     """나무 그릇. 원점은 밑이다. 먹은 그릇에는 숟가락이 걸쳐 있고, 손대지 않은 그릇(`full`)에는 국이 가득하고 숟가락이 옆에 놓였다."""
-    out = [lathed([(0.0, 0.0), (0.0, 0.052), (0.012, 0.060), (0.045, 0.104), (0.100, 0.122), (0.102, 0.112), (0.055, 0.094), (0.028, 0.050), (0.026, 0.0)], "Oak", 24).tint(0.9, 0.82, 0.72)]
     if full:
-        def pool(r, y, x=0, z=0, n=24):
-            ring = [(x + r * math.cos(TAU * k / n), y, z + r * math.sin(TAU * k / n)) for k in range(n)]
-            m = quads([*ring, (x, y + r * 0.05, z)], [(n, (k + 1) % n, k) for k in range(n)])
-            m.m[:] = GLOW
-            return m
-        out.append(pool(0.105, 0.081).tint(0.115, 0.078, 0.042))
-        out += [pool(q, 0.087, x, z, n).tint(*c) for x, z, q, n, c in ((0.03, 0.045, 0.020, 7, (0.19, 0.095, 0.04)), (-0.05, 0.01, 0.024, 5, (0.20, 0.155, 0.095)), (0.015, -0.05, 0.016, 6, (0.07, 0.10, 0.03)), (0.066, -0.012, 0.017, 7, (0.17, 0.085, 0.04)), (-0.03, -0.055, 0.013, 5, (0.20, 0.155, 0.095)), (-0.055, 0.055, 0.012, 6, (0.07, 0.10, 0.03)))]
-        out += [beam((0.155, 0.012, -0.10), (0.150, 0.012, 0.05), 0.016, 0.010, "Dark"), lathed([(0.004, 0.0), (0.004, 0.018), (0.014, 0.026), (0.016, 0.022), (0.009, 0.0)], "Dark", 12).move(0.149, 0, 0.065)]
-    else:
-        out.append(beam((0.02, 0.036, 0.0), (0.150, 0.128, 0.03), 0.018, 0.012, "Dark"))
-    return join(out)
+        return join([dish(), soup(), beam((0.155, 0.012, -0.10), (0.150, 0.012, 0.05), 0.016, 0.010, "Dark"), lathed([(0.004, 0.0), (0.004, 0.018), (0.014, 0.026), (0.016, 0.022), (0.009, 0.0)], "Dark", 12).move(0.149, 0, 0.065)])
+    return join([dish(), beam((0.02, 0.036, 0.0), (0.150, 0.128, 0.03), 0.018, 0.012, "Dark")])
+
+
+def scoop(r, long, thick, slot):
+    """숟가락과 국자. 원점은 자루 끝이고 -z로 뻗어 `long`에서 오목한 머리의 가운데에 닿는다. 머리의 아가리는 +y다."""
+    n, rows = 14, [(0.0, -0.62), (0.45, -0.55), (0.82, -0.30), (1.0, 0.0), (0.90, 0.0), (0.72, -0.26), (0.38, -0.45), (0.0, -0.50)]
+    head = lathed([(y * r, max(q, 0.01) * r) for q, y in rows], slot, n).move(0, 0, -long)
+    neck = [(0, 0, 0), (0, 0.004, -0.5 * long), (0, 0.0, -(long - 0.95 * r))]
+    return join([head] + [beam(a, b, thick * (1 - 0.15 * k), thick * 0.7, slot) for k, (a, b) in enumerate(zip(neck, neck[1:]))])
 
 
 def stall():
@@ -764,7 +799,7 @@ def stall():
 # 벽 뒤의 방들이 안마당으로 내민 나무 방(각, 바닥, 폭)과, 덧문을 단 불 켜진 창(`BLIND`의 것)과, 처마 밑의 말림 회랑(각, 바닥)
 ORIELS = ((37, 15.6, 3.6), (-46, 16.6, 3.0), (128, 21.4, 3.4), (-124, 20.2, 3.8), (106, 39.2, 3.2), (-104, 39.4, 3.6))
 WARM = ((75, 21), (112, 20.2), (-130, 25), (28, 4.5), (-28, 4.5), (152, 4.5), (-150, 5), (-35, 34))
-LOFTS = ((57, 35.8), (-57, 35.8), (147.5, 20.4), (-147.5, 20.4))
+LOFTS = ((66, 35.8), (-66, 35.8), (147.5, 20.4), (-147.5, 20.4))
 PIPES = (60, -64, 118, -112, 163)  # 덮개에 떨어진 빗물을 땅의 물통까지 내리는 홈통
 # 회를 바른 데: 각의 처음과 끝, 높이의 처음과 끝. 사람이 자고 일하는 데의 벽은 습기를 막느라 발랐다. 맨 위의 것은 첫 도편수 때 바르고 다시 손대지 않았다
 COATS = ((18, 126, -0.5, 6.4), (-126, -18, -0.5, 5.6), (124, 174, -0.5, 7.0), (186, 236, -0.5, 6.6), (-19, 19, -0.5, 7.4), (-24, 22, 7.8, 14.6), (24, 62, 10.5, 15.5), (-72, -26, 11.0, 16.0), (160, 210, 15.0, 22.0), (50, 98, 16.5, 26.0), (98, 150, 17.5, 23.0), (100, 130, 24.0, 31.5), (-148, -110, 17.5, 30.0), (-68, -24, 21.5, 26.5), (-40, 40, 23.4, 30.0), (138, 222, 31.4, 37.5),
@@ -1280,16 +1315,18 @@ MODELS = {
     **{f"WellWall{n}": (lambda a=90 * n: wall(a)) for n in range(4)},
     "WellWindow": window, "WellFloor": floor,
     "WellFlight": lambda: flight(1), "WellFlightB": lambda: flight(-1), "WellWalk": lambda: walk(1), "WellWalkB": lambda: walk(-1),
-    "WellBalconyA": lambda: balcony(RIM, None, 8), "WellBalconyB": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 16), "WellGallery": lambda: balcony(SHALLOW, None, 0),
+    "WellBalconyA": lambda: balcony(RIM, None, 8), "WellBalconyB": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 16), "WellGallery": lambda: balcony(RIM, None, 0, (-1, 1)),
     "WellCrown": crown, "WellCover": leaf, "WellTable": table, "WellBowl": bowl, "WellFull": lambda: bowl(True), "WellStall": stall,
     "CastleSouth": lambda: far(turret(2.6, False), 81), "CastleNorth": lambda: far(turret(-2.6, True), 82), "CastleNave": lambda: far(nave(), 83), "CastleCrane": crane, "CastleLights": lights,
     **{f"WellLife{n}": (lambda a=90 * n: life(a)) for n in range(4)},
     "WellPanes": panes, "WellCoat": coat, "WellWashA": lambda: wash(0), "WellWashB": lambda: wash(1), "WellBunk": bunk, "WellBench": bench, "WellPool": pool, "WellWeight": weight,
     "WellBar": lambda: hung(join(boards(1.10, 3.45)), 171, 0),
     "WellClimb": lambda: climb(1), "WellClimbB": lambda: climb(-1), "WellRests": lambda: rests(1), "WellRestsB": lambda: rests(-1), "WellBalconyC": lambda: balcony(RIM, None, 0), "WellCoverB": lambda: leaf(1), "WellClapper": clapper,
-    "WellBalconyD": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 0, (-1, 1), (RIM + 0.45, SHALLOW)),
+    "WellBalconyD": lambda: balcony(RIM, (BUCKET[0] - 180, BUCKET[1] - 180), 0),
     "WellReach": lambda: climb(1, 1), "WellReachB": lambda: climb(-1, 1), "WellStays": lambda: stays(1), "WellStaysB": lambda: stays(-1), "WellCoverC": lambda: leaf(2),
     "WellMendLead": lambda: mended()[0], "WellMendGlass": lambda: mended()[1], "WellTeeth": teeth, "WellGiftLead": lambda: gift()[0], "WellGiftGlass": lambda: gift()[1], "WellTread": tread,
+    "WellHolds": lambda: rests(1, False), "WellHoldsB": lambda: rests(-1, False), "WellCoverD": lambda: leaf(3), "WellShut": lambda: hatch(True), "WellAjar": lambda: hatch(False), "WellHood": hood,
+    "WellDish": dish, "WellSoup": soup, "WellSpoon": lambda: scoop(0.030, 0.20, 0.013, "Dark"), "WellLadle": lambda: scoop(0.060, 0.56, 0.022, "Dark"),
 }
 
 

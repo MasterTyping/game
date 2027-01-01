@@ -504,7 +504,7 @@ fn over_folks(ui: &mut Ui, world: &World, k: f32, eye: f32, spot: impl Fn(Vec3) 
     let near = |y: f32| world.place() != Place::Well || eye - y < 9.0;
     for folk in world.level.floor.iter().flat_map(|f| &f.folks).filter(|f| world.has_news(f.who) && near(f.pos.y)) {
         // 째깍은 키가 크고 머리 위로 불이 솟는다.
-        let high = match folk.who { Speaker::Boss(Place::Clock) => 4.6, Speaker::Boss(Place::Roof) => 2.8, Speaker::Boss(Place::Belfry) => 2.3, _ => 3.6 };
+        let high = match folk.who { Speaker::Boss(Place::Clock) => 4.6, Speaker::Boss(Place::Roof) => 2.8, Speaker::Boss(Place::Belfry) => 2.3, Speaker::Greng => 2.9, Speaker::Gatekeeper => 2.0, _ => 3.6 };
         if let Some(p) = spot(folk.pos + Vec3::Y * high) {
             ui.medal(p + Vec2::Y * 20.0 * k, 40.0 * k, k, Vec4::ONE);
             ui.text("!", p + Vec2::Y * 6.0 * k, 25.0 * k, rgba(RUST, 1.0), Align::Center);
@@ -1372,8 +1372,8 @@ fn talk(ui: &mut Ui, world: &World, worn: [Option<Element>; 2], devices: [Option
                 prompts(ui, &[row], spot, 16.0 * k, 300.0 * k, rgba(DYES[i], if gave[i] { 1.0 } else { blink }), Align::Right);
                 left -= 250.0 * k;
             }
-        } else if matches!(talk.scene, sim::story::Scene::Cellar(_)) {
-            // 지하실의 토막은 건너뛰지 못한다.
+        } else if matches!(talk.scene, sim::story::Scene::Cellar(_) | sim::story::Scene::Supper) {
+            // 지하실의 토막과 밥상의 밤은 건너뛰지 못한다.
             prompts(ui, &[(&b.jump, "다음")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
         } else {
             prompts(ui, &[(&b.jump, "다음"), (&b.dash, "건너뛰기")], right, 16.0 * k, 700.0 * k, rgba(FADED, blink), Align::Right);
