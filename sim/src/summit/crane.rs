@@ -121,10 +121,10 @@ pub(crate) fn level(l: &mut Level) {
     let plug = l.blocks.len() - 1;
     let hoist = &mut l.floor_mut().summit.hoist;
     (hoist.door, hoist.strut, hoist.plug) = (door, strut, plug);
-    // 거중기의 기둥과 두 물레.
+    // 거중기의 기둥과 두 물레. 물레의 틀은 사람보다 높아 화면도 비켜 간다.
     l.blocks.push(Block { center: super::hoist::mast().with_y(DECK + 2.0), half: Vec3::new(0.35, 6.0, 0.35), rot: Quat::IDENTITY, look: Look::Unseen });
     for (at, out_) in super::hoist::winches() {
-        l.blocks.push(Block { center: at + out_ * 1.05 + Vec3::Y * 0.5, half: Vec3::new(0.4, 0.5, 0.7), rot: Quat::from_rotation_y((-out_.z).atan2(out_.x) + if out_.length() > 0.0 { 0.0 } else { PI }), look: Look::Unseen });
+        l.blocks.push(Block { center: at + out_ * 1.05 + Vec3::Y, half: Vec3::new(0.4, 1.0, 0.7), rot: Quat::from_rotation_y((-out_.z).atan2(out_.x) + if out_.length() > 0.0 { 0.0 } else { PI }), look: Look::Unseen });
     }
     let [west, east] = SPANS[CRANE];
     // 빈 테와 거중기의 팔에서 부러진 단 셋을 훑고 내려와 두 사람에게 온다.

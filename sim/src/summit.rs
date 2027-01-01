@@ -93,7 +93,7 @@ pub(crate) fn level() -> Level {
 
 /// 이정표마다 등이 선 자리. 길을 막지 않게 옆에 세운다.
 pub fn shrine(n: usize, at: Vec3) -> Vec3 {
-    [spot(CRANE, 13.4, 218.0, 0.0), spot(CRANE, 16.6, 53.0, ramp::TIERS[1]), spot(CRANE, 10.1, 249.0, DECK), stair::lantern()].get(n).copied().unwrap_or(at)
+    [spot(CRANE, 13.4, 218.0, 0.0), spot(CRANE, 16.6, 53.0, ramp::TIERS[1]), spot(CRANE, 9.7, 305.5, DECK), stair::lantern()].get(n).copied().unwrap_or(at)
 }
 
 /// 확인용. 다섯 층을 지나 이름을 알고 등을 바꿔 찬 두 사람으로 이 층을 바로 연다.
@@ -208,7 +208,11 @@ pub(crate) fn shared(w: &World) -> Option<View> {
 pub(crate) fn heading(w: &World, i: usize, screen: Vec3) -> Option<Vec3> {
     let p = w.players[i].as_ref()?;
     let at = feet(p);
-    if room_of(at) == CRANE && hoist::view(w, i).is_some() {
+    let set = w.level.group_on(SET, w.tick);
+    if let Some(stone) = hoist::inward(w, i) {
+        return Some(stone);
+    }
+    if room_of(at) == CRANE && !set && hoist::view(w, i).is_some() {
         let goal = (hoist::rope(i) - at).with_y(0.0).normalize_or(screen);
         return Some(if w.level.group_on(SEATED, w.tick) && goal.dot(screen) > 0.5 { goal } else { screen });
     }

@@ -492,11 +492,16 @@ fn each_covers_the_other() {
     let cover = |w: &World| hoist_of(w).covers;
     let mut w = on_deck(&[0, 1], &[HUNG, SEATED]);
     assert!(run(&mut w, 900, |w, i| if hoist_of(w).stage >= Stage::Cover { Input::IDLE } else { w.bot(i) }, |w| hoist_of(w).stage == Stage::Cover));
-    (0..30).for_each(|n| w.step([grip(n % 2 == 1), Input::IDLE]));
+    (0..120).for_each(|n| w.step([grip(n % 2 == 1), Input::IDLE]));
     assert_eq!(cover(&w), [0, hoist::COVER]);
     (0..120).for_each(|_| w.step([Input { stick: Vec2::ZERO, ..Input::IDLE }; 2]));
     assert_eq!(cover(&w)[0], 0);
     assert!(w.wick(1).min(w.wick(0)) < 0.3 && w.wick(0).max(w.wick(1)) == 1.0);
+    // 둘이 한꺼번에 눌러도 차례로 씌우고 제 줄로 돌아온다.
+    let mut w = on_deck(&[0, 1], &[HUNG, SEATED]);
+    assert!(run(&mut w, 900, |w, i| if hoist_of(w).stage >= Stage::Cover { Input::IDLE } else { w.bot(i) }, |w| hoist_of(w).stage == Stage::Cover));
+    (0..400).for_each(|n| w.step([grip(n % 20 == 1); 2]));
+    assert!(hoist_of(&w).stage >= Stage::Grip && (0..2).all(|i| feet(w.players[i].as_ref().unwrap()).distance(hoist::post(i).0) < 0.1), "{}", places(&w));
     let mut w = on_deck(&[1], &[HUNG, SEATED]);
     assert!(run(&mut w, 900, |w, i| if hoist_of(w).stage >= Stage::Cover { Input::IDLE } else { w.bot(i) }, |w| hoist_of(w).stage == Stage::Cover));
     (0..600).for_each(|_| w.step([Input::IDLE; 2]));
@@ -556,7 +561,7 @@ fn keys_always_show() {
         let mut blank = 0;
         while hoist_of(&w).set == 0 {
             w.step([w.bot(0), w.bot(1)]);
-            let ready = hoist::view(&w, players[0]).is_some() && hoist_of(&w).stage != Stage::Ask && !(1..hoist::COVER).contains(&hoist_of(&w).covers[players[0]]);
+            let ready = hoist::view(&w, players[0]).is_some() && hoist_of(&w).stage != Stage::Ask && !(1..hoist::COVER).contains(&hoist_of(&w).covers[players[0]]) && hoist_of(&w).errand == [0; 2] && hoist_of(&w).rig.iter().all(|t| *t % hoist::RIG == 0);
             blank = if ready && players.iter().all(|&i| calls(&w, i).is_none()) { blank + 1 } else { 0 };
             assert!(blank < 75 && w.time() < 60 * 120, "{players:?} {}", places(&w));
         }
@@ -623,4 +628,50 @@ fn words_end_before_the_next_window() {
     // 일곱 해 만의 계단을 걸어 내려온다. 내리막이라고 달리게 되지 않는다.
     assert!(w.time() > 60 * 15, "{}", w.time());
     assert!(heard.len() == 6 && w.told.contains(&Scene::Sight(Place::Summit, 1)), "{heard:?}");
+}
+
+/// 물레의 옆이나 뒤에 선 사람도 누르라는 그림을 보고, 누르면 돌아가서 손잡이를 쥔다. 손잡이 앞에서 쉬는 짝은 비켜선다.
+#[test]
+fn a_winch_takes_hands_from_any_side() {
+    for (s, all) in [(0, [(9.9, 290.0), (9.9, 299.0), (9.4, 299.0)]), (1, [(10.5, 214.0), (9.9, 215.0), (9.1, 202.0)])] {
+        for (out, a) in all {
+            let mut w = on_deck(&[0, 1], &[HUNG]);
+            let idle = spot(CRANE, 9.0, 255.0, DECK);
+            for (i, at) in [(s, spot(CRANE, out, a, DECK)), (1 - s, idle)] {
+                let p = w.players[i].as_mut().unwrap();
+                (p.pos, p.prev_pos, p.vel) = (at + Vec3::Y * RADIUS, at + Vec3::Y * RADIUS, Vec3::ZERO);
+            }
+            w.step([Input::IDLE; 2]);
+            assert!(s == 1 || calls(&w, s).is_some(), "{s} {out} {a} {}", places(&w));
+            let took = run(&mut w, 120, |_, i| grip(i == s), |w| hoist_of(w).hold[s] == Some(s));
+            assert!(took, "{s} {out} {a} {}", places(&w));
+        }
+    }
+    let mut w = on_deck(&[0, 1], &[HUNG]);
+    for (i, far) in [(0, 1.0), (1, 0.3)] {
+        let (to, face) = hoist::winches()[0];
+        let at = to - face * far + Vec3::Y * RADIUS;
+        let p = w.players[i].as_mut().unwrap();
+        (p.pos, p.prev_pos, p.vel) = (at, at, Vec3::ZERO);
+    }
+    assert!(run(&mut w, 200, |_, i| grip(i == 0), |w| hoist_of(w).hold[0] == Some(0) && hoist_of(w).work[0]), "{}", places(&w));
+}
+
+/// 무게가 다 옮겨 오기 전에 떼고 앞을 밀어도, 앞은 돌 쪽이다. 놓은 다음의 앞은 돌집 쪽이다.
+#[test]
+fn forward_stays_toward_the_stone() {
+    let out = |w: &World, i: usize| polar(CRANE, w.players[i].as_ref().unwrap().pos)[0];
+    for players in ALL {
+        for when in [10, 20, 30, 60] {
+            let mut w = on_deck(players, &[HUNG, SEATED]);
+            assert!(run(&mut w, 60 * 30, |w, i| w.bot(i), |w| hoist_of(w).hands.tight == when), "{}", places(&w));
+            for _ in 0..90 {
+                w.step([forward(); 2]);
+                assert!(players.iter().all(|&i| out(&w, i) < 3.2), "{players:?} {when} {}", places(&w));
+            }
+        }
+        let mut w = on_deck(players, &[HUNG, SEATED]);
+        assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| hoist_of(w).set == 20));
+        assert!(run(&mut w, 60 * 20, |_, _| forward(), |w| w.room() == Some(DOWN)), "{}", places(&w));
+    }
 }

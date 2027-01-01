@@ -209,6 +209,8 @@ struct App {
     critters: Critters,
     folk: folk::Folk,
     lanterns: [lantern::Lantern; 2],
+    /// 끝 층에서 두 사람의 손이 쥔 것.
+    duos: [folk::duo::Duo; 2],
     links: links::Links,
     /// 두 사람이 입은 원소의 옷.
     forms: [Form; 2],
@@ -808,6 +810,13 @@ impl App {
             if let Some((hands, palms)) = well::supper::hands(&self.world, i) {
                 (animator.give, animator.palms) = (hands, Some(palms));
             }
+            let summit = self.world.place() == Place::Summit;
+            animator.slung = summit;
+            let body = self.world.players[i].as_ref().or_else(|| mate.as_ref().filter(|m| m.0 == i).map(|m| &m.1));
+            if let Some(p) = body.filter(|_| summit && self.world.menu.is_none()) {
+                let deed = summit::crane::deed(&self.world, i, self.lanterns[i].rim());
+                self.duos[i].tick(animator, p, deed, i == 0 && summit::crane::stiff(&self.world));
+            }
             if let Some((_, p)) = mate.as_ref().filter(|m| m.0 == i) {
                 animator.tick(&self.casts[i], p, false, false);
             }
@@ -839,6 +848,7 @@ impl App {
                     continue;
                 };
                 let look = self.animators[i].look(&self.casts[i], 1.0);
+                lantern.cover = (self.world.place() == Place::Summit).then(|| summit::crane::cover(&self.world, i));
                 lantern.held = passing.map(|p| p.0[k]);
                 lantern.tick((i, k), &self.casts[i].kid, models::posture(&self.world, (i, p), 1.0, &look), &look);
                 if let Some((i, p)) = lantern::carrier(&self.world, k).filter(|_| lantern.cover.is_some()).and_then(|i| Some((i, bodies[i]?))) {
@@ -1631,6 +1641,7 @@ fn main() {
         critters: Critters::load(),
         folk: Default::default(),
         lanterns: Default::default(),
+        duos: Default::default(),
         links: links::Links::default(),
         casts,
         // `--wand`로 시작하면 갈아입는 모습부터 보여 준다.
