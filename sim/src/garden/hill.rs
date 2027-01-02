@@ -247,13 +247,18 @@ mod tests {
 
     /// `phase`단계에서 팔랑이 동쪽 10m 앞에 떠 있는 싸움. 사람들은 서쪽을 등지고 나란히 선다.
     fn duel(who: &[usize], phase: u32, act: u32) -> World {
-        let mut w = arena(Place::Garden, 0, who);
+        duel_in(Place::Roof, who, phase, act)
+    }
+
+    /// 지붕에서는 바람만 쓰므로, 다른 원소의 싸움은 정원에서 본다. 정원과 함께 지운다.
+    fn duel_in(place: Place, who: &[usize], phase: u32, act: u32) -> World {
+        let mut w = arena(place, 0, who);
         let c = center(boss(&mut w));
         w.level.floor_mut().stage.phase = phase;
         who.iter().for_each(|&i| put(&mut w, i, c + Vec3::new(-10.0, 0.0, 8.0 + 2.0 * i as f32)));
         w.step([Input::IDLE; 2]);
         let b = boss(&mut w);
-        (b.phase, b.hp, b.shield, b.beat) = (phase, b.max * (0.96 - phase as f32 / 10.0), 0, 1);
+        (b.phase, b.hp, b.shield, b.beat, b.shown) = (phase, b.max * (0.96 - phase as f32 / 10.0), 0, 1, 2);
         (b.pos, b.facing) = (c + Vec3::new(0.0, 1.8, 8.0), Vec3::NEG_X);
         b.act(act);
         w
@@ -314,7 +319,7 @@ mod tests {
     #[test]
     fn a_soaked_twister_freezes_into_a_step() {
         for wet in [true, false] {
-            let mut w = duel(&[0, 1], 5, act::DRIFT);
+            let mut w = duel_in(Place::Garden, &[0, 1], 5, act::DRIFT);
             boss(&mut w).pos.x += 6.0;
             let from = w.players[0].as_ref().unwrap().pos.with_y(0.0);
             let at = from + Vec3::X * 7.0;
@@ -341,7 +346,7 @@ mod tests {
     #[test]
     fn oiled_hay_burns_toward_palang() {
         for (oil, ember) in [(true, true), (true, false), (false, true)] {
-            let mut w = duel(&[0, 1], 4, act::DRIFT);
+            let mut w = duel_in(Place::Garden, &[0, 1], 4, act::DRIFT);
             let from = w.players[0].as_ref().unwrap().pos.with_y(0.0);
             hay(&mut w, from + Vec3::X * 5.0);
             let hp = boss(&mut w).hp;
@@ -391,7 +396,7 @@ mod tests {
     #[test]
     fn palang_rams_a_pillar_in_the_lane() {
         for post in [true, false] {
-            let mut w = duel(&[0], 4, act::SWOOP);
+            let mut w = duel_in(Place::Garden, &[0], 4, act::SWOOP);
             assert!(until(&mut w, 60, |w| super::super::lane(boss(w)).is_some()));
             let lane = super::super::lane(boss(&mut w)).unwrap();
             // 길의 한가운데에 세우고 옆으로 비켜선다.
@@ -413,7 +418,7 @@ mod tests {
     #[test]
     fn vines_reach_every_deck_from_the_inner_hill() {
         for turn in DECKS {
-            let mut w = duel(&[1], 6, act::DRIFT);
+            let mut w = duel_in(Place::Garden, &[1], 6, act::DRIFT);
             let c = center(boss(&mut w));
             put(&mut w, 1, c + spot(turn, 8.0));
             w.players[1].as_mut().unwrap().facing = spot(turn, 1.0);
@@ -434,7 +439,7 @@ mod tests {
 
     /// 자동 입력끼리 붙인 싸움. (걸린 초, 쓴 스킬의 수)
     fn fight(who: &[usize], skills: bool) -> (u32, usize) {
-        let mut w = arena(Place::Garden, 0, who);
+        let mut w = arena(Place::Roof, 0, who);
         if !skills {
             w.party.skills.retain(|s| ELEMENTS.iter().all(|e| e.skill() != *s));
         }

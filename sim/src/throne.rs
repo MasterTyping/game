@@ -460,12 +460,15 @@ mod tests {
     use crate::boss::tests::{arena, carry, follows_the_curve, footing, inside, leaves_a_way_out, spot, staged};
     use crate::story::Scene;
 
+    /// 볕뉘의 무대가 놓인 가운데.
+    const HOME: Vec3 = crate::steeple::AXIS[crate::steeple::STAGE];
+
     fn ari(w: &mut World) -> &mut Boss {
         w.level.floor_mut().boss.as_mut().unwrap()
     }
 
     fn stage(form: usize, beat: (u32, u32), who: &[usize]) -> World {
-        staged(Place::Throne, [0, 3, 6, 8][form], beat, who)
+        staged(Place::Steeple, [0, 3, 6, 8][form], beat, who)
     }
 
     fn wait(w: &mut World, ticks: u32) {
@@ -505,14 +508,14 @@ mod tests {
                 w.level.floor_mut().hazards.clear();
             };
             for (side, speed) in [-2.6f32, -1.3, 0.0, 1.3, 2.6].into_iter().flat_map(|side| [0.3, 0.6, 1.0].map(|speed| (side, speed))) {
-                let mut w = staged(Place::Throne, phases.start, (act::DRIFT, 1), &[0]);
+                let mut w = staged(Place::Steeple, phases.start, (act::DRIFT, 1), &[0]);
                 for _ in 0..200 {
                     hold(&mut w);
                     w.step([Input::default(); 2]);
                 }
-                let at = spire::CENTER + from.lerp(to, 0.5) + way.cross(Vec3::Y) * side + Vec3::Y * 0.8;
+                let at = HOME + from.lerp(to, 0.5) + way.cross(Vec3::Y) * side + Vec3::Y * 0.8;
                 w.players[0].as_mut().unwrap().seat(at, way);
-                let past = |w: &World| (w.players[0].as_ref().unwrap().pos - spire::CENTER - to).dot(way) > 1.5;
+                let past = |w: &World| (w.players[0].as_ref().unwrap().pos - HOME - to).dot(way) > 1.5;
                 for _ in 0..600 {
                     hold(&mut w);
                     let c = &w.cameras[0];
@@ -523,15 +526,15 @@ mod tests {
                     }
                 }
                 let p = w.players[0].as_ref().unwrap();
-                assert!(past(&w) && p.active() && p.pos.y > spire::CENTER.y + to.y, "{from} 옆 {side} 빠르기 {speed}: {}", p.pos - spire::CENTER);
+                assert!(past(&w) && p.active() && p.pos.y > HOME.y + to.y, "{from} 옆 {side} 빠르기 {speed}: {}", p.pos - HOME);
             }
         }
     }
 
-    /// 앞 자리에 그대로 선 사람은 동료가 건너간 뒤 방울이 데려온다. 도둑의 섬도 같은 규칙이다.
+    /// 앞 자리에 그대로 선 사람은 동료가 건너간 뒤 방울이 데려온다. 밑둥의 자리들도 같은 규칙이다.
     #[test]
     fn whoever_stays_behind_is_carried_over() {
-        for (place, old) in [(Place::Throne, spire::CENTER + spire::COURT), (Place::Heart, heart::isles::CENTER + heart::isles::SHORE[0])] {
+        for (place, old) in [(Place::Steeple, HOME + spire::COURT), (Place::Keep, crate::keep::AXIS[crate::keep::FOOT] + heart::isles::SHORE[0])] {
             for who in [&[0, 1][..], &[1]] {
                 let mut w = staged(place, 3, (act::DRIFT, 1), who);
                 w.players[1].as_mut().unwrap().seat(old + Vec3::Y * 0.5, Vec3::X);

@@ -513,6 +513,17 @@ pub(super) mod tests {
         w
     }
 
+    /// 너새의 용마루에서 떠난다. 레일의 규칙은 거기에서도 같다.
+    fn ridge(players: &[usize]) -> World {
+        let mut w = crate::roof::tests::wake(players[0], 13, 0.0, false);
+        players[1..].iter().for_each(|&i| w.join(i));
+        while w.trip().is_none() {
+            assert!(w.time() < 60 * 30);
+            w.step([Input { stick: glam::Vec2::Y, ..Input::IDLE }; 2]);
+        }
+        w
+    }
+
     /// 혼자여도 둘이어도 한 번도 놓치지 않고 탈 수 있고, 아무것도 하지 않아도 끝에 닿는다. 능력을 하나도 배우지 않은 채다.
     #[test]
     fn the_ride_can_be_cleared_alone_and_together() {
@@ -550,7 +561,7 @@ pub(super) mod tests {
     #[test]
     fn a_rider_flips_to_the_next_rail() {
         for low in [false, true] {
-            let mut w = go(&[0]);
+            let mut w = ridge(&[0]);
             (0..LEAP + 6).for_each(|_| w.step([Input { roll: low, ..Input::IDLE }, Input::IDLE]));
             let was = w.trip().unwrap().riders[0].lane;
             let by = if was == 2 { -1 } else { 1 };
@@ -571,10 +582,12 @@ pub(super) mod tests {
     #[test]
     fn a_bell_opens_the_other_rail() {
         for (players, own) in [(&[0][..], true), (&[0, 1], false)] {
-            let mut w = go(players);
-            while w.trip().unwrap().far < BELLS[0] - 1.0 {
+            let mut w = ridge(players);
+            while w.trip().unwrap().far < w.trip().unwrap().course.bells[0] - 1.0 {
                 w.step([pilot(&w, 0), pilot(&w, 1)]);
                 w.level.floor_mut().garden.trip.as_mut().unwrap().open = Default::default();
+                // 이 층에서 오래 손을 놓은 짝은 없는 것으로 친다. 여기서는 함께 타고 있다.
+                (0..2).for_each(|i| w.stays(i));
             }
             let side = w.trip().unwrap().riders[0].lane as usize / 2;
             w.step([Input::IDLE; 2]);
@@ -658,7 +671,7 @@ pub(super) mod tests {
     /// 가는 중에 짝이 나가거나 들어와도 이어진다.
     #[test]
     fn a_partner_may_come_and_go_on_the_way() {
-        let mut w = go(&[0, 1]);
+        let mut w = ridge(&[0, 1]);
         (0..300).for_each(|_| w.step([pilot(&w, 0), pilot(&w, 1)]));
         w.leave(1);
         (0..300).for_each(|_| w.step([pilot(&w, 0), Input::IDLE]));

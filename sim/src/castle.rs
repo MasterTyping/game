@@ -62,6 +62,9 @@ pub enum Place {
     Summit,
 }
 
+/// 다시 만든 곳 모두. 가는 차례이고 마당은 첫 층 다음이다.
+pub const FLOORS: [Place; 7] = [Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit];
+
 /// 안뜰에서 오갈 수 있는 층과 안뜰.
 pub const PLACES: [Place; 6] = [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne];
 
@@ -1036,25 +1039,48 @@ mod tests {
     #[test]
     fn doors_never_hide_who_just_came_in() {
         let mut hidden = vec![];
-        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        // 끝 층의 계단은 문 없이 떨어져 든다.
+        for place in FLOORS.into_iter().filter(|p| *p != Place::Summit) {
             for n in 0..Level::of(place).floor_mut().passages.len() {
-                for side in 0..2 {
+                // 나온 자리에서 등 뒤의 문까지. 시계판으로 나온 문만은 현관 밖의 탑에 있다.
+                let back = if (place, n) == (Place::Belfry, 5) { 6.0 } else { 0.8 };
+                // 새 층에서는 돌아가지 않으므로 나오는 쪽만 본다.
+                for side in [1] {
                     let mut w = World::new(Level::of(place));
                     w.join(0);
                     w.step([Input::default(); 2]);
                     w.pass(n, side);
                     (0..30).for_each(|_| w.step([Input::default(); 2]));
                     let (at, way) = w.level.floor_mut().passages[n].ends[side];
-                    let (door, p, eye) = (at - way * 0.8 + Vec3::Y * 1.95, w.players[0].as_ref().unwrap().pos, w.cameras[0].eye());
+                    let (door, p, eye) = (at - way * back + Vec3::Y * 1.95, w.players[0].as_ref().unwrap().pos, w.cameras[0].eye());
+                    // 이 층들의 그림은 눈이 넘어가 있는 문을 거둔다. `doors`가 재는 거리 가운데 가장 짧은 것이다.
+                    let folds = matches!(place, Place::Glass | Place::Keep | Place::Steeple) && eye.distance(at) < 16.0;
                     // 문의 면을 눈과 사람을 잇는 선이 지나는 자리
                     let t = (door - eye).dot(way) / (p - eye).dot(way);
-                    if (0.0..1.0).contains(&t) && eye.lerp(p, t).distance(door) < 1.9 {
+                    if (0.0..1.0).contains(&t) && eye.lerp(p, t).distance(door) < 1.9 && !folds {
                         hidden.push((place, n, side, at));
                     }
                 }
             }
         }
         assert!(hidden.is_empty(), "{hidden:#?}");
+    }
+
+    /// 새 층은 앞의 층을 모두 끝내야 열리고, 끝낼 때마다 정해진 능력이 는다.
+    #[test]
+    fn new_floors_open_and_teach_in_turn() {
+        let mut party = World::new(Level::of(Place::Roof)).party;
+        assert!(party.skills.is_empty());
+        for (n, place) in crate::well::LEAVES.into_iter().enumerate() {
+            for later in crate::well::LEAVES.into_iter().skip(n + 1).chain([Place::Summit]) {
+                assert!(!later.open(&party), "{place:?} {later:?}");
+            }
+            assert!(place.open(&party) && !place.skills().iter().any(|&s| party.skills.contains(&s)), "{place:?}");
+            party.clear(place);
+            assert!(place.skills().iter().all(|&s| party.skills.contains(&s)), "{place:?}");
+            assert_eq!(party.skills.len(), [4, 5, 7, 9, 9][n]);
+        }
+        assert!(Place::Summit.open(&party));
     }
 
     /// 새 게임은 능력 없이 시작하고, 층을 끝낼 때마다 정해진 능력이 는다. 탑과 온실은 어느 쪽부터 가도 된다.
@@ -1085,12 +1111,12 @@ mod tests {
     /// 능력을 배우지 않던 때의 기록도 깬 층의 능력을 갖고 이어 한다.
     #[test]
     fn old_saves_get_the_skills_of_cleared_floors() {
-        let mut old = World::new(Level::of(Place::Hub));
+        let mut old = World::new(Level::of(Place::Well));
         old.party.skills.clear();
-        old.party.cleared = vec![Place::Garden, Place::Crystal];
-        let mut w = World::new(Level::of(Place::Garden));
+        old.party.cleared = vec![Place::Roof, Place::Glass];
+        let mut w = World::new(Level::of(Place::Roof));
         assert!(w.restore(&old.save()));
-        assert!([Place::Garden, Place::Crystal].iter().flat_map(|p| p.skills()).all(|&s| w.can(s)) && !w.can(Skill::Pound));
+        assert!([Place::Roof, Place::Glass].iter().flat_map(|p| p.skills()).all(|&s| w.can(s)) && !w.can(Skill::Pound));
     }
 
     #[test]
@@ -1113,7 +1139,7 @@ mod tests {
 
     #[test]
     fn mover_carries_whoever_stands_on_it() {
-        let mut l = Level::shell(Place::Hub, &[-6.0, 40.0], &[], 36.0);
+        let mut l = Level::shell(Place::Roof, &[-6.0, 40.0], &[], 36.0);
         l.mover(Vec3::new(10.0, 2.0, 0.0), Vec3::new(20.0, 5.0, 0.0), Vec2::splat(3.0), 4.0, 0.0);
         let mut w = World::new(l);
         w.join(0);
@@ -1129,7 +1155,7 @@ mod tests {
 
     #[test]
     fn sprout_grows_when_shot_and_shrinks_again() {
-        let mut l = Level::shell(Place::Hub, &[-6.0, 40.0], &[], 36.0);
+        let mut l = Level::shell(Place::Roof, &[-6.0, 40.0], &[], 36.0);
         l.sprout(Vec3::new(10.0, 0.4, 0.0), 4.0, Vec2::splat(2.0));
         let mut w = World::new(l);
         w.join(0);
@@ -1148,7 +1174,7 @@ mod tests {
     fn seals_open_only_to_their_own_element() {
         for (element, weapon) in [(Element::Wind, GUST), (Element::Fire, FLAME), (Element::Water, TIDE)] {
             for used in [0, GUST, FLAME, TIDE] {
-                let mut l = Level::shell(Place::Hub, &[-6.0, 40.0], &[], 36.0);
+                let mut l = Level::shell(Place::Roof, &[-6.0, 40.0], &[], 36.0);
                 let block = l.seal(Vec3::new(10.0, 0.0, -2.0), Vec3::new(11.0, 2.0, 2.0), element);
                 let mut w = World::new(l);
                 w.join(0);
@@ -1166,7 +1192,7 @@ mod tests {
     #[test]
     fn ring_hurts_on_the_ground_and_misses_a_jump() {
         for (jump, hurt) in [(false, true), (true, false)] {
-            let mut w = World::new(Level::of(Place::Garden));
+            let mut w = World::new(Level::shell(Place::Roof, &[-6.0, 40.0], &[], 36.0));
             w.join(0);
             let floor = w.level.floor_mut();
             let mut arena = crate::boss::Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: 0.0, east: 20.0, stage: &crate::arena::Stage::strip(0.0, 20.0) };
@@ -1181,11 +1207,6 @@ mod tests {
         }
     }
 
-    /// 안뜰에서 오가는 층과 새 방.
-    fn floors() -> impl Iterator<Item = Place> {
-        PLACES.into_iter().chain([Place::Rooms])
-    }
-
     /// 두 판에서 다를 수 있는 것 전부.
     fn edition(l: &Level) -> (Vec<bool>, Vec<Option<u32>>, Vec<Vec3>) {
         let f = l.floor.as_ref().unwrap();
@@ -1195,7 +1216,7 @@ mod tests {
     /// 1인용과 2인용은 같은 지도다. 바람, 버티는 시간, 동전의 자리만 다르고 보스방에서는 그것도 같다.
     #[test]
     fn both_editions_are_one_map() {
-        for place in floors() {
+        for place in FLOORS {
             let (duo, mut l) = (Level::of(place), Level::of(place));
             l.recrew(true);
             assert_eq!((l.stamp(), l.floor_mut().stamp), (duo.stamp(), duo.stamp()), "{place:?}");
@@ -1203,14 +1224,15 @@ mod tests {
             assert_eq!((one.0.len(), one.1.len(), one.2.len()), (two.0.len(), two.1.len(), two.2.len()));
             let floor = l.floor.as_ref().unwrap();
             let arena = floor.boss.as_ref().map(|b| floor.room(b.home));
-            assert!(l.switches.iter().all(|s| s.solo_pos == s.pos), "{place:?} 혼자만 쓰는 스위치 자리는 두지 않는다");
+            // 지붕의 첫 돌판만은 혼자서 뛰어넘어 와도 다리 앞에서 걸린다.
+            assert!(l.switches.iter().enumerate().all(|(n, s)| s.solo_pos == s.pos || place == Place::Roof && n == 0), "{place:?} 혼자만 쓰는 스위치 자리는 두지 않는다");
             let mut coins = two.2.clone();
             for swap in &floor.swaps {
                 let at = match swap {
                     Swap::Wind(n, _) => floor.winds[*n].pos,
                     Swap::Hold(n, _) => l.switches[*n].pos,
                     Swap::Coin(at, from) => {
-                        assert!(place != Place::Hub, "안뜰의 동전은 자리로 기억한다");
+                        assert!(place != Place::Well, "마당의 동전은 자리로 기억한다");
                         assert!(two.2.contains(from) && floor.coins.contains(at), "{place:?} {from} {at}");
                         assert!(!l.blocks.iter().any(|b| b.solid() && b.overlap(*at, 0.01).is_some()), "{place:?} {at}이 돌 속에 있다");
                         coins.push(*at);
@@ -1226,17 +1248,17 @@ mod tests {
         }
     }
 
-    /// 예전에 저장한 층이 이어지려면 이 값이 그대로여야 한다.
+    /// 저장한 층이 이어지려면 이 값이 그대로여야 한다. 층의 내용을 일부러 바꾸었을 때만 함께 고친다.
     #[test]
     fn stamps_are_what_old_saves_carry() {
         let stamps = [
-            (Place::Hub, 0x9181_83a3_5bee_fd64),
-            (Place::Rooms, 0xd655_2069_26c9_3a25),
-            (Place::Garden, 0x8698_72c1_4067_a841),
-            (Place::Clock, 0x54ae_a7a3_3ea6_2cdd),
-            (Place::Crystal, 0x36c1_e5de_611b_357b),
-            (Place::Heart, 0x899a_c0eb_ab10_49f1),
-            (Place::Throne, 0xf215_16a1_443e_78ac),
+            (Place::Roof, 0xb37c_1f75_e289_073a),
+            (Place::Well, 0xcea0_0afe_fb76_7f32),
+            (Place::Belfry, 0x15b7_82a0_d5c6_c34f),
+            (Place::Glass, 0xbd06_5846_a891_ff28),
+            (Place::Keep, 0x2f2a_5883_6b8f_5199),
+            (Place::Steeple, 0xf535_acb3_65ab_de72),
+            (Place::Summit, 0x6072_380b_a282_af5d),
         ];
         for (place, stamp) in stamps {
             assert_eq!(Level::of(place).floor_mut().stamp, stamp, "{place:?}");
@@ -1248,16 +1270,16 @@ mod tests {
         let mut l = Level::of(place);
         let plate = l.switches.iter().position(|s| s.kind == SwitchKind::Plate).unwrap();
         let floor = l.floor_mut();
-        let wind = floor.winds.iter().position(|w| !w.anyone).unwrap();
+        floor.winds[0].anyone = false;
         let coins = [floor.coins[0], floor.coins[1]].map(|c| Swap::Coin(c, c + Vec3::Y * 40.0));
-        floor.swaps = [Swap::Wind(wind, true), Swap::Hold(plate, Some(77))].into_iter().chain(coins).collect();
+        floor.swaps = [Swap::Wind(0, true), Swap::Hold(plate, Some(77))].into_iter().chain(coins).collect();
         l
     }
 
     /// 두 번 바꾸면 처음과 같고, 주운 동전은 돌아오지 않으며, 저장하는 모습은 어느 판이든 같다.
     #[test]
     fn a_swap_comes_back_but_a_taken_coin_does_not() {
-        let mut l = swapped(Place::Crystal);
+        let mut l = swapped(Place::Roof);
         let first = edition(&l);
         l.recrew(false);
         assert_eq!(edition(&l), first);
@@ -1277,7 +1299,7 @@ mod tests {
     /// 한꺼번에 주워도 동전 하나와 열쇠마다 있던 자리가 하나씩 남는다.
     #[test]
     fn every_coin_and_key_tells_where_it_was() {
-        let mut l = swapped(Place::Crystal);
+        let mut l = swapped(Place::Roof);
         let (floor, mut party, mut taken) = (l.floor_mut(), Party::default(), vec![]);
         let near = [Vec3::ZERO, Vec3::X * 0.3];
         floor.coins = vec![near[0], Vec3::X * 50.0, near[1]];
@@ -1288,10 +1310,12 @@ mod tests {
         assert!(party.purse == 2 && floor.coins == [Vec3::X * 50.0] && floor.key.is_none());
     }
 
-    /// 들고 나도 지도만 바뀐다. 방 한가운데, 보스와 싸우는 중, 상점 안에서 본다.
-    #[test]
-    fn coming_and_going_changes_only_the_map() {
-        const IDLE: [Input; 2] = [Input::IDLE; 2];
+    fn map(w: &World) -> (bool, (Vec<bool>, Vec<Option<u32>>, Vec<Vec3>)) {
+        (w.main_level().floor.as_ref().unwrap().solo, edition(w.main_level()))
+    }
+
+    /// 들고 난다. 지도만 바뀌어야 한다.
+    fn flip(w: &mut World, about: &str) {
         // 사람, 스위치, 문, 보스, 지갑
         let rest = |w: &World| {
             let l = w.main_level();
@@ -1301,23 +1325,24 @@ mod tests {
             let boss = l.floor.as_ref().unwrap().boss.as_ref().map(|b| (b.hp, b.pos, b.awake, b.phase));
             format!("{:?}", (p.pos, p.vel, w.heroes[0].hp, w.tick, w.party.purse, lit, gates, boss))
         };
-        let map = |w: &World| (w.main_level().floor.as_ref().unwrap().solo, edition(w.main_level()));
-        let flip = |w: &mut World, about: &str| {
-            let (alone, still) = (map(w), rest(w));
-            assert!(alone.0, "{about}");
-            w.join(1);
-            assert!(rest(w) == still && !map(w).0 && map(w).1 != alone.1, "{about}");
-            w.leave(1);
-            assert!(rest(w) == still && map(w) == alone, "{about}");
-        };
+        let (alone, still) = (map(w), rest(w));
+        assert!(alone.0, "{about}");
+        w.join(1);
+        assert!(rest(w) == still && !map(w).0 && map(w).1 != alone.1, "{about}");
+        w.leave(1);
+        assert!(rest(w) == still && map(w) == alone, "{about}");
+    }
 
-        let mut w = World::new(swapped(Place::Crystal));
+    /// 방 한가운데와 보스와 싸우는 중에 본다.
+    #[test]
+    fn coming_and_going_changes_only_the_map() {
+        let mut w = World::new(swapped(Place::Roof));
         w.join(0);
         (0..60 * 40).for_each(|_| w.step([w.bot(0), Input::IDLE]));
         assert!(w.party.purse > 0 && w.level.switches.iter().any(|s| s.on_until == u32::MAX));
         flip(&mut w, "방");
 
-        let mut w = World::new(swapped(Place::Crystal));
+        let mut w = World::new(swapped(Place::Roof));
         w.face_boss(1);
         w.join(0);
         while w.level.floor_mut().fighting().is_none_or(|b| b.hp > b.max * 0.6) {
@@ -1325,7 +1350,12 @@ mod tests {
             assert!(w.tick < 60 * 90);
         }
         flip(&mut w, "보스");
+    }
 
+    /// 상점 안에서도 같다. 상점과 함께 지운다.
+    #[test]
+    fn coming_and_going_in_a_shop_changes_only_the_map() {
+        const IDLE: [Input; 2] = [Input::IDLE; 2];
         // 상점에서 들고 나면 멈춰 있는 바깥도 바뀌어, 나왔을 때 맞는 판이다.
         for stays in [false, true] {
             let mut w = World::new(swapped(Place::Crystal));

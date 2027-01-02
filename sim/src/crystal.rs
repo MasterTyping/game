@@ -801,7 +801,7 @@ mod tests {
 
     /// 반짝이 깨어 `act`를 막 시작한 무대. 사람은 문 쪽에 선다.
     fn stage(phase: usize, who: &[usize], act: u32) -> World {
-        let mut w = crate::boss::tests::arena(Place::Crystal, phase, who);
+        let mut w = crate::boss::tests::arena(Place::Glass, phase, who);
         w.step(STILL);
         (0..2).for_each(|i| put(&mut w, i, CENTER + Vec3::new(-21.0, 0.5, 5.0 - i as f32), Vec3::X));
         w.step(STILL);
@@ -1223,7 +1223,7 @@ mod tests {
     /// 겹친 공격에도 걸어서 빠져나갈 길이 있다. 물에 잠긴 단계에서는 자맥질하지 않고 물 위에서만 피한다.
     #[test]
     fn overlaps_always_leave_a_way_out() {
-        crate::boss::tests::leaves_a_way_out(Place::Crystal, |_| false);
+        crate::boss::tests::leaves_a_way_out(Place::Glass, |_| false);
     }
 
     /// 어느 동작이든, 어디 서 있든 위험이 닿기 0.5초 전에는 알 수 있다. 꽃잎은 골렘 곁에서 나므로 따로 본다.
