@@ -418,8 +418,13 @@ mod tests {
         // 우물의 물길은 가운데 갱의 문이 다 내려간 뒤에야 깨어난다.
         w.level.switches.iter_mut().filter(|s| s.group == rooms::ORB).for_each(|s| s.on_until = u32::MAX);
         (0..240).for_each(|_| w.step([IDLE; 2]));
+        assert_clear(&w, RADIUS + DRIFT, 3.5);
+    }
+
+    /// 물길마다 가운데에서 `wide`만큼 비어 있고, 반지름 `round`보다 급하게 꺾이지 않고, 끝은 디딜 바닥인지.
+    fn assert_clear(w: &World, wide: f32, round: f32) {
         let mut bad = vec![];
-        for (n, c) in currents(&w).iter().enumerate() {
+        for (n, c) in currents(w).iter().enumerate() {
             for (m, line) in c.lines.iter().enumerate() {
                 let end = *line.last().unwrap();
                 let floor = w.level.ground_below(end).map_or(9.0, |g| g.dist);
@@ -427,12 +432,12 @@ mod tests {
                 let bend = |k: usize| (line[k + 8] - line[k + 4]).angle_between(line[k + 4] - line[k]) / (STEP * 4.0);
                 let sharp = (0..line.len() - 8).max_by(|&a, &b| bend(a).total_cmp(&bend(b))).unwrap();
                 println!("반지름 {:.1} {:.1}", 1.0 / bend(sharp), line[sharp + 4]);
-                bad.extend((bend(sharp) > 1.0 / 3.5).then(|| format!("{n}-{m} 반지름 {:.1} {:.1}", 1.0 / bend(sharp), line[sharp + 4])));
+                bad.extend((bend(sharp) > 1.0 / round).then(|| format!("{n}-{m} 반지름 {:.1} {:.1}", 1.0 / bend(sharp), line[sharp + 4])));
                 println!("{n}-{m}: {:.0}m {:.1}초, 갈림 {:.1}, 끝 {end} 높이 {floor:.2}", c.length(m), c.length(m) / c.speed, c.fork);
                 assert!((0.5..0.8).contains(&floor) && w.level.firm(end - Vec3::Y * floor), "{n}-{m} {end} {floor}");
                 for (k, at) in line.iter().enumerate() {
                     // 단 위를 낮게 지나는 처음과 끝은 바닥에 가깝다.
-                    let room = if (k as f32 * STEP) < 12.0 || (line.len() - k) as f32 * STEP < 11.0 { 0.55 } else { RADIUS + DRIFT };
+                    let room = if (k as f32 * STEP) < 12.0 || (line.len() - k) as f32 * STEP < 11.0 { 0.55 } else { wide };
                     if let Some((b, depth)) = w.level.blocks.iter().filter_map(|b| Some((b, b.push_out(*at, room)?.1))).next() {
                         bad.push(format!("{n}-{m} {:.1}m {at:.1} 깊이 {depth:.2} {:?} {}", k as f32 * STEP, b.look, b.center));
                     }
@@ -440,6 +445,82 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// 너새의 지붕의 세 바람길만 있는 세계. 큰 돛은 이미 떨어졌다.
+    fn roof(who: usize) -> World {
+        let mut w = World::new(Level::of(Place::Roof));
+        w.party.skills = vec![Skill::Wind, Skill::Beast];
+        w.join(who);
+        let wakes: Vec<usize> = currents(&w).iter().filter_map(|c| c.wakes).collect();
+        w.level.switches.iter_mut().filter(|s| wakes.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
+        (0..240).for_each(|_| w.step([IDLE; 2]));
+        w
+    }
+
+    /// 새 1층의 바람길도 벽과 단에서 떨어져 있고, 끝은 디딜 바닥이다. 화면은 탄 몸이 아니라 길을 따라 돌아 굽이의 반지름은 재지 않는다(`no_room_jolts_the_camera`).
+    #[test]
+    fn every_flight_is_clear_and_ends_on_firm_ground() {
+        let w = roof(0);
+        assert_eq!(currents(&w).len(), 3);
+        assert_clear(&w, RADIUS + 0.7, 0.0);
+    }
+
+    /// 새 1층의 바람길은 두 몸 모두를 제 끝에 내리고 착지 자리를 켠다. 타는 동안에는 스틱도 점프도 짝의 돌풍도 떨어뜨리지 못하고, 돌린 바람은 때가 되면 되돌아온다.
+    #[test]
+    fn flights_deliver_both_bodies() {
+        for (i, n) in (0..2).flat_map(|i| (0..3).map(move |n| (i, n))) {
+            for line in 0..currents(&roof(i))[n].lines.len() {
+                // 짝 없이 혼자면 제가 돌리거나 띄운 바람도 탄다.
+                let mut w = roof(i);
+                let c = currents(&w)[n].clone();
+                match line {
+                    1 => turn(&mut w, c.turn.unwrap()),
+                    2 => whirl(&mut w, c.lift.unwrap()),
+                    _ => {}
+                }
+                (0..60).for_each(|_| w.step([IDLE; 2]));
+                assert_eq!(currents(&w)[n].line, line, "{n}");
+                let lit = |w: &World| w.level.group_on(c.arrive.unwrap(), w.tick);
+                assert!(!lit(&w));
+                put(&mut w, i, c.at(line, 1.0) - Vec3::Y * RADIUS);
+                assert!(w.players[i].as_ref().unwrap().stream.is_some_and(|r| r.current == n), "{i} {n}-{line}");
+                let mut ticks = 0;
+                while w.players[i].as_ref().unwrap().stream.is_some() {
+                    if ticks == 30 {
+                        w.fling(i, Vec3::Y * 20.0, 0);
+                    }
+                    w.step([Input { stick: Vec2::from_angle(ticks as f32 / 25.0), jump: ticks % 20 < 10, ..IDLE }; 2]);
+                    ticks += 1;
+                    assert!(ticks < 60 * 15, "{i} {n}-{line}");
+                }
+                let p = w.players[i].as_ref().unwrap();
+                assert!(p.pos.distance(*c.lines[line].last().unwrap()) < 3.0 && lit(&w), "{i} {n}-{line} {}", p.pos);
+                (0..40).for_each(|_| w.step([IDLE; 2]));
+                let p = w.players[i].as_ref().unwrap();
+                assert!(p.ground.is_some() && p.stream.is_none() && w.falls == 0, "{i} {n}-{line} {}", p.pos);
+            }
+        }
+        let mut w = roof(0);
+        let vane = currents(&w)[1].turn.unwrap();
+        turn(&mut w, vane);
+        w.step([IDLE; 2]);
+        let held = (0..2000).take_while(|_| { w.step([IDLE; 2]); currents(&w)[1].line == 1 }).count();
+        assert!((470..=480).contains(&held), "{held}");
+    }
+
+    /// 새 1층에서도 걸어서 닿은 사람은 착지 자리를 켜지 못한다.
+    #[test]
+    fn walking_to_a_landing_is_no_flight() {
+        let mut w = roof(0);
+        let groups: Vec<usize> = currents(&w).iter().filter_map(|c| c.arrive).collect();
+        let pads: Vec<Vec3> = w.level.switches.iter().filter(|s| groups.contains(&s.group)).map(|s| s.pos).collect();
+        assert_eq!(pads.len(), 3);
+        for at in pads {
+            put(&mut w, 0, at);
+            (0..30).for_each(|_| w.step([IDLE; 2]));
+        }
+        assert!(groups.iter().all(|g| !w.level.group_on(*g, w.tick)));
     }
 
     /// 혼자여도 둘이어도 무너진 극장을 지나 다음 이정표에 닿는다.

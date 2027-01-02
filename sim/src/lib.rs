@@ -27,6 +27,9 @@ pub mod shop;
 pub mod sign;
 #[cfg(test)]
 mod solo;
+/// 처음부터 다시 만든 일곱 곳. 층마다 지켜야 할 규칙을 보는 시험이 이 차례로 돈다.
+#[cfg(test)]
+pub(crate) const FLOORS: [Place; 7] = [Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit];
 pub mod spell;
 pub mod steeple;
 pub mod story;
@@ -2683,7 +2686,7 @@ mod tests {
             |w| w.players[0].as_mut().unwrap().stun = STUN_TICKS,
             |w| w.players[0].as_mut().unwrap().enter_bubble(),
             |w| w.menu = Some([0; 2]),
-            |w| w.talk = Some(Talk::new(Scene::Key, true)),
+            |w| w.talk = Some(Talk::new(Scene::Enter(Place::Roof), true)),
         ];
         for (n, stop) in stops.into_iter().enumerate() {
             let mut w = world(1);
@@ -2838,16 +2841,21 @@ mod tests {
     #[test]
     fn dashing_into_a_ledge_is_no_rocket() {
         for wait in 0..3 {
-            let mut w = World::new(Level::of(Place::Garden));
+            let mut l = Level::shell(Place::Roof, &[-10.0, 60.0], &[], 55.0);
+            l.wall(Vec3::new(0.0, 0.0, 5.0), Vec3::new(16.0, 1.2, 7.0), Look::Stage);
+            let mut w = World::new(l);
+            w.party.learn(Skill::Dash);
             w.join(0);
-            put(&mut w, 0, Vec3::new(8.0, RADIUS, 5.0));
+            put(&mut w, 0, Vec3::new(8.0, RADIUS, 2.0));
             let south = Input { stick: Vec2::NEG_Y, ..IDLE };
             (0..60).for_each(|_| w.step([south, IDLE]));
-            let mut top = 0.0f32;
+            let (mut top, mut dashed) = (0.0f32, false);
             for t in 0..60 {
                 w.step([Input { jump: true, dash: t >= wait, ..south }, IDLE]);
                 top = top.max(w.players[0].as_ref().unwrap().pos.y);
+                dashed |= w.players[0].as_ref().unwrap().dash > 0;
             }
+            assert!(dashed && top > 2.0, "{wait} {dashed} {top}");
             assert!(top < 4.5, "{wait}틱 뒤 대시로 {top:.1}m");
         }
     }
@@ -2855,7 +2863,7 @@ mod tests {
     /// 보스를 깨운 뒤 문밖으로 물러나 쏘아서는 이길 수 없다.
     #[test]
     fn bosses_cannot_be_shot_from_outside() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in [Place::Roof, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple] {
             let mut w = World::new(Level::of(place));
             w.join(0);
             let floor = w.level.floor_mut();
@@ -2872,7 +2880,7 @@ mod tests {
     /// 둘이면 같은 방울이 덜 아프고, 한 사람이 나가면 바로 원래대로다.
     #[test]
     fn two_players_share_boss_damage() {
-        let mut w = World::new(Level::of(Place::Garden));
+        let mut w = World::new(Level::of(Place::Roof));
         w.join(0);
         w.join(1);
         w.level.floor_mut().boss.as_mut().unwrap().awake = true;
@@ -2888,7 +2896,7 @@ mod tests {
 
     #[test]
     fn cakes_and_breath_have_sane_limits() {
-        let mut w = World::new(Level::of(Place::Garden));
+        let mut w = World::new(Level::of(Place::Roof));
         w.join(0);
         w.party.purse = 1000;
         for _ in 0..5 {
@@ -2901,20 +2909,32 @@ mod tests {
         assert!((0..6).all(|_| w.heroes[0].raise(rpg::Stat::Power)));
         w.faints = 7;
         let save = w.save();
-        let mut again = World::new(Level::of(Place::Garden));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&save), "케이크로 더 자란 기록을 읽지 못한다");
         assert_eq!(again.faints, 7);
     }
 
     #[test]
     fn nobody_joins_inside_a_wall() {
-        for place in castle::PLACES {
-            let level = Level::of(place);
-            for s in 3..level.length() as u32 {
-                for lane in [-1.0, 1.0] {
-                    let p = level.firm_spot(s as f32, lane);
-                    let buried = level.blocks.iter().any(|b| b.push_out(p + Vec3::Y * 0.5, 0.4).is_some());
-                    assert!(!buried, "{place:?} {s}m의 {p}");
+        let level = Level::greybox();
+        for s in 3..level.length() as u32 {
+            for lane in [-1.0, 1.0] {
+                let p = level.firm_spot(s as f32, lane);
+                let buried = level.blocks.iter().any(|b| b.push_out(p + Vec3::Y * 0.5, 0.4).is_some());
+                assert!(!buried, "{s}m의 {p}");
+            }
+        }
+        // 새 층에서는 켜 둔 이정표 옆과, 먼저 온 사람의 곁에서 들어온다.
+        for place in FLOORS {
+            for (camp, first) in (0..Level::of(place).floor_mut().camps.len()).flat_map(|c| [(c, 0), (c, 1)]) {
+                let mut w = World::new(Level::of(place));
+                w.level.floor_mut().camp = Some(camp);
+                [first, 1 - first].into_iter().for_each(|i| w.join(i));
+                for p in w.players.iter().flatten() {
+                    let foot = p.pos - Vec3::Y * RADIUS;
+                    // 너새의 지붕의 둘째 이정표는 완만한 비탈 위라 발이 조금 잠긴 채 들어와 바로 떠오른다.
+                    let wall = w.level.blocks.iter().filter_map(|b| b.push_out(foot + Vec3::Y * 0.5, 0.4)).find(|(n, deep)| n.y < 0.95 || *deep > 0.2);
+                    assert!(wall.is_none(), "{place:?} {camp}번 이정표의 {} {wall:?}", p.pos);
                 }
             }
         }
@@ -2923,7 +2943,7 @@ mod tests {
     #[test]
     fn menu_asks_twice_before_leaving() {
         let row = |choice| MENU.iter().position(|&c| c == choice).unwrap();
-        let mut w = World::new(Level::of(Place::Garden));
+        let mut w = World::new(Level::of(Place::Roof));
         w.join(0);
         w.step([IDLE; 2]);
         let press = |w: &mut World, choice| {
@@ -2935,16 +2955,23 @@ mod tests {
         assert!(w.wishes.is_empty());
         press(&mut w, Choice::Quit);
         assert_eq!(w.wishes, [(Choice::Quit, 1)]);
-        // 정원을 깨기 전에는 안뜰로 갈 수 없다.
+        // 돌을 놓은 꼭대기에서는 마당으로 갈 수 없다.
+        w.enter(Place::Summit);
+        w.step([IDLE; 2]);
+        w.level.switches.iter_mut().filter(|s| s.group == summit::SET).for_each(|s| s.on_until = u32::MAX);
         w.sure = [false; 2];
         for _ in 0..3 {
             press(&mut w, Choice::Home);
         }
-        assert_eq!(w.place(), Place::Garden);
-        w.party.cleared.push(Place::Garden);
+        assert!(w.place() == Place::Summit && w.fade.is_none());
+        w.enter(Place::Roof);
+        w.step([IDLE; 2]);
+        w.sure = [false; 2];
+        press(&mut w, Choice::Home);
+        assert!(w.fade.is_none(), "한 번에 떠났다");
         press(&mut w, Choice::Home);
         (0..shop::GRAND.done).for_each(|_| w.step([IDLE; 2]));
-        assert_eq!((w.place(), w.menu), (Place::Hub, None));
+        assert_eq!((w.place(), w.menu), (Place::Well, None));
     }
 
     #[test]
@@ -3034,10 +3061,13 @@ mod tests {
     #[test]
     fn joining_with_any_button_keeps_the_story() {
         for press in [Input { dash: true, ..IDLE }, Input { attack: true, ..IDLE }] {
-            let mut w = World::new(Level::of(Place::Garden));
+            let mut w = World::new(Level::of(Place::Roof));
             w.story = true;
             w.join(0);
-            (0..5).for_each(|_| w.step([IDLE; 2]));
+            while w.talk.as_ref().is_none_or(|t| t.wait > 0) {
+                w.step([IDLE; 2]);
+                assert!(w.tick < 600, "깨어나서 말이 없다");
+            }
             let line = |w: &World| w.talk.as_ref().map(|t| t.line().text);
             let first = line(&w);
             assert!(first.is_some());

@@ -210,9 +210,10 @@ mod tests {
 
     /// 넓은 바닥 위 `at`에 놓인 상자 하나가 움직이는 세계. 사람은 상자 위 `on`에 서 있다.
     fn world(at: Vec3, half: Vec3, motion: Motion, on: Vec3) -> World {
-        let mut l = Level::rooms(Place::Rooms, &[[-40.0, 80.0]], 78.0);
+        let mut l = Level::rooms(Place::Roof, &[[-40.0, 80.0]], 78.0);
         l.chamber([-40.0, 80.0], [-30.0, 30.0], [40.0, 40.0, 40.0, 0.8]);
         let block = l.wall(at - half, at + half, Look::Stage);
+        l.casting(0);
         l.turning(&[block], motion, DOOR);
         let mut w = World::new(l);
         w.join(0);
@@ -388,12 +389,18 @@ mod tests {
     /// 대신 내려설 자리와 이정표를 벌이 덮으면 거기로 돌아오는 사람이 묻힌다. 층마다의 벌을 여기서 본다.
     #[test]
     fn no_set_passes_a_refuge_or_a_camp() {
-        let places = crate::castle::PLACES;
-        let shops = places.map(|keep| (keep, crate::shop::level(keep, &[])));
-        for (place, l) in places.into_iter().chain([Place::Rooms]).map(|p| (p, Level::of(p))).chain(shops) {
+        for (place, l) in crate::FLOORS.map(|p| (p, Level::of(p))) {
             let floor = l.floor.as_ref().unwrap();
             for spot in floor.sets.iter().map(|s| s.refuge).chain(floor.camps.iter().map(|c| *c + Vec3::new(1.4, 0.0, 1.0))) {
-                for (set, n) in floor.sets.iter().flat_map(|s| (0..=100).map(move |n| (s, n))) {
+                // 벌이 다 놓여야 생기는 바닥 위의 자리는 놓인 다음에만 쓰인다. 첨탑의 널이 그렇다.
+                let holds = |set: &Set, value: f32| set.blocks.iter().any(|&(b, at, rot)| {
+                    let (center, rot) = set.at(value, (at, rot));
+                    let block = crate::level::Block { center, rot, ..l.blocks[b].clone() };
+                    let up = rot * Vec3::Y;
+                    up.y > 0.99 && (center.y + up.y * block.half.y - spot.y).abs() < 0.05 && block.overlap(spot, RADIUS).is_some()
+                });
+                let moving = floor.sets.iter().filter(|s| holds(s, 0.0) || !holds(s, 1.0));
+                for (set, n) in moving.flat_map(|s| (0..=100).map(move |n| (s, n))) {
                     for &(b, at, rot) in &set.blocks {
                         let (center, rot) = set.at(n as f32 / 100.0, (at, rot));
                         let block = crate::level::Block { center, rot, ..l.blocks[b].clone() };

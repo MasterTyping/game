@@ -1337,7 +1337,7 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::castle::PLACES;
+    use crate::FLOORS;
     use crate::garden::{hill::TOWER, nest::columns};
     use crate::rpg::Skill;
     use crate::{Input, RADIUS};
@@ -1347,7 +1347,7 @@ mod tests {
 
     /// 넓은 방 하나를 구역으로 채운 세계.
     fn world(players: usize, zones: &[(f32, f32, View)]) -> World {
-        let mut l = Level::rooms(Place::Rooms, &[[-40.0, 80.0]], 78.0);
+        let mut l = Level::rooms(Place::Roof, &[[-40.0, 80.0]], 78.0);
         l.chamber([-40.0, 80.0], [-SOUTH, SOUTH], [10.0, 10.0, 10.0, 0.8]);
         for &(west, east, view) in zones {
             l.zone(Vec3::new(west, -20.0, -SOUTH), Vec3::new(east, 60.0, SOUTH), view);
@@ -1386,31 +1386,23 @@ mod tests {
         deep > 1.0 && (x / deep).abs() < half * 1280.0 / 720.0 && (y / deep).abs() < half
     }
 
-    /// 구역이 생기기 전의 식을 그대로 옮겨 견준다.
+    /// 구역이 없는 시험 코스의 화면을, 구역이 생기기 전의 식을 그대로 옮겨 견준다.
     #[test]
     fn old_floors_keep_their_camera() {
-        let levels = PLACES.map(Level::of).into_iter().filter(|l| !l.tall()).chain([Level::greybox()]);
-        for level in levels {
-            let mut w = World::new(level);
-            (0..2).for_each(|i| w.join(i));
-            let mut old = w.cameras.map(|c| (c.focus, c.dir));
-            let place = w.place();
-            for _ in 0..1500 {
-                w.step([w.bot(0), w.bot(1)]);
-                if w.place() != place || w.paused() {
-                    break;
-                }
-                let rival = w.level.floor.as_ref().and_then(Floor::fighting).map(|b| b.pos);
-                for (i, (focus, dir)) in old.iter_mut().enumerate() {
-                    let p = at(&w, i);
-                    let lean = rival.map_or(Vec3::ZERO, |b| ((b - p) * Vec3::new(0.5, 0.0, 0.3)).clamp_length_max(5.0));
-                    *focus += (p + lean - *focus) * Vec3::new(0.25, 0.1, 0.25);
-                    *dir = dir.lerp(w.level.view(w.level.progress(p)), 0.06).normalize();
-                    assert_eq!(pose(&w, i), [*focus - *dir * 10.0 + Vec3::Y * 6.0, *focus + *dir * 5.0 + Vec3::Y * 0.5], "{place:?} {}", w.tick);
-                    assert_eq!(w.cameras[i].heading, *dir);
-                }
-                assert!(!w.one_screen);
+        let mut w = World::new(Level::greybox());
+        (0..2).for_each(|i| w.join(i));
+        let mut old = w.cameras.map(|c| (c.focus, c.dir));
+        for _ in 0..1500 {
+            w.step([w.bot(0), w.bot(1)]);
+            assert!(!w.paused());
+            for (i, (focus, dir)) in old.iter_mut().enumerate() {
+                let p = at(&w, i);
+                *focus += (p - *focus) * Vec3::new(0.25, 0.1, 0.25);
+                *dir = dir.lerp(w.level.view(w.level.progress(p)), 0.06).normalize();
+                assert_eq!(pose(&w, i), [*focus - *dir * 10.0 + Vec3::Y * 6.0, *focus + *dir * 5.0 + Vec3::Y * 0.5], "{}", w.tick);
+                assert_eq!(w.cameras[i].heading, *dir);
             }
+            assert!(!w.one_screen);
         }
     }
 
@@ -1454,7 +1446,7 @@ mod tests {
     /// 설 수 있는 자리에서 두 번 뛰어도 화면이 돌지 않는다. 경계는 뛰어 닿는 높이보다 위에 있다.
     #[test]
     fn no_jump_turns_the_view() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
+        for place in FLOORS {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             let solid: Vec<&Block> = level.blocks.iter().filter(|b| b.solid()).collect();
@@ -1513,7 +1505,7 @@ mod tests {
     /// 화면의 수는 방과, 둘이 함께 보겠다고 적은 구역이 정한다. 그 밖에는 붙어 있든 끝에서 끝까지 벌어지든 바뀌지 않는다.
     #[test]
     fn distance_never_changes_the_number_of_screens() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
+        for place in FLOORS {
             // 나란히 내려오는 마지막 계단만은 곁에 있으면 한 화면이다(`summit::tests::side_by_side`).
             for room in (0..Level::of(place).floor_mut().edges.len() - 1).filter(|&n| place != Place::Summit || n != crate::summit::DOWN) {
                 let mut w = World::new(Level::of(place));
@@ -1561,7 +1553,7 @@ mod tests {
     /// 한 화면인 방은 설 수 있는 곳이 모두 그 화면에 들어온다.
     #[test]
     fn shared_rooms_fit_on_one_screen() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
+        for place in FLOORS {
             let mut level = Level::of(place);
             let floor = level.floor_mut().clone();
             for &(room, view) in &floor.shared {
@@ -1598,15 +1590,12 @@ mod tests {
     /// 봇이 온 방을 지나는 동안 화면이 튀거나 홱 돌거나 뒤통수에 붙지 않는다.
     #[test]
     fn no_room_jolts_the_camera() {
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
+        for place in FLOORS {
             for (people, calm) in [(2, false), (1, false), (1, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
-                if matches!(place, Place::Heart | Place::Throne) {
-                    [crate::rpg::GUST, crate::rpg::FLAME, crate::rpg::TIDE].into_iter().for_each(|n| w.party.own(n));
-                }
                 (0..people).for_each(|i| w.join(i));
-                while w.time() < 60 * 900 && (w.place() == place || place == Place::Garden && w.place() == Place::Rooms) && w.finished.is_none() {
+                while w.time() < 60 * 900 && w.place() == place && w.finished.is_none() {
                     let was = w.players.each_ref().map(|p| p.as_ref().filter(|p| p.active()).map(|p| p.pos));
                     w.step([w.bot(0), w.bot(1)]);
                     for i in (0..people).filter(|_| !w.paused()) {
@@ -1764,13 +1753,13 @@ mod tests {
             w.calm = calm;
             w.join(0);
             let mut shown = 0;
-            for _ in 0..200 {
+            for _ in 0..DESCENT[1] + 90 {
                 w.step([Input { stick: Vec2::Y * stick, ..IDLE }, IDLE]);
                 shown += u32::from(w.cameras[0].view != w.view(0));
                 // 보여 주는 동안에도 위는 앞이다.
                 assert!(w.cameras[0].heading.dot(Vec3::X) > 0.999);
             }
-            assert_eq!(shown, if calm { 0 } else { REVEAL[usize::from(stick == 0.0)] - 1 });
+            assert_eq!(shown, if calm { 0 } else { DESCENT[usize::from(stick == 0.0)] - 1 });
             assert_eq!(w.cameras[0].swing.left, 0);
             w.cut_cameras();
             assert!(w.reveal.is_none());
@@ -1798,7 +1787,7 @@ mod tests {
     fn the_hall_camera_keeps_off_the_side_walls() {
         use crate::crystal::ballroom::{CENTER, HALF};
         for (side, x) in [-1.0f32, 1.0].into_iter().flat_map(|side| [-31.0, 31.0].map(|x| (side, x))) {
-            let mut w = crate::boss::tests::arena(Place::Crystal, 9, &[0]);
+            let mut w = crate::boss::tests::arena(Place::Glass, 9, &[0]);
             for _ in 0..240 {
                 let boss = w.level.floor_mut().boss.as_mut().unwrap();
                 (boss.pos, boss.dazed) = (CENTER + Vec3::new(0.0, 1.7, -side * 6.0), 100);
@@ -1813,7 +1802,7 @@ mod tests {
     /// 보스와 싸우는 동안 사람과 보스가 모두 담기고, 보스가 순간 이동을 해도 화면은 천천히 돈다.
     #[test]
     fn duels_keep_the_boss_in_the_picture() {
-        for place in PLACES.into_iter().filter(|p| *p != Place::Hub).chain([Place::Keep, Place::Steeple]) {
+        for place in [Place::Roof, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple] {
             for (people, calm) in [(1, false), (1, true), (2, false), (2, true)] {
                 let mut w = World::new(Level::of(place));
                 w.calm = calm;
@@ -2019,7 +2008,7 @@ mod tests {
     /// 흔들림이 적은 설정에서 너새의 무대만 제 화면을 쓴다. 다른 둥근 무대는 그대로 높은 데서 내려다보고, 어느 쪽도 시야가 바뀌지 않는다.
     #[test]
     fn calm_lays_only_the_nest_down() {
-        for (place, shot) in [(Place::Roof, NEST), (Place::Garden, TILTED), (Place::Clock, TILTED)] {
+        for (place, shot) in [(Place::Roof, NEST), (Place::Belfry, NEST), (Place::Glass, TILTED), (Place::Keep, TILTED), (Place::Steeple, TILTED)] {
             let mut w = crate::boss::tests::arena(place, 0, &[0, 1]);
             w.calm = true;
             assert!(w.level.floor.as_ref().unwrap().stage.center.is_some(), "{place:?}");
@@ -2164,7 +2153,7 @@ mod tests {
             assert_eq!(w.view(0).unwrap().dir(Vec3::X * 9.0), view.dir(Vec3::X * 9.0));
         }
         // 층마다 제 화면을 지키겠다고 적지 않은 구역은 모두 가까이에서, 적은 구역은 적은 그대로 본다.
-        for place in PLACES.into_iter().chain([Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]) {
+        for place in FLOORS {
             let w = World::new(Level::of(place));
             for (n, zone) in w.level.floor.as_ref().unwrap().zones.iter().enumerate() {
                 let (view, shown) = (zone.view, w.view(n).unwrap());
@@ -2173,7 +2162,7 @@ mod tests {
                         let own = shot.ahead < 0.0 || shot.aim < -4.0;
                         assert!(own && shown == view || shot.solid && shot.back.hypot(shot.up) <= CLOSE[2] + 0.01, "{place:?} {n} {shot:?}");
                     }
-                    (Act::Near, _) => assert!(place == Place::Shop || matches!(view, View::Side { .. }), "{place:?} {n}"),
+                    (Act::Near, _) => assert!(matches!(view, View::Side { .. }), "{place:?} {n}"),
                     _ => assert_eq!(shown, view, "{place:?} {n}"),
                 }
             }
@@ -2306,7 +2295,7 @@ mod tests {
             w.cut_cameras();
             assert_eq!(w.one_screen, !calm);
             let mut shown = 0;
-            for t in 0..260 {
+            for t in 0..DESCENT[1] + 150 {
                 w.step([IDLE; 2]);
                 shown += u32::from(w.one_screen);
                 for i in 0..2 {
@@ -2314,11 +2303,11 @@ mod tests {
                     assert!(gone < 1.7 && (!calm || gone < 0.01), "{t} {gone}");
                 }
                 assert!(!w.one_screen || pose(&w, 0) == pose(&w, 1));
-                if t == REVEAL[1] - 4 {
+                if t == DESCENT[1] - 4 {
                     assert!(calm || pose(&w, 0)[0].distance(eye[1]) < 0.1, "{}", pose(&w, 0)[0]);
                 }
             }
-            assert_eq!(shown, if calm { 0 } else { REVEAL[1] - 2 });
+            assert_eq!(shown, if calm { 0 } else { DESCENT[1] - 2 });
         }
     }
 
@@ -2393,19 +2382,24 @@ mod tests {
         run(&mut w, 1, [Input { center: true, ..IDLE }, IDLE]);
         run(&mut w, 60, [IDLE; 2]);
         assert!(w.cameras[0].free.is_none() && w.cameras[0].tip.abs() < 0.01);
-        // 문을 지난 틱과, 움직이지 않는 상점의 화면에서는 돌지 않는다.
+        // 문을 지난 틱에는 돌지 않는다.
         w.players[0].as_mut().unwrap().held.look = Vec2::X;
         w.cut_cameras();
         assert!(w.cameras[0].free.is_none());
-        let mut shop = World::new(Level::of(Place::Shop));
-        shop.join(0);
-        run(&mut shop, 40, [Input { look: Vec2::splat(0.05), ..IDLE }, IDLE]);
-        assert!(shop.cameras[0].free.is_none() && shop.cameras[0].tip == 0.0);
         // 위아래로 끝까지 돌려도 뒤집히지 않고 몸이 화면에 남는다.
         for y in [-0.05, 0.05] {
             run(&mut w, 200, [Input { look: Vec2::Y * y, ..IDLE }, IDLE]);
             assert!(seen(w.cameras[0].pose(), at(&w, 0)) && w.cameras[0].pose.eye.y > 0.0, "{y} {:?}", w.cameras[0].pose);
         }
+    }
+
+    /// 움직이지 않는 상점의 화면에서는 둘러보아도 돌지 않는다. 옛 가게와 함께 지운다.
+    #[test]
+    fn a_shop_never_looks_around() {
+        let mut shop = World::new(Level::of(Place::Shop));
+        shop.join(0);
+        run(&mut shop, 40, [Input { look: Vec2::splat(0.05), ..IDLE }, IDLE]);
+        assert!(shop.cameras[0].free.is_none() && shop.cameras[0].tip == 0.0);
     }
 }
 
@@ -2413,7 +2407,7 @@ mod tests {
 #[cfg(test)]
 pub(crate) mod report {
     use super::*;
-    use crate::castle::PLACES;
+    use crate::FLOORS;
     use std::collections::BTreeMap;
 
     #[derive(Default)]
@@ -2439,15 +2433,11 @@ pub(crate) mod report {
     #[ignore = "재는 것이라 확인하지 않는다"]
     fn views_report() {
         let only = std::env::var("PLACE").ok();
-        // 새 방 둘은 정원을 지나며 재므로 따로 적을 때만 연다.
-        for place in PLACES.into_iter().chain([Place::Rooms, Place::Roof]).filter(|p| only.as_ref().map_or(*p != Place::Rooms, |o| *o == format!("{p:?}"))) {
+        for place in FLOORS.into_iter().filter(|p| only.as_ref().is_none_or(|o| *o == format!("{p:?}"))) {
             let mut w = World::new(Level::of(place));
-            if matches!(place, Place::Heart | Place::Throne) {
-                [crate::rpg::GUST, crate::rpg::FLAME, crate::rpg::TIDE].into_iter().for_each(|n| w.party.own(n));
-            }
             (0..2).for_each(|i| w.join(i));
             let mut rooms: BTreeMap<(String, usize), Tally> = BTreeMap::new();
-            while w.time() < 60 * 900 && (w.place() == place || place == Place::Garden && w.place() == Place::Rooms) && w.finished.is_none_or(|_| !matches!(place, Place::Throne | Place::Rooms)) {
+            while w.time() < 60 * 900 && w.place() == place && w.finished.is_none() {
                 w.step([w.bot(0), w.bot(1)]);
                 if w.paused() {
                     continue;

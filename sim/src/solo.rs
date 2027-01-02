@@ -2,7 +2,8 @@
 
 use glam::Vec3;
 
-use crate::castle::{PLACES, Place};
+use crate::FLOORS;
+use crate::castle::Place;
 use crate::level::{Level, SwitchKind};
 use crate::rpg::Skill;
 use crate::{Input, RADIUS, World};
@@ -114,7 +115,7 @@ impl Tour {
         let Route { name, from, needs, wand, lit, play, ticks } = *route;
         assert!(self.trod.iter().any(|t| t.distance(from) < NEAR), "{name}: {from}은 아직 디딘 적이 없는 땅이다");
         assert!(lit.iter().all(|g| self.solved.contains(g)), "{name}: {lit:?} 가운데 아직 풀지 않은 것이 있다");
-        let places = || PLACES.into_iter().chain([Place::Rooms]);
+        let places = || FLOORS.into_iter();
         assert!(needs.iter().all(|s| places().any(|p| p.skills().contains(s))), "{name}: {needs:?}를 주는 층이 없다");
         assert!(wand.is_none_or(|n| places().any(|p| p.prize() == Some(n))), "{name}: 무기 {wand:?}를 주는 보스가 없다");
         let mut w = alone(self.place, self.who);
@@ -181,8 +182,9 @@ mod tests {
     use super::*;
     use crate::rooms::Bot;
 
-    const TOP: Vec3 = Vec3::new(118.2, 24.0, -51.5);
-    const POST: Vec3 = Vec3::new(122.0, 24.0, -54.9);
+    /// 유리홀을 완주하며 지나치는 이정표와, 거기서 가장 가까운 디딘 땅.
+    const TOP: Vec3 = Vec3::new(77.337, 15.6, -5.459);
+    const POST: Vec3 = Vec3::new(71.186, 15.6, -5.586);
 
     fn route(from: Vec3, lit: &'static [usize], play: fn(&World, usize, u32) -> Input) -> Route {
         Route { name: "시험", from, needs: &[], wand: None, lit, play, ticks: 120 }
@@ -191,8 +193,8 @@ mod tests {
     /// 제 발로 가서 닿은 것만 얻은 것으로 치고, 처음부터 닿아 있던 것은 치지 않는다.
     #[test]
     fn a_route_takes_only_what_it_reaches() {
-        let all = Thing::all(&Level::of(Place::Rooms));
-        let mut tour = Tour { place: Place::Rooms, who: 0, left: all, trod: vec![], solved: vec![] };
+        let all = Thing::all(&Level::of(Place::Glass));
+        let mut tour = Tour { place: Place::Glass, who: 0, left: all, trod: vec![], solved: vec![] };
         tour.finish();
         let left = tour.left.len();
         let post = |t: &Thing| matches!(t, Thing::Camp(at, _) if at.distance(POST) < 0.5);
@@ -201,28 +203,36 @@ mod tests {
         assert_eq!(tour.left.len(), left);
         tour.walk(&route(TOP, &[], |w, i, _| Bot::new(w, i, w.players[i].as_ref().unwrap()).walk(POST)));
         assert!(tour.left.len() == left - 1 && !tour.left.iter().any(post));
-        tour.left = Thing::all(&Level::of(Place::Rooms));
+        tour.left = Thing::all(&Level::of(Place::Glass));
         let there = *tour.trod.last().unwrap();
         tour.walk(&route(there, &[], |_, _, _| Input::IDLE));
         assert!(tour.left.iter().any(post));
     }
 
+    /// 4층부터는 혼자 끝까지 가기만 해도 모두 얻는다. 첨탑의 넷째 이정표만은 2P의 계단에서 비켜 있다.
+    #[test]
+    fn one_player_unlocks_the_upper_floors() {
+        for (place, who) in [(Place::Keep, 0), (Place::Keep, 1), (Place::Steeple, 0), (Place::Summit, 0), (Place::Summit, 1)] {
+            everything(place, who, &[]);
+        }
+    }
+
     #[test]
     #[should_panic(expected = "얻지 못한 것")]
     fn whatever_is_left_fails() {
-        everything(Place::Rooms, 0, &[]);
+        everything(Place::Glass, 0, &[]);
     }
 
     #[test]
     #[should_panic(expected = "디딘 적이 없는")]
     fn a_route_starts_where_someone_stood() {
-        // 닫힌 문의 바로 너머다. 문 앞까지는 완주하며 디뎠다.
-        everything(Place::Rooms, 0, &[route(Vec3::new(83.79, 0.0, -0.84), &[], |_, _, _| Input::IDLE)]);
+        // 완주하며 지나친 이정표다.
+        everything(Place::Glass, 0, &[route(POST, &[], |_, _, _| Input::IDLE)]);
     }
 
     #[test]
     #[should_panic(expected = "아직 풀지 않은")]
     fn a_route_lights_only_what_was_solved() {
-        everything(Place::Rooms, 0, &[route(TOP, &[999], |_, _, _| Input::IDLE)]);
+        everything(Place::Glass, 0, &[route(TOP, &[999], |_, _, _| Input::IDLE)]);
     }
 }
