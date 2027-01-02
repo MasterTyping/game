@@ -389,7 +389,7 @@ mod tests {
     /// 대신 내려설 자리와 이정표를 벌이 덮으면 거기로 돌아오는 사람이 묻힌다. 층마다의 벌을 여기서 본다.
     #[test]
     fn no_set_passes_a_refuge_or_a_camp() {
-        for (place, l) in crate::FLOORS.map(|p| (p, Level::of(p))) {
+        for (place, l) in crate::castle::FLOORS.map(|p| (p, Level::of(p))) {
             let floor = l.floor.as_ref().unwrap();
             for spot in floor.sets.iter().map(|s| s.refuge).chain(floor.camps.iter().map(|c| *c + Vec3::new(1.4, 0.0, 1.0))) {
                 // 벌이 다 놓여야 생기는 바닥 위의 자리는 놓인 다음에만 쓰인다. 첨탑의 널이 그렇다.

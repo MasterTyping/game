@@ -1337,7 +1337,7 @@ impl Level {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FLOORS;
+    use crate::castle::FLOORS;
     use crate::garden::{hill::TOWER, nest::columns};
     use crate::rpg::Skill;
     use crate::{Input, RADIUS};
@@ -2407,7 +2407,7 @@ mod tests {
 #[cfg(test)]
 pub(crate) mod report {
     use super::*;
-    use crate::FLOORS;
+    use crate::castle::FLOORS;
     use std::collections::BTreeMap;
 
     #[derive(Default)]

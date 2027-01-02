@@ -881,7 +881,7 @@ mod tests {
         // 옛 층과 가게의 방은 껍데기와 함께 사라진다.
         let old = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
         let shops = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop);
-        for level in crate::works::FLOORS.map(Level::of).into_iter().chain(old).chain(shops) {
+        for level in sim::castle::FLOORS.map(Level::of).into_iter().chain(old).chain(shops) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);
             for (room, hall) in halls(floor).iter().enumerate() {

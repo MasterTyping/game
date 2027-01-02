@@ -773,7 +773,7 @@ mod tests {
     fn every_new_room_is_whole_and_keeps_its_coins_clear() {
         let common = crate::shapes::build();
         let mut wrong = vec![];
-        for place in crate::works::FLOORS {
+        for place in sim::castle::FLOORS {
             let level = Level::of(place);
             let floor = level.floor.as_ref().unwrap();
             let mut packs = std::collections::HashMap::new();

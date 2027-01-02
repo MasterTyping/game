@@ -27,9 +27,6 @@ pub mod shop;
 pub mod sign;
 #[cfg(test)]
 mod solo;
-/// 처음부터 다시 만든 일곱 곳. 층마다 지켜야 할 규칙을 보는 시험이 이 차례로 돈다.
-#[cfg(test)]
-pub(crate) const FLOORS: [Place; 7] = [Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit];
 pub mod spell;
 pub mod steeple;
 pub mod story;
@@ -2925,7 +2922,7 @@ mod tests {
             }
         }
         // 새 층에서는 켜 둔 이정표 옆과, 먼저 온 사람의 곁에서 들어온다.
-        for place in FLOORS {
+        for place in crate::castle::FLOORS {
             for (camp, first) in (0..Level::of(place).floor_mut().camps.len()).flat_map(|c| [(c, 0), (c, 1)]) {
                 let mut w = World::new(Level::of(place));
                 w.level.floor_mut().camp = Some(camp);

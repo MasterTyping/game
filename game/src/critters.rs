@@ -537,7 +537,7 @@ fn tilt(x: f32, y: f32, z: f32) -> Quat {
 mod tests {
     use super::*;
     use crate::shapes::{Meshes, Vertex, build};
-    use crate::works::FLOORS;
+    use sim::castle::FLOORS;
 
     /// 모형의 정점을 지금 자세로 옮긴다.
     fn posed(vertices: &[Vertex], look: &Look) -> Vec<Vec3> {

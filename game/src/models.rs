@@ -2078,7 +2078,7 @@ fn player(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::works::FLOORS;
+    use sim::castle::FLOORS;
 
     /// 한 방에서 함께 보이는 장치의 색은 적록을 가리기 어려운 눈에도 갈린다.
     #[test]

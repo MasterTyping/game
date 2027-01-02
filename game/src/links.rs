@@ -390,7 +390,7 @@ mod tests {
     /// 문이 아닌 것을 움직이는 스위치에도 어느 층에서나 답하는 것이 있다.
     #[test]
     fn everything_a_switch_moves_answers() {
-        assert_eq!(answered(&crate::works::FLOORS), ["돌릴 물길", "이어달리기", "깨울 물길"]);
+        assert_eq!(answered(&sim::castle::FLOORS), ["돌릴 물길", "이어달리기", "깨울 물길"]);
     }
 
     #[test]

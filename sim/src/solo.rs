@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 
-use crate::FLOORS;
+use crate::castle::FLOORS;
 use crate::castle::Place;
 use crate::level::{Level, SwitchKind};
 use crate::rpg::Skill;

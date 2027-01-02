@@ -844,7 +844,7 @@ pub(crate) mod tests {
     use glam::Vec2;
 
     use super::*;
-    use crate::FLOORS;
+    use crate::castle::FLOORS;
     use crate::View;
     use crate::shop::{GRAND, ROOM, Way};
 
