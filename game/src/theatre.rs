@@ -1,12 +1,11 @@
-//! 새 방의 첫 80m인 무너진 둥근 극장과 그 허공을 흐르는 바람길. 모형은 `assets/dressing/theatre.py`가 굽고, 자리는 모두 `sim::rooms`의 수에서 잰다.
+//! 허공을 흐르는 바람길과 그 둘레의 돌. 모형은 `assets/dressing/theatre.py`가 굽는다.
 
-use glam::{Mat4, Quat, Vec3, Vec3Swizzles, Vec4};
-use sim::castle::{Floor, Net};
+use glam::{Mat4, Quat, Vec3, Vec4};
+use sim::castle::Floor;
 use sim::current::Current;
-use sim::level::{Level, Look, SwitchKind};
-use sim::rooms::{APRON, BOWL_AXIS, DELIVERED, EXIT, HALL, SEATS, SPANS, STUMP, TIERS, maw, round, wedges};
+use sim::rooms::maw;
 use sim::World;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{PI, TAU};
 
 use crate::forms;
 use crate::fx::{self, Bulk, Style};
@@ -20,89 +19,11 @@ use crate::shapes::Shape::{self, *};
 pub(crate) const PROUD: f32 = 0.025;
 /// 모형의 돌빛이 어두워 이만큼 밝힌다.
 const PALE: f32 = 1.9;
-/// 어둠 속에 가라앉은 옛 무대의 높이.
-const STAGE: f32 = -17.0;
 /// 물길의 한 토막의 대강의 길이. 짧을수록 굽이가 매끄럽다.
 const PIECE: f32 = 3.6;
 
 pub(crate) fn stone(out: &mut Vec<Instance>, shape: Shape, at: Vec3, turn: Quat, size: Vec3) {
     out.push(instance(shape, at, turn, size, (hex(THEME.trim) * PALE).extend(1.0), BRICK));
-}
-
-fn slice(out: &mut Vec<Instance>, shape: Shape, y: f32, a: f32) {
-    stone(out, shape, BOWL_AXIS.with_y(y), Quat::from_rotation_y(a.to_radians()), Vec3::ONE);
-}
-
-/// 극장과 회랑의 허공을 받치는 그물인지.
-pub fn holds(floor: &Floor, net: &Net) -> bool {
-    !floor.currents.is_empty() && (net.low.x == APRON[0] || net.high.x == SPANS[0][1])
-}
-
-pub fn decor(out: &mut Vec<Instance>, level: &Level) {
-    let Some(floor) = &level.floor else { return };
-    let paths: Vec<Vec3> = floor.currents.iter().flat_map(|c| c.lines.iter().flat_map(|l| l.iter().step_by(3).copied())).collect();
-    for (n, ([inner, outer], top, span)) in TIERS.into_iter().enumerate() {
-        let shape = [TierA, TierA, TierB, TierC][n];
-        wedges(span).for_each(|[a, _]| slice(out, shape, if top > 0.0 { top } else { PROUD }, a));
-        let (middle, wide) = ((inner + outer) / 2.0, outer - inner);
-        for (a, way) in [(span[0], -1.0), (span[1], 1.0)] {
-            // 앞마당에 이어진 끝에는 끊긴 자리가 없다.
-            if a > -2.0 && a < 180.0 {
-                let turn = Quat::from_rotation_y(a.to_radians()) * Quat::from_rotation_y(if way > 0.0 { PI } else { 0.0 });
-                stone(out, TierBreak, round(middle, a, top), turn, Vec3::new(wide / 5.8, 1.0, 1.0));
-            }
-        }
-        // 물길이 지나지 않는 데에만 기둥을 받친다. 나머지는 부서진 밑이 허공에 드러난다.
-        let mut last = f32::MIN;
-        for k in 0..=((span[1] - span[0]) / 4.0) as u32 {
-            let a = span[0] + 4.0 + k as f32 * 4.0;
-            let foot = round(middle, a, top - 1.2);
-            let clear = paths.iter().all(|p| p.y > top || (*p - foot).xz().length() > 3.4) && TIERS.iter().all(|&([near, far], y, [from, to])| y >= top || !(near - 1.0..far + 1.0).contains(&middle) || !(from - 3.0..to + 3.0).contains(&a));
-            // C단의 밑은 화면이 지나는 데라 비워 둔다.
-            if clear && n != 3 && a < span[1] - 3.0 && a - last >= 16.0 {
-                stone(out, TierPier, foot, Quat::from_rotation_y(a.to_radians()), Vec3::new(1.0, (top - 1.2 - STAGE) / 18.0, 1.0));
-                last = a;
-            }
-        }
-    }
-    for (n, [a, _]) in wedges(SEATS).enumerate() {
-        slice(out, if n % 3 == 1 { SeatStair } else { SeatBroken }, PROUD, a);
-        slice(out, [BayTorn, BayHigh, BayHigh, BayLow, BayTorn, BayHigh, BayHigh, BayHigh, BayTorn, BayLow, BayHigh, BayTorn][n % 12], 0.0, a);
-    }
-    stone(out, PropStump, STUMP.0, Quat::IDENTITY, Vec3::ONE);
-    stone(out, Orchestra, BOWL_AXIS.with_y(STAGE), Quat::IDENTITY, Vec3::splat(1.25));
-
-    // 나가는 벽. 폭 4.4m의 칸이 문의 양옆에 선다.
-    let turn = Quat::from_rotation_y(FRAC_PI_2);
-    let count = ((-4.0 - HALL) / 4.4).round() as u32;
-    let wide = (-4.0 - HALL) / count as f32;
-    (0..count).for_each(|n| stone(out, ScreenBay, Vec3::new(EXIT, 0.0, HALL + (n as f32 + 0.5) * wide), turn, Vec3::new(wide / 4.4, 1.0, 1.0)));
-    stone(out, ScreenBay, Vec3::new(EXIT, 0.0, 6.0), turn, Vec3::new(4.0 / 4.4, 1.0, 1.0));
-    stone(out, ScreenPortal, Vec3::new(EXIT, 0.0, 0.0), turn, Vec3::ONE);
-
-    for c in &floor.currents {
-        let (at, turn) = maw(c);
-        stone(out, StoneBeast, at, turn, Vec3::ONE);
-        // 회오리를 세울 자리는 바람이 새어 오르는 쇠살 덮인 구멍이고, 내려앉을 자리에는 바람 고리를 새겼다.
-        if let Some(at) = c.lift {
-            stone(out, WellHead, at - Vec3::Y * 0.02, Quat::IDENTITY, Vec3::new(1.0, 0.3, 1.0));
-        }
-    }
-    for s in level.switches.iter().filter(|s| s.kind == SwitchKind::Landing) {
-        stone(out, WindRing, s.pos, Quat::from_rotation_y(0.5), Vec3::ONE);
-    }
-}
-
-/// 움직이는 것: 떠올라 이어지는 단, 물길, 바람 고리의 빛.
-pub fn alive(out: &mut Vec<Instance>, world: &World, floor: &Floor, time: f32, t: f32) {
-    for g in world.level.gates.iter().filter(|g| g.group == DELIVERED) {
-        let b = &world.level.blocks[g.block];
-        if b.look == Look::Stage {
-            let off = b.center - BOWL_AXIS;
-            slice(out, TierA, b.center.y + b.half.y + PROUD, (-off.z).atan2(off.x).to_degrees());
-        }
-    }
-    winds(out, world, floor, None, time, t);
 }
 
 /// 물길들과 탄 사람들. `room`이 있으면 그 방의 물길만 그린다.

@@ -583,7 +583,7 @@ pub(crate) fn level() -> Level {
     let wake = CAMPS[0] + Vec3::Y * RADIUS;
     let play = walk.pose(wake, Vec3::X);
     let floor = l.floor_mut();
-    floor.doors = [(Place::Roof, OUT), (Place::Belfry, UPPER), (Place::Glass, THIRD), (Place::Keep, FOURTH), (Place::Steeple, LAST[1])].map(|(to, [a, y])| Door { to, pos: spot(16.1, a, y), hidden: None }).into();
+    floor.doors = [(Place::Roof, OUT), (Place::Belfry, UPPER), (Place::Glass, THIRD), (Place::Keep, FOURTH), (Place::Steeple, LAST[1])].map(|(to, [a, y])| Door { to, pos: spot(16.1, a, y) }).into();
     // 흙 대롱은 그렝이를 이긴 뒤에 나온다(`stand`).
     floor.goods = (0..WARES.len() - 1).map(good).collect();
     // 다시 시작하는 사람은 이정표에서 (1.4, 1.0) 떨어져 선다.
@@ -777,7 +777,7 @@ pub(crate) fn step(w: &mut World) {
     abreast(w, wide);
     let shut = spot(WALL, LAST[0][0], LAST[0][1] + 1.5);
     if w.readied() && w.level.floor_mut().doors.iter().all(|d| d.to != Place::Summit) {
-        w.level.floor_mut().doors.push(Door { to: Place::Summit, pos: spot(16.1, LAST[0][0], LAST[0][1]), hidden: None });
+        w.level.floor_mut().doors.push(Door { to: Place::Summit, pos: spot(16.1, LAST[0][0], LAST[0][1]) });
     }
     if w.level.floor_mut().well.swung == Some(tick) {
         w.notify(Event::Cue(UNLATCH), shut);
@@ -1215,7 +1215,7 @@ mod tests {
             if won {
                 w.finished = Some(0);
                 w.party.cleared.push(Place::Roof);
-                let mut again = World::new(Level::of(Place::Garden));
+                let mut again = World::new(Level::of(Place::Roof));
                 assert!(again.restore(&w.save()) && again.place() == Place::Well);
             } else {
                 assert!(w.can_go_home());
@@ -1242,11 +1242,11 @@ mod tests {
                 w.party.cleared.push(Place::Glass);
                 w.finished = Some(0);
             }
-            let mut again = World::new(Level::of(Place::Garden));
+            let mut again = World::new(Level::of(Place::Roof));
             assert!(again.restore(&w.save()) && again.place() == if won { Place::Well } else { Place::Glass });
             // 이긴 뒤에는 그 자리에서, 도중에 나올 때는 이어 한 놀이에서 돌아온다.
             if won {
-                again = std::mem::replace(&mut w, World::new(Level::of(Place::Garden)));
+                again = std::mem::replace(&mut w, World::new(Level::of(Place::Roof)));
             } else {
                 again.story = false;
                 again.join(0);
@@ -1264,7 +1264,7 @@ mod tests {
         for i in 0..2 {
             let again = |w: &World| {
                 let text = serde_json::to_string(&w.save()).unwrap();
-                let mut n = World::new(Level::of(Place::Garden));
+                let mut n = World::new(Level::of(Place::Roof));
                 assert!(n.restore(&serde_json::from_str(&text).unwrap()));
                 n.story = false;
                 n.join(i);
@@ -1325,7 +1325,7 @@ mod tests {
         for (i, old) in [(0, None), (1, None), (0, Some(4)), (1, Some(1))] {
             let again = |w: &World| {
                 let text = serde_json::to_string(&w.save()).unwrap();
-                let mut n = World::new(Level::of(Place::Garden));
+                let mut n = World::new(Level::of(Place::Roof));
                 assert!(n.restore(&serde_json::from_str(&text).unwrap()));
                 n.story = true;
                 n.join(i);
@@ -1725,7 +1725,7 @@ mod tests {
             if won {
                 w.party.cleared.push(Place::Belfry);
                 w.finished = Some(0);
-                let mut again = World::new(Level::of(Place::Garden));
+                let mut again = World::new(Level::of(Place::Roof));
                 assert!(again.restore(&w.save()) && again.place() == Place::Well);
                 again.join(0);
                 assert!((at(&again, 0).y - RADIUS - HOME[1]).abs() < 0.1);
@@ -1734,7 +1734,7 @@ mod tests {
                 // 1층을 다시 이기고 저장하면 2층이 아니라 1층에서 돌아온 자리다.
                 let mut roof = World::new(Level::of(Place::Roof));
                 (roof.party.cleared, roof.finished) = (LEAVES[..2].to_vec(), Some(0));
-                let mut again = World::new(Level::of(Place::Garden));
+                let mut again = World::new(Level::of(Place::Roof));
                 assert!(again.restore(&roof.save()));
                 again.join(0);
                 assert!((at(&again, 0).y - RADIUS - BACK[1]).abs() < 0.1);
@@ -1985,13 +1985,13 @@ mod tests {
         roof.join(0);
         roof.party.cleared.push(Place::Roof);
         let mut left = roof;
-        left.level.floor_mut().boss = Level::of(Place::Garden).floor_mut().boss.clone();
+        left.level.floor_mut().boss = crate::garden::nest::level().floor_mut().boss.clone();
         left.level.floor_mut().boss.as_mut().unwrap().hp = 0.0;
         left.go(crate::shop::Way::Floor(Place::Well), Vec3::INFINITY, Vec3::Z);
         let mut done = World::new(Level::of(Place::Roof));
         done.party.cleared.push(Place::Roof);
         done.finished = Some(0);
-        let mut again = World::new(Level::of(Place::Garden));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&done.save()));
         again.join(0);
         for (n, mut w) in [left, again].into_iter().enumerate() {
@@ -2150,7 +2150,13 @@ mod tests {
                 (0..20).for_each(|_| w.step([Input::IDLE; 2]));
                 let p = w.players[i].as_ref().unwrap().pos;
                 let floor = w.level.floor.as_ref().unwrap();
-                assert!(floor.offer(p, &w.party).is_some_and(|g| g.ware == ware && floor.price(g, &w.party) == price), "{ware:?} {} {:?}", p - AXIS, floor.offer(p, &w.party));
+                assert!(floor.offer(p, &w.party).is_some_and(|g| g.ware == ware && g.price == price), "{ware:?} {} {:?}", p - AXIS, floor.offer(p, &w.party));
+                // 한 닢이라도 모자라면 팔지 않는다.
+                w.party.purse = price - 1;
+                w.step([Input { special: true, ..Input::IDLE }; 2]);
+                assert!(w.party.purse == price - 1 && w.heroes.each_ref().map(|h| h.points) == points, "{ware:?}");
+                w.party.purse = purse;
+                w.step([Input::IDLE; 2]);
                 w.step([Input { special: true, ..Input::IDLE }; 2]);
                 assert!(w.party.purse == purse - price && w.party.has(ware) == (ware != Ware::Cake), "{ware:?}");
                 assert!(ware != Ware::Cake || w.heroes.each_ref().map(|h| h.points) == points.map(|p| p + 1));

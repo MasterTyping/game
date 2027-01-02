@@ -3,13 +3,13 @@
 use serde::{Deserialize, Serialize};
 
 use crate::castle::Place;
-use crate::{chat, clock, crystal, glass, heart, keep, rooms, steeple, summit, tale, throne};
+use crate::{chat, clock, crystal, glass, heart, keep, steeple, summit, tale, throne};
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Speaker {
     One,
     Two,
-    /// 안뜰 상점의 두더지 모리.
+    /// 안뜰의 두더지 모리.
     Keeper,
     /// 원소 도둑.
     Shadow,
@@ -17,8 +17,6 @@ pub enum Speaker {
     Princess,
     /// 그 층의 보스.
     Boss(Place),
-    /// 그 층에서 가게를 여는, 모리의 동기. 정원에는 바람 장수 달래가 있다.
-    Peddler(Place),
     /// 두 사람을 깨운, 품삯을 셈하는 사람.
     Seogi,
     /// 문지기. 이름은 4층에서 밝힌다.
@@ -62,8 +60,6 @@ pub enum Scene {
     Start,
     /// 흙의 원소를 주웠다. 원소의 옷과 고리를 알려 준다.
     Earth,
-    /// 예전 저장 파일에만 남아 있다. 정원의 가게를 모리가 보던 때의 인사다.
-    Shop,
     Key,
     Exit,
     /// 층에 처음 들어섰다.
@@ -71,17 +67,10 @@ pub enum Scene {
     Boss(Place),
     /// 보스를 이겼다.
     Won(Place),
-    Ending,
     /// 말을 걸어서 들은 이야기와 그 번호.
     Chat(Speaker, usize),
     /// 안뜰에 놀러 온 보스가 바라던 원소를 불어 줬다.
     Favor(Place),
-    /// 그 층의 가게 주인을 처음 만났다.
-    Meet(Place),
-    /// 가게의 놀이에 답했다. 달래의 번호는 `shop::Gale`의 차례이고, 그다음은 맞혔지만 가져갈 물건이 없을 때다. 모리는 두 할, 네 할, 낮은 수이고, 한결은 얕은 값, 깊은 값, 닫힌 덧문이다.
-    Deal(Place, usize),
-    /// 그 층의 보스를 이긴 뒤에야 가게 주인을 처음 만났다.
-    Late(Place),
     /// 새 층의 길에서 눈에 띈 것과 그 번호.
     Sight(Place, usize),
     /// 옛 성의 지하실에서 듣는 이야기의 토막. 이름과 등의 주인을 이것으로 되살린다(`World::named`, `World::swapped`).
@@ -171,7 +160,6 @@ impl Scene {
                     say(One, "무기 바꾸기를 누르고 있으면 고리가 열린다. 그대로 좌우로 움직여 고르자."),
                 ]
             },
-            Scene::Shop => &[],
             Scene::Key => const {
                 &[
                     smile(One, "반쪽 둘이 맞물려 열쇠가 되었구나. 이것으로 위로 가는 문을 열 수 있겠다."),
@@ -228,7 +216,6 @@ impl Scene {
                 Place::Crystal => crystal::ENTER,
                 Place::Heart => heart::ENTER,
                 Place::Throne => throne::ENTER,
-                Place::Rooms => rooms::ENTER,
                 Place::Roof => tale::ENTER,
                 Place::Glass => glass::tale::ENTER,
                 Place::Keep => keep::tale::ENTER,
@@ -260,12 +247,8 @@ impl Scene {
                 Place::Steeple => steeple::tale::WON,
                 _ => &[],
             },
-            Scene::Ending => throne::ENDING,
             Scene::Chat(who, n) => chat::chats(who)[n].lines,
             Scene::Favor(place) => chat::favor(place),
-            Scene::Meet(place) => chat::meet(place),
-            Scene::Deal(place, n) => chat::deal(place, n),
-            Scene::Late(place) => chat::late(place),
             Scene::Sight(Place::Belfry, _) => tale::BEDS,
             Scene::Sight(Place::Glass, n) => glass::tale::SIGHTS[n],
             Scene::Sight(Place::Keep, n) => keep::tale::SIGHTS[n],
@@ -424,26 +407,48 @@ impl Talk {
 mod tests {
     use super::*;
 
+    /// 새 층의 이야기 모두.
     #[test]
     fn every_scene_ends_and_nobody_absent_speaks() {
-        let floors = crate::castle::PLACES.into_iter().flat_map(|p| [Scene::Enter(p), Scene::Boss(p), Scene::Won(p)]);
-        let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Shop, Scene::Key, Scene::Exit, Scene::Ending]);
-        let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess, Speaker::Peddler(Place::Garden), Speaker::Peddler(Place::Clock), Speaker::Peddler(Place::Crystal), Speaker::Peddler(Place::Heart), Speaker::Peddler(Place::Throne), Speaker::Greng, Speaker::Gatekeeper]);
+        let floors = crate::castle::FLOORS.into_iter().flat_map(|p| [Scene::Enter(p), Scene::Boss(p), Scene::Won(p)]);
+        let folks = crate::castle::FLOORS.map(Speaker::Boss).into_iter().chain([Speaker::Greng, Speaker::Gatekeeper, Speaker::Seogi, Speaker::Byeotnwi]);
         let chats = folks.flat_map(|who| (0..chat::chats(who).len()).map(move |n| Scene::Chat(who, n)));
-        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor)).chain([Scene::Meet(Place::Garden), Scene::Late(Place::Garden)]).chain((0..5).map(|n| Scene::Deal(Place::Garden, n))).chain([Scene::Meet(Place::Hub), Scene::Meet(Place::Clock), Scene::Late(Place::Clock)]).chain((0..3).flat_map(|n| [Scene::Deal(Place::Hub, n), Scene::Deal(Place::Clock, n)])).chain([Place::Crystal, Place::Heart].into_iter().flat_map(|p| [Scene::Meet(p), Scene::Late(p)].into_iter().chain((0..6).map(move |n| Scene::Deal(p, n))))).chain([Scene::Meet(Place::Throne), Scene::Late(Place::Throne)]).chain((0..12).map(|n| Scene::Deal(Place::Throne, n)));
+        let guest = (chat::GUEST..chat::chats(Speaker::Boss(Place::Crystal)).len()).map(|n| Scene::Chat(Speaker::Boss(Place::Crystal), n));
+        let sights = [(Place::Roof, tale::SIGHTS.len()), (Place::Belfry, 1), (Place::Glass, glass::tale::SIGHTS.len()), (Place::Keep, keep::tale::SIGHTS.len()), (Place::Steeple, steeple::tale::SIGHTS.len()), (Place::Summit, summit::tale::SIGHTS.len())];
+        let sights = sights.into_iter().flat_map(|(p, many)| (0..many).map(move |n| Scene::Sight(p, n)));
+        read(floors.chain(chats).chain(guest).chain(sights).chain((0..6).map(Scene::Cellar)).chain([Scene::Supper]).chain((0..3).map(Scene::Ask)));
+    }
+
+    /// 옛 층의 이야기. 그 글과 함께 지운다.
+    #[test]
+    fn every_old_scene_ends_and_nobody_absent_speaks() {
+        let floors = crate::castle::PLACES.into_iter().flat_map(|p| [Scene::Enter(p), Scene::Boss(p), Scene::Won(p)]);
+        let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Key, Scene::Exit]);
+        let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess, Speaker::Greng, Speaker::Gatekeeper]);
+        let chats = folks.flat_map(|who| (0..chat::chats(who).len()).map(move |n| Scene::Chat(who, n)));
+        let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor));
+        read(scenes);
+    }
+
+    /// 끝까지 넘긴다.
+    fn read(scenes: impl Iterator<Item = Scene>) {
         for scene in scenes.filter(|&s| Talk::any(s, true)) {
             // 대화 상자에는 세 줄까지 들어간다.
             assert!(scene.lines().iter().all(|l| l.text.chars().count() <= 70), "{scene:?}");
             for solo in [false, true] {
                 let mut talk = Talk::new(scene, solo);
                 let mut presses = 1;
-                assert!(talk.line().who != Speaker::Two || !solo);
-                while talk.advance() {
-                    assert!(talk.line().who != Speaker::Two || !solo);
+                // 새 층에서는 없는 짝도 등의 그림자로 말한다.
+                let absent = solo && !scene.both();
+                assert!(talk.line().who != Speaker::Two || !absent);
+                // 말이 끝난 뒤의 침묵은 누르지 않아도 지나간다.
+                while talk.advance() && !talk.over() {
+                    assert!(talk.line().who != Speaker::Two || !absent);
                     presses += 1;
                 }
+                assert!(talk.over());
                 // 대사마다 한 번은 글자를 채우고 한 번은 넘긴다.
-                assert_eq!(presses, talk.spoken().count() * 2);
+                assert_eq!(presses, talk.spoken().count() * 2, "{scene:?} {solo}");
             }
         }
     }

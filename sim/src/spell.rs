@@ -892,7 +892,10 @@ mod tests {
     const ALL: [Skill; 4] = [Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire];
 
     fn world(pits: &[[f32; 2]], players: usize, elements: [Element; 2]) -> World {
-        let mut w = World::new(Level::shell(Place::Rooms, &[-10.0, 90.0], pits, 88.0));
+        let mut l = Level::shell(Place::Roof, &[-10.0, 90.0], pits, 88.0);
+        l.floor_mut().tall = true;
+        l.casting(0);
+        let mut w = World::new(l);
         w.drain = false;
         w.party.skills = ALL.into();
         for i in 0..players {
@@ -955,8 +958,14 @@ mod tests {
     #[test]
     fn changing_element_holds_the_body_still() {
         let all = Input { stick: Vec2::Y, jump: true, attack: true, dash: true, spell: true, pick: Some(Element::Water), ..Input::IDLE };
-        let start = |ticks| {
+        // 원소의 옷은 옛 층에서만 갈아입는다.
+        let dressed = || {
             let mut w = world(&[], 1, [Element::Wind; 2]);
+            w.level.floor_mut().place = Place::Garden;
+            w
+        };
+        let start = |ticks| {
+            let mut w = dressed();
             run(&mut w, 30, [Input::IDLE; 2]);
             run(&mut w, 1, [Input { stick: Vec2::Y, jump: ticks > 0, pick: Some(Element::Fire), ..Input::IDLE }, Input::IDLE]);
             w
@@ -980,7 +989,7 @@ mod tests {
         assert_eq!(w.players[0].as_ref().unwrap().morph, 0);
 
         // 돌진하다가 바꿔도 그 자리에 선다.
-        let mut w = world(&[], 1, [Element::Wind; 2]);
+        let mut w = dressed();
         w.party.learn(Skill::Dash);
         run(&mut w, 30, [Input::IDLE; 2]);
         run(&mut w, 1, [Input { stick: Vec2::Y, dash: true, ..Input::IDLE }, Input::IDLE]);
@@ -998,8 +1007,8 @@ mod tests {
     }
 
     #[test]
-    fn old_floors_ignore_spells() {
-        let mut w = World::new(Level::of(Place::Clock));
+    fn rooms_without_casting_ignore_spells() {
+        let mut w = World::new(Level::of(Place::Belfry));
         w.party.skills = ALL.into();
         w.join(0);
         run(&mut w, 30, [Input::IDLE; 2]);
@@ -1010,7 +1019,7 @@ mod tests {
     /// 층이 켠 방에서만 스킬이 듣고, 층의 장치가 시계를 쥔 기계는 얼리기의 표적이 되지 않는다.
     #[test]
     fn a_floor_chooses_its_casting_rooms_and_its_driven_machines() {
-        let mut l = Level::of(Place::Clock);
+        let mut l = Level::of(Place::Belfry);
         l.casting(1);
         let [west, _] = l.floor_mut().span(1);
         let mut w = World::new(l);
@@ -1204,14 +1213,14 @@ mod tests {
     #[test]
     fn water_fills_a_basin_and_the_pool_freezes_into_floor() {
         let mut w = world(&[[4.0, 12.0]], 2, [Element::Water; 2]);
-        w.level.switches.push(crate::level::Switch { kind: SwitchKind::Basin, ..bell(3, Vec3::new(8.0, 1.5, 0.0), Some(600)) });
-        w.level.pool(Vec3::new(8.0, 0.0, 0.0), Vec2::new(8.0, 14.0), 2.0, Some(3));
+        w.level.switches.push(crate::level::Switch { kind: SwitchKind::Basin, ..bell(33, Vec3::new(8.0, 1.5, 0.0), Some(600)) });
+        w.level.pool(Vec3::new(8.0, 0.0, 0.0), Vec2::new(8.0, 14.0), 2.0, Some(33));
         put(&mut w, 0, Vec3::new(1.0, 0.0, 0.0));
         put(&mut w, 1, Vec3::new(1.0, 0.0, 3.0));
         cast(&mut w, 1);
         assert!(!w.level.floor.as_ref().unwrap().pools[0].frozen(w.tick), "마른 웅덩이가 얼었다");
         run(&mut w, 100, [SPELL, Input::IDLE]);
-        assert!(w.level.group_on(3, w.tick), "{}", w.level.switches[0].fill);
+        assert!(w.level.group_on(33, w.tick), "{}", w.level.switches[0].fill);
         run(&mut w, 100, [Input::IDLE; 2]);
         cast(&mut w, 1);
         run(&mut w, 110, [EAST; 2]);
@@ -1294,14 +1303,17 @@ mod tests {
 
     #[test]
     fn broken_walls_and_the_chosen_element_are_kept() {
-        let mut w = World::new(Level::of(Place::Garden));
+        let mut w = World::new(Level::of(Place::Keep));
+        Place::Keep.before().iter().for_each(|&p| w.party.clear(p));
         w.party.skills = ALL.into();
         w.join(0);
         w.heroes[0].element = Element::Fire;
         let saved = w.save();
-        let mut again = World::new(Level::of(Place::Garden));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&saved));
         again.join(0);
+        // 층이 한 원소만 쓰게 해도 고른 것은 잊지 않는다.
+        again.level.floor_mut().only = None;
         assert_eq!(again.spell(0), Some(Spell::Oil));
     }
 }

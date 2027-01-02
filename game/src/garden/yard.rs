@@ -5,7 +5,6 @@ use std::sync::LazyLock;
 
 use glam::{Quat, Vec3};
 use sim::World;
-use sim::castle::Place;
 use sim::current::Current;
 use sim::garden::yard::{BASIN, DOORS, MOUNDS, TERRACE, terrace};
 use sim::garden::{MAZE, MEADOW, MILL, TREE};
@@ -108,7 +107,7 @@ fn horseshoe(out: &mut Vec<Instance>, at: f32) {
 
 /// 문 너머의 방을 끝낼 때마다 그 문 위에서 바람 한 줄기가 불어 마른 분수로 모이고, 다섯이 모이면 성벽의 문으로 솟는다. 그 전에는 마른 물길이 옅게 비친다.
 pub fn winds(out: &mut Vec<Instance>, world: &World, time: f32) {
-    static LINES: LazyLock<[Current; 6]> = LazyLock::new(|| {
+    static LINES: LazyLock<[Current; 5]> = LazyLock::new(|| {
         let mid = BASIN.0;
         let from = |door: Vec3, n: f32| {
             let start = door + Vec3::new(0.0, 6.6, 1.6);
@@ -118,17 +117,17 @@ pub fn winds(out: &mut Vec<Instance>, world: &World, time: f32) {
         };
         let gate = DOORS[8];
         [
-            from(Vec3::new(31.0, 0.0, -1.0), 2.6), from(DOORS[0], 0.6), from(DOORS[2], 0.0), from(DOORS[4], 3.1), from(DOORS[6], 2.1),
+            from(DOORS[0], 0.6), from(DOORS[2], 0.0), from(DOORS[4], 3.1), from(DOORS[6], 2.1),
             vec![mid + Vec3::Y * 1.6, mid + Vec3::new(0.8, 6.0, 0.0), mid + Vec3::new(6.0, 11.0, -2.0), Vec3::new(64.0, 11.5, 6.0), gate + Vec3::new(-2.0, 7.0, 3.6), gate + Vec3::new(0.0, 2.6, 1.2)],
         ].map(|points| Current::new(&[&points]))
     });
-    let done = [world.party.cleared.contains(&Place::Rooms), on(world, TREE), on(world, MEADOW), on(world, MAZE), on(world, MILL)];
-    // 다섯이 모이는 물터에 사람이 들면 바람이 옅어져 몸이 묻히지 않는다.
+    let done = [on(world, TREE), on(world, MEADOW), on(world, MAZE), on(world, MILL)];
+    // 넷이 모이는 물터에 사람이 들면 바람이 옅어져 몸이 묻히지 않는다.
     let inside = world.players.iter().flatten().any(|p| (p.pos - BASIN.0).with_y(0.0).length() < 11.0);
     let strength = if inside { 0.26 } else { 0.5 };
     for (n, line) in LINES.iter().enumerate() {
         let blows = done.get(n).copied().unwrap_or_else(|| done.iter().all(|d| *d));
-        if blows || n < 5 {
+        if blows || n < 4 {
             let mut line = line.clone();
             line.flow = if blows { 1.0 } else { 0.0 };
             stream(out, &line, 300 + n as u32, time, if blows { strength } else { 0.35 }, &[]);

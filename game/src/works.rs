@@ -10,7 +10,7 @@ use sim::castle::Place;
 use crate::render::Instance;
 use crate::shapes::Shape;
 use crate::sound::Note;
-use crate::{belfry, clock, crystal, garden, glass, heart, hub, keep, roof, shops, steeple, summit, throne, well};
+use crate::{belfry, clock, crystal, garden, glass, heart, hub, keep, roof, steeple, summit, throne, well};
 
 pub struct Works {
     /// 새 GLB 파일마다 `(파일, 모형들)`. 모형의 차례는 `Shape`의 제 칸에 적은 차례와 같아야 한다.
@@ -32,25 +32,24 @@ pub struct Works {
 }
 
 /// 차례는 `Shape`의 칸과 같다.
-pub static LANES: [Works; 14] = [garden::works::WORKS, clock::works::WORKS, crystal::works::WORKS, heart::works::WORKS, throne::works::WORKS, hub::works::WORKS, shops::works::WORKS, roof::WORKS, well::WORKS, belfry::WORKS, glass::WORKS, keep::WORKS, steeple::WORKS, summit::WORKS];
+pub static LANES: [Works; 13] = [garden::works::WORKS, clock::works::WORKS, crystal::works::WORKS, heart::works::WORKS, throne::works::WORKS, hub::works::WORKS, roof::WORKS, well::WORKS, belfry::WORKS, glass::WORKS, keep::WORKS, steeple::WORKS, summit::WORKS];
 
-/// `LANES`에서 이 층의 차례. 극장이 있는 층계는 정원의 것이다.
+/// `LANES`에서 이 층의 차례.
 pub fn lane(place: Place) -> usize {
     match place {
-        Place::Garden | Place::Rooms => 0,
+        Place::Garden => 0,
         Place::Clock => 1,
         Place::Crystal => 2,
         Place::Heart => 3,
         Place::Throne => 4,
         Place::Hub => 5,
-        Place::Shop => 6,
-        Place::Roof => 7,
-        Place::Well => 8,
-        Place::Belfry => 9,
-        Place::Glass => 10,
-        Place::Keep => 11,
-        Place::Steeple => 12,
-        Place::Summit => 13,
+        Place::Roof => 6,
+        Place::Well => 7,
+        Place::Belfry => 8,
+        Place::Glass => 9,
+        Place::Keep => 10,
+        Place::Steeple => 11,
+        Place::Summit => 12,
     }
 }
 

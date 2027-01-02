@@ -1,8 +1,7 @@
 //! 성의 심장의 장식과 원소 도둑, 아리 공주. 바닥이 꺼진 옛 홀이라 벽 너머가 아니라 발밑이 비어 있다.
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Quat, Vec3};
 use sim::boss::{Boss, Prop};
-use sim::camera::Pose;
 use sim::arena::Stage as Ground;
 use sim::castle::{DOOR_HEIGHT, Place};
 use sim::heart::isles::CENTER;
@@ -14,7 +13,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::dressing::{gothic, heart as relics};
 use crate::fx::{Bulk, Style};
-use crate::models::{Rig, Theme, WHITE, hex, instance, random};
+use crate::models::{Rig, Theme, hex, instance, random};
 use crate::rooms::dress;
 use crate::{ari, forms, fx, models};
 use crate::puppet::{Stage, Troupe};
@@ -91,10 +90,6 @@ const fn globe(x: f32, y: f32, z: f32, size: f32) -> (Vec3, f32) {
 /// 섬들의 한가운데에 뜬 커다란 유리구슬. 아리 공주가 갇혀 있다.
 const CORE: Vec3 = Vec3::new(CENTER.x, 6.0, CENTER.z);
 const ELEMENTS: [Element; 4] = [Element::Earth, Element::Wind, Element::Fire, Element::Water];
-/// 엔딩에서 공주와 꼬마 구름이 서는 자리와 보는 눈. 왕관 지붕의 북쪽 끝이다.
-const STEP: Vec3 = Vec3::new(sim::throne::spire::CENTER.x, sim::throne::spire::ROOF, sim::throne::spire::CENTER.z - 20.0);
-const FREED: Vec3 = Vec3::new(STEP.x + 1.2, STEP.y, STEP.z);
-const FRIEND: Vec3 = Vec3::new(STEP.x - 1.0, STEP.y + 1.2, STEP.z - 0.2);
 
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {
     dress(out, level, &THEME);
@@ -249,45 +244,6 @@ pub fn alive(s: &mut Stage, troupe: &Troupe, time: f32, beaten: bool, free: bool
     for (at, size) in GLOBES.iter().copied().chain((!free).then_some((CORE, 7.6))) {
         out.push(instance(Globe, at, Quat::IDENTITY, Vec3::splat(size), hex(0xb9d8ff).extend(0.14), BUBBLE));
     }
-}
-
-/// 구한 뒤의 눈과 바라보는 곳. 대화 상자 위로 둘의 얼굴이 보이게 낮은 곳을 본다.
-pub const ENDING_VIEW: Pose = Pose::new(Vec3::new(STEP.x, STEP.y + 2.1, STEP.z + 7.7), Vec3::new(STEP.x, STEP.y + 0.4, STEP.z));
-
-/// 맑게 갠 하늘 앞의 공주와 꼬마 구름. `glad`가 아니면 둘 다 웃음을 거두고 손을 모은다.
-pub fn ending(s: &mut Stage, troupe: &Troupe, time: f32, glad: bool) {
-    let mut rig = Rig { material: GLOW, ..Rig::new(s.out, FREED + Vec3::Z * 7.5, Quat::IDENTITY) };
-    // 폭풍을 가리는 새벽하늘. 위로 갈수록 푸르다.
-    let mut low = -30.0;
-    for (high, color) in [(0.0, 0xffe3c2), (3.0, 0xffd6c4), (6.0, 0xf3d3e2), (9.0, 0xcfd8f6), (13.0, 0xa9d2f7), (40.0, 0x86c1f2)] {
-        rig.part(Box, [0.0, (low + high) / 2.0, -23.0], [120.0, high - low, 0.4], color);
-        low = high;
-    }
-    for i in 0..14 {
-        let x = -26.0 + ((i as f32 * 3.9 + time * 0.25) % 52.0);
-        let y = -2.5 + random(i + 9000) * 3.0 + if i % 3 == 0 { 7.0 } else { 0.0 };
-        let size = 3.5 + random(i + 9100) * 3.0;
-        rig.part(Ball, [x, y, -21.5], [size, size * 0.36, 1.2], WHITE);
-        rig.part(Ball, [x + size * 0.22, y + size * 0.12, -21.2], [size * 0.5, size * 0.4, 1.2], WHITE);
-    }
-    freed(s, troupe, FREED, time, glad);
-    friend(s, troupe, FRIEND, 0.6, time, glad);
-    lights(s.out, FREED + Vec3::Y * 2.7, 1.5, 0.22, time);
-}
-
-/// 풀려난 공주. `at`은 발밑이다.
-pub fn freed(s: &mut Stage, troupe: &Troupe, at: Vec3, time: f32, glad: bool) {
-    ari::princess(s, troupe, at, Quat::from_rotation_y(PI + 0.2), 0.545, time, if glad { ari::Guest::Glad } else { ari::Guest::Sorry });
-}
-
-/// 놀러 온 꼬마 구름. `at`은 몸 가운데다.
-pub fn friend(s: &mut Stage, troupe: &Troupe, at: Vec3, size: f32, time: f32, glad: bool) {
-    // 체력이 없는 보스는 눈물을 그치고 웃는다.
-    let b = Boss { awake: !glad, act: 20 + act::DRIFT, facing: Quat::from_rotation_y(PI + 0.4) * Vec3::NEG_Z, ..Boss::new(Place::Heart, at, 1.0, 0.0) };
-    let first = s.out.len();
-    troupe.still(s, &b, at + Vec3::Y * (time * 1.8).sin() * 0.1, time);
-    let small = Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(size)) * Mat4::from_translation(-at);
-    s.out[first..].iter_mut().for_each(|part| part.model = small * part.model);
 }
 
 /// 소용돌이치는 바람 줄기.

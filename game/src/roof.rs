@@ -114,7 +114,7 @@ const KIT: &[(Shape, &str)] = &[
 const AWAY: &[(Shape, &str)] = &[(VilHouseFar, "VilHouseFar"), (VilBarnFar, "VilBarnFar"), (VilCottageFar, "VilCottageFar"), (VilStableFar, "VilStableFar"), (VilTreeFar, "VilTreeFar"), (VilTreeBFar, "VilTreeBFar")];
 
 pub const WORKS: Works = Works {
-    kits: &[(include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/village_far.glb"), AWAY), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (include_bytes!("../assets/scans/ridge.glb"), ridge::PARTS), (include_bytes!("../assets/scans/title.glb"), crate::title::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
+    kits: &[(include_bytes!("../assets/arms.glb"), &crate::arms::KIT), (include_bytes!("../assets/scans/village.glb"), KIT), (include_bytes!("../assets/scans/village_far.glb"), AWAY), (include_bytes!("../assets/scans/yard.glb"), &[(VilYard, "VilYard")]), (include_bytes!("../assets/scans/gutter.glb"), gutter::PARTS), (include_bytes!("../assets/scans/loft.glb"), loft::PARTS), (include_bytes!("../assets/scans/flyer.glb"), flyer::PARTS), (include_bytes!("../assets/scans/ridge.glb"), ridge::PARTS), (include_bytes!("../assets/scans/title.glb"), crate::title::PARTS), (crate::shapes::NEOSAE, &[(NeosaeHead, "NeosaeHead"), (Neosae, "Neosae"), (NeosaeWings, "NeosaeWings"), (NeosaeNeedle, "NeosaeNeedle"), (NeosaeReel, "NeosaeReel")])],
     standing: &[],
     plain: &[],
     jutting: &[],

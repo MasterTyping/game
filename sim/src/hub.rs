@@ -11,7 +11,7 @@ use crate::camera::{FOLLOW, Pose, Shot, View, Way};
 use crate::castle::{Door, Floor, HEDGE, Place, Swap, Wind};
 use crate::level::{Hook, Level, Look};
 use crate::rooms::Bot;
-use crate::rpg::{Element, Ware};
+use crate::rpg::Element;
 use crate::{Input, World, chat};
 
 /// 마당의 서쪽과 동쪽 끝.
@@ -86,7 +86,7 @@ pub(crate) fn level() -> Level {
     }
 
     let mut coins = vec![];
-    // 벽차기: 가게 옆의 거친 굴뚝
+    // 벽차기: 서쪽 끝의 거친 굴뚝
     l.wall(v(10.0, 0.0, first), v(10.6, 10.0, -5.0), Look::Prop);
     l.wall(v(15.6, 3.0, first), v(16.0, 8.3, -5.0), Look::Prop);
     l.rough(10.8, 1.0, [0.0, 9.0], [first, -5.0]);
@@ -115,7 +115,7 @@ pub(crate) fn level() -> Level {
     l.both(v(56.0, PEAK - 0.5, back), v(60.6, 48.0, third + 0.5), View::fixed(v(60.0, 52.0, -29.0), v(57.0, 23.0, -5.0)));
     // 분수 남쪽의 의자들 뒤에서는 남쪽 벽에 등을 대고 의자 너머의 성 전체를 올려다본다.
     l.both(v(63.0, -1.0, 10.6), v(77.0, 5.0, 16.0), View::Fixed(Pose { lens: 64.0, ..Pose::new(v(70.0, 3.6, 25.4), v(70.0, 10.5, -14.0)) }));
-    // 가게 옆의 굴뚝은 두 벽 사이를 차고 오르므로 마주 본다.
+    // 서쪽 끝의 굴뚝은 두 벽 사이를 차고 오르므로 마주 본다.
     l.zone(v(9.0, -1.0, first), v(20.5, 16.5, -4.6), View::follow(Vec3::NEG_Z));
     // 성을 가운데 두고 돈다. 마당 끝에서는 성과 갈 길이 앞에 놓이고, 가운데에서는 문이 마주 보인다.
     let axis = Way::Round { axis: v(70.0, 0.0, -45.0), turn: 0.0 };
@@ -132,7 +132,7 @@ pub(crate) fn level() -> Level {
     // 빈 의자의 등 너머에서 시작해, 두 날개가 갈라져 오르는 성 전체로 물러난다. 끝은 처음 서는 사람의 눈길에 가깝다.
     l.floor_mut().reveals.push((0, View::glide([v(64.5, 2.4, 12.4), v(36.0, 10.0, 9.5)], [v(70.0, 3.0, -4.0), v(74.0, 11.0, -12.0)])));
 
-    let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4), hidden: None };
+    let door = |to, x, y, wall: f32| Door { to, pos: v(x, y, wall + 1.4) };
     let floor = l.floor_mut();
     *floor = Floor {
         doors: vec![
@@ -140,11 +140,9 @@ pub(crate) fn level() -> Level {
             door(Place::Clock, 8.0, TOWER, second),
             door(Place::Crystal, 132.0, TOWER, second),
             door(Place::Heart, 74.0, PEAK, back + 0.6),
-            door(Place::Shop, 24.0, 0.0, first),
             // 심장 문의 서쪽, 전망대와의 사이다.
             door(Place::Throne, 62.4, PEAK, back + 0.6),
         ],
-        wares: vec![(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)],
         winds: vec![Wind { pos: well, radius: 2.4, height: 16.0, group: None, on: true, anyone: false }],
         // 혼자면 날개가 없는 1P도 띄운다.
         swaps: vec![Swap::Wind(0, true)],
@@ -169,7 +167,7 @@ pub(crate) fn arrive(level: &mut Level, from: Place) {
 /// 아직 깨지 않은 층의 문으로 간다.
 pub(crate) fn bot(w: &World, i: usize) -> Input {
     let Some(floor) = &w.level.floor else { return Input::default() };
-    let next = floor.doors.iter().find(|d| d.to != Place::Shop && !w.party.cleared.contains(&d.to)).unwrap_or(&floor.doors[3]);
+    let next = floor.doors.iter().find(|d| !w.party.cleared.contains(&d.to)).unwrap_or(&floor.doors[3]);
     toward(w, i, next.pos)
 }
 
@@ -325,7 +323,7 @@ mod tests {
         let camps = Level::of(Place::Hub).floor.unwrap().camps.len();
         for camp in [None].into_iter().chain((0..camps).map(Some)) {
             print!("{players:?} {camp:?}:");
-            for to in FLOORS.into_iter().chain([Place::Shop]) {
+            for to in FLOORS {
                 let mut w = World::new(Level::of(Place::Hub));
                 assert_eq!(w.party.skills, Place::Garden.skills());
                 w.level.floor_mut().camp = camp;
@@ -426,7 +424,7 @@ mod tests {
                 assert!(n < 3 || far < 20.0, "{from:?} {far}");
                 // 어느 층을 다녀와도, 방금 깬 층을 다시 다녀와도 또 내려앉지 않는다.
                 for again in [Place::Garden, from] {
-                    w.open(again, None, false);
+                    w.enter(again);
                     w.enter(Place::Hub);
                     w.step([IDLE; 2]);
                     assert!(w.level.floor.as_ref().unwrap().hub.landing.is_none() && w.reveal.is_none(), "{again:?}");
@@ -447,9 +445,9 @@ mod tests {
     #[test]
     fn everyone_stands_clear_of_the_doors() {
         let mut l = Level::of(Place::Hub);
-        chat::gather(&mut l, &[Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal), Scene::Ending]);
+        chat::gather(&mut l, &[Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal)]);
         let f = l.floor.as_ref().unwrap();
-        assert_eq!(f.folks.len(), 6);
+        assert_eq!(f.folks.len(), 4);
         for (n, at) in f.folks.iter().map(|k| k.pos).chain(f.camps.iter().copied()).enumerate() {
             assert!(f.doors.iter().all(|d| d.pos.distance(at) > 4.0), "{n} {at}");
             assert!(l.ground_below(at + Vec3::Y * 0.5).is_some_and(|g| (g.dist - 0.5).abs() < 0.01), "{n} {at}");
@@ -464,8 +462,8 @@ mod tests {
         put(&mut w, 0, Vec3::new(17.8, 9.0, -6.5), Vec3::X);
         let left = coins(&w);
         assert!(left < 15 && w.party.purse == 15 - left as u32);
-        w.open(Place::Garden, None, false);
-        w.open(Place::Hub, None, false);
+        w.enter(Place::Garden);
+        w.enter(Place::Hub);
         assert_eq!(coins(&w), left);
         let mut again = World::new(Level::of(Place::Hub));
         assert!(again.restore(&w.save()));

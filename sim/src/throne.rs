@@ -6,10 +6,10 @@ use glam::{Quat, Vec3};
 
 use crate::arena::{Shape, Stage};
 use crate::boss::{Arena, Beat, Boss, HazardKind, PropKind, Touch};
-use crate::castle::{Door, Floor, Place};
+use crate::castle::{Floor, Place};
 use crate::level::Level;
 use crate::rooms::Bot;
-use crate::rpg::{Element, Ware};
+use crate::rpg::Element;
 use crate::{Input, World, clock, crystal, garden, heart};
 
 pub mod ferry;
@@ -20,7 +20,7 @@ pub mod steps;
 mod words;
 pub mod works;
 
-pub(crate) use words::{BOSS, ENDING, ENTER, WON};
+pub(crate) use words::{BOSS, ENTER, WON};
 
 /// 아리 공주의 동작. 그림도 이 번호를 본다. 모습(`Boss::form`)은 0 바람, 1 태엽, 2 수정, 3 무지개다.
 pub mod act {
@@ -86,8 +86,6 @@ pub(crate) fn level() -> Level {
     let floor = l.floor_mut();
     *floor = Floor {
         camps: vec![v(PORCH + 3.5, 0.0, 3.0), v(steps::LAST + 1.6, 0.0, 6.0), organ::DOOR + v(2.2, 0.0, 1.6), organ::CENTER + v(-1.2, organ::HEART, -6.6), organ::CENTER + v(-2.6, organ::CROWN, -2.4), listen::spot(-57.0, listen::UPPER, 0.0), listen::spot(57.0, listen::UPPER, 0.0), spire::DOOR + v(1.0, 0.0, 1.0)],
-        doors: vec![Door { to: Place::Shop, pos: v(PORCH + 3.0, 0.0, -6.4), hidden: None }],
-        wares: vec![(Ware::Basket, 15), (Ware::Lens, 5), (Ware::Boots, 10), (Ware::Cake, 30)],
         ..floor.clone()
     };
     l
@@ -458,14 +456,16 @@ mod tests {
     use crate::DT;
     use crate::boss::Layer;
     use crate::boss::tests::{arena, carry, follows_the_curve, footing, inside, leaves_a_way_out, spot, staged};
-    use crate::story::Scene;
+
+    /// 볕뉘의 무대가 놓인 가운데.
+    const HOME: Vec3 = crate::steeple::AXIS[crate::steeple::STAGE];
 
     fn ari(w: &mut World) -> &mut Boss {
         w.level.floor_mut().boss.as_mut().unwrap()
     }
 
     fn stage(form: usize, beat: (u32, u32), who: &[usize]) -> World {
-        staged(Place::Throne, [0, 3, 6, 8][form], beat, who)
+        staged(Place::Steeple, [0, 3, 6, 8][form], beat, who)
     }
 
     fn wait(w: &mut World, ticks: u32) {
@@ -505,14 +505,14 @@ mod tests {
                 w.level.floor_mut().hazards.clear();
             };
             for (side, speed) in [-2.6f32, -1.3, 0.0, 1.3, 2.6].into_iter().flat_map(|side| [0.3, 0.6, 1.0].map(|speed| (side, speed))) {
-                let mut w = staged(Place::Throne, phases.start, (act::DRIFT, 1), &[0]);
+                let mut w = staged(Place::Steeple, phases.start, (act::DRIFT, 1), &[0]);
                 for _ in 0..200 {
                     hold(&mut w);
                     w.step([Input::default(); 2]);
                 }
-                let at = spire::CENTER + from.lerp(to, 0.5) + way.cross(Vec3::Y) * side + Vec3::Y * 0.8;
+                let at = HOME + from.lerp(to, 0.5) + way.cross(Vec3::Y) * side + Vec3::Y * 0.8;
                 w.players[0].as_mut().unwrap().seat(at, way);
-                let past = |w: &World| (w.players[0].as_ref().unwrap().pos - spire::CENTER - to).dot(way) > 1.5;
+                let past = |w: &World| (w.players[0].as_ref().unwrap().pos - HOME - to).dot(way) > 1.5;
                 for _ in 0..600 {
                     hold(&mut w);
                     let c = &w.cameras[0];
@@ -523,15 +523,15 @@ mod tests {
                     }
                 }
                 let p = w.players[0].as_ref().unwrap();
-                assert!(past(&w) && p.active() && p.pos.y > spire::CENTER.y + to.y, "{from} 옆 {side} 빠르기 {speed}: {}", p.pos - spire::CENTER);
+                assert!(past(&w) && p.active() && p.pos.y > HOME.y + to.y, "{from} 옆 {side} 빠르기 {speed}: {}", p.pos - HOME);
             }
         }
     }
 
-    /// 앞 자리에 그대로 선 사람은 동료가 건너간 뒤 방울이 데려온다. 도둑의 섬도 같은 규칙이다.
+    /// 앞 자리에 그대로 선 사람은 동료가 건너간 뒤 방울이 데려온다. 밑둥의 자리들도 같은 규칙이다.
     #[test]
     fn whoever_stays_behind_is_carried_over() {
-        for (place, old) in [(Place::Throne, spire::CENTER + spire::COURT), (Place::Heart, heart::isles::CENTER + heart::isles::SHORE[0])] {
+        for (place, old) in [(Place::Steeple, HOME + spire::COURT), (Place::Keep, crate::keep::AXIS[crate::keep::FOOT] + heart::isles::SHORE[0])] {
             for who in [&[0, 1][..], &[1]] {
                 let mut w = staged(place, 3, (act::DRIFT, 1), who);
                 w.players[1].as_mut().unwrap().seat(old + Vec3::Y * 0.5, Vec3::X);
@@ -704,9 +704,9 @@ mod tests {
         panic!("이기지 못했다");
     }
 
-    /// 심장을 끝내면 옥좌로, 옥좌를 끝내면 엔딩을 보고 안뜰로 간다.
+    /// 심장을 끝내면 옥좌로, 옥좌를 끝내면 안뜰로 간다.
     #[test]
-    fn heart_leads_to_the_throne_and_the_throne_to_the_ending() {
+    fn heart_leads_to_the_throne_and_the_throne_to_the_hub() {
         for who in [&[0][..], &[0, 1]] {
             let mut w = arena(Place::Heart, 9, who);
             w.story = true;
@@ -728,7 +728,6 @@ mod tests {
                 w.step([w.bot(0), w.bot(1)]);
                 if last.last() != Some(&w.place()) {
                     last.push(w.place());
-                    assert_eq!(w.told.contains(&Scene::Ending), w.place() == Place::Hub, "{last:?}");
                 }
                 if w.place() == Place::Hub {
                     break;
@@ -739,7 +738,7 @@ mod tests {
         }
     }
 
-    /// 첫 문에서 엔딩까지를 한 여정으로, 아무 데도 건너뛰지 않고 지난다. 혼자든 둘이든, 도중에 나갔다 와도 같다. 싸움은 제 시험이 있어 바로 끝낸다.
+    /// 첫 문에서 마지막 문까지를 한 여정으로, 아무 데도 건너뛰지 않고 지난다. 혼자든 둘이든, 도중에 나갔다 와도 같다. 싸움은 제 시험이 있어 바로 끝낸다.
     #[test]
     fn the_stage_is_one_journey() {
         // 나갔다 오는 사람과 나가 있는 방이다. 나간 동안 남은 사람이 그 방을 혼자 넘는다.
@@ -771,7 +770,7 @@ mod tests {
             }
             println!("{who:?} {away:?} {:.0}초", w.tick as f32 / 60.0);
             assert_eq!(rooms, [0, 1, 2, SPIRE], "{who:?} {away:?}");
-            assert!(w.told.contains(&Scene::Ending) && still >= spire::HUSH, "{who:?} {away:?}");
+            assert!(still >= spire::HUSH, "{who:?} {away:?}");
         }
     }
 

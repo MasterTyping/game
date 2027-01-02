@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn sign_falls_within_reach_after_every_boss() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in [Place::Roof, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple] {
             // 아무것도 안 해도 박히고 가장 작은 상을 준다.
             let mut w = won(place, 1);
             w.step([Input::default(); 2]);
@@ -228,7 +228,7 @@ mod tests {
     /// 뛰면서 이겨도 사람 옆에 떨어지고, 출구에 서 있어도 상을 읽은 뒤에 층이 끝난다.
     #[test]
     fn sign_lands_beside_a_jumper_and_the_prize_is_read_first() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in [Place::Roof, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple] {
             let mut w = won(place, 1);
             let p = w.players[0].as_mut().unwrap();
             p.pos += Vec3::new(-6.0, 1.5, 0.0);
@@ -244,7 +244,8 @@ mod tests {
             (p.prev_pos, p.safe) = (p.pos, p.pos);
             let mut landed = None;
             while w.finished.is_none() {
-                w.step([Input::default(); 2]);
+                // 옛 성은 출구에 서는 대신 두레박을 타야 끝난다.
+                w.step([if place == Place::Keep { w.bot(0) } else { Input::default() }, Input::default()]);
                 landed = landed.or(w.level.floor.as_ref().unwrap().signed.then_some(w.tick));
                 assert!(w.tick < 60 * 30, "{place:?}");
             }
@@ -256,7 +257,7 @@ mod tests {
     #[test]
     fn every_hit_pops_the_sign() {
         for jump in 150..230 {
-            let mut w = won(Place::Garden, 1);
+            let mut w = won(Place::Roof, 1);
             w.step([Input::default(); 2]);
             let under = w.level.floor.as_ref().unwrap().sign.as_ref().unwrap();
             let spot = under.pos.with_y(under.foot + RADIUS);
@@ -271,27 +272,27 @@ mod tests {
 
     #[test]
     fn taking_turns_pays_more_and_time_runs_out() {
-        let mut w = won(Place::Garden, 2);
+        let mut w = won(Place::Roof, 2);
         let purse = w.party.purse;
         assert_eq!(play(&mut w, 3, [0, 1]).hits, 3);
         assert_eq!(w.party.purse, purse + 10 + 2);
         // 둘인데 한 사람만 치면 더 받지 않는다.
-        let mut w = won(Place::Garden, 2);
+        let mut w = won(Place::Roof, 2);
         let purse = w.party.purse;
         assert_eq!(play(&mut w, 3, [0; 2]).hits, 3);
         assert_eq!(w.party.purse, purse + 10);
-        let mut w = won(Place::Garden, 1);
+        let mut w = won(Place::Roof, 1);
         assert!(play(&mut w, u32::MAX, [0; 2]).ticks < LIMIT + 200);
     }
 
     /// 박히기 전에 끄면 한 번 더 떨어지고, 박힌 뒤에는 다시 떨어지지 않는다. 받은 점수를 써도 파일은 읽힌다.
     #[test]
     fn saving_keeps_the_prize_exactly_once() {
-        let mut w = won(Place::Garden, 1);
+        let mut w = won(Place::Roof, 1);
         // 레벨이 준 점수를 모두 쓴 것보다 하나 더 쓸 수 있다.
         w.heroes[0].stats[0] = 2;
         let load = |w: &World| {
-            let mut again = World::new(Level::of(Place::Garden));
+            let mut again = World::new(Level::of(Place::Roof));
             let text = serde_json::to_string(&w.save()).unwrap();
             assert!(again.restore(&serde_json::from_str(&text).unwrap()));
             again

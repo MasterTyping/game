@@ -3,7 +3,7 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-use crate::{World, castle, chat, rooms, summit};
+use crate::{World, castle, chat, summit};
 use crate::castle::{Place, Swap};
 use crate::level::{Level, Look, Switch, SwitchKind};
 use crate::rpg::{Hero, Party, WEAPONS, Ware};
@@ -38,9 +38,6 @@ pub struct Progress {
     place: Place,
     /// 층을 깼으면 없다. 다음 곳에서 이어 한다.
     floor: Option<Floor>,
-    /// 정원과 새 방 가운데 지금 있지 않은 쪽의 상태.
-    #[serde(default)]
-    away: Option<Floor>,
 }
 
 /// 목록은 모두 `Level::of(place)`에서의 순서나 자리로 가리킨다.
@@ -72,18 +69,16 @@ pub(crate) struct Floor {
 
 impl World {
     pub fn save(&self) -> Save {
-        // 새 방을 끝냈으면 정원에서, 심장을 깼으면 옥좌에서, 새로 짓는 층을 깼으면 우물 마당에서, 다른 층을 깼으면 안뜰에서 이어 한다.
-        let (place, floor, away) = match self.finished {
-            // 상점에서는 멈춰 있는 바깥 층을 저장한다.
-            None => (self.main_level().floor.as_ref().map_or(Place::Hub, |f| f.place), Floor::of(self.main_level()), self.away.clone()),
-            Some(_) if self.place() == Place::Rooms => (self.place().next(), self.away.clone(), None),
+        // 심장을 깼으면 옥좌에서, 새로 짓는 층을 깼으면 우물 마당에서, 다른 층을 깼으면 안뜰에서 이어 한다.
+        let (place, floor) = match self.finished {
+            None => (self.place(), Floor::of(&self.level)),
             // 이름이 올라가는 동안 꺼도 걸어 내려온 바닥의 문에서 이어 한다. 마당의 상태가 없으면 마지막 잎의 장면을 다시 본다.
             Some(_) if self.place() == Place::Summit => {
                 let mut yard = Level::of(Place::Well);
                 crate::well::arrive(&mut yard, Place::Summit, true);
-                (Place::Well, Floor::of(&yard), None)
+                (Place::Well, Floor::of(&yard))
             }
-            Some(_) => (self.place().next(), None, None),
+            Some(_) => (self.place().next(), None),
         };
         let mut heroes = self.heroes.clone();
         // 체력은 쉴 새 없이 바뀐다. 이어서 할 때는 가득 찬 채로 시작한다.
@@ -99,14 +94,14 @@ impl World {
         // 이름이 올라가는 동안 꺼도 끝까지 본 것과 같다.
         let over = self.finished.is_some() && self.place() == Place::Summit;
         let told = self.told.iter().copied().filter(|s| !unheard(*s) && !(over && summit::tale::fades(*s))).collect();
-        let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told, place, floor, away };
+        let progress = Progress { party, heroes, drain: self.drain, faints: self.faints, told, place, floor };
         Save { version: VERSION, tick: self.tick, progress }
     }
 
     /// 저장한 층을 만들어 되살린다. 맞지 않는 파일이면 손대지 않고 `false`.
     /// 층의 상태만 맞지 않으면 그 층을 처음부터 시작한다.
     pub fn restore(&mut self, save: &Save) -> bool {
-        let Progress { party, heroes, drain, faints, told, place, floor: saved, away } = &save.progress;
+        let Progress { party, heroes, drain, faints, told, place, floor: saved } = &save.progress;
         let owned = |w: &usize| *w < WEAPONS.len() && party.weapons.contains(w);
         // 케이크와 등롱에서 얻은 만큼은 레벨보다 더 자랄 수 있다.
         let most = party.level as usize + 1 + party.wares.iter().filter(|w| **w == Ware::Cake).count() + party.signs.len();
@@ -126,17 +121,14 @@ impl World {
         self.party = party.clone();
         // 능력을 배우지 않던 때의 기록도 깬 층의 능력은 갖는다.
         party.cleared.iter().for_each(|&p| self.party.clear(p));
-        // 새 방에서 저장했으면 돌아갈 정원이 있다. 빈 상태는 어느 배치와도 맞지 않아 처음부터 시작한다.
-        self.away = away.clone().or_else(|| (*place == Place::Rooms).then(Floor::default));
         self.told.clone_from(told);
-        self.level = build(*place, saved.as_ref(), self.away.is_some(), &self.party, &self.told);
+        self.level = build(*place, saved.as_ref(), &self.party, &self.told);
         // 층을 마치자마자 저장한 기록은 마당의 상태가 없다. 이기고 돌아온 자리에서 창과 덮개부터 본다.
         if *place == Place::Well && saved.is_none() {
             let from = self.party.cleared.iter().rev().find(|p| crate::well::LEAVES.contains(p));
             crate::well::arrive(&mut self.level, from.copied().unwrap_or(Place::Roof), true);
         }
         (self.tick, self.entered, self.finished) = (save.tick, save.tick, None);
-        (self.away_time, self.outside) = (0, None);
         (self.drain, self.faints) = (*drain, *faints);
         self.heroes = heroes.clone();
         self.heroes.iter_mut().for_each(|h| h.hp = h.max_hp());
@@ -174,11 +166,11 @@ impl Floor {
     }
 }
 
-/// 층을 만들고, 배치가 맞으면 `saved`의 상태로 되돌린다. `linked`면 새 방에 정원으로 돌아가는 문이 있다.
-pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &Party, told: &[Scene]) -> Level {
+/// 층을 만들고, 배치가 맞으면 `saved`의 상태로 되돌린다.
+pub(crate) fn build(place: Place, saved: Option<&Floor>, party: &Party, told: &[Scene]) -> Level {
     let mut level = Level::of(place);
     let floor = level.floor.as_mut().expect("성의 층이다");
-    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Secret | Look::Sealed(_) | Look::Cracked));
+    let hidden = |i: &usize| level.blocks.get(*i).is_some_and(|b| matches!(b.look, Look::Ghost | Look::Sealed(_) | Look::Cracked));
     let same = |s: &&Floor| {
         [0, floor.stamp].contains(&s.stamp)
             && s.visited.len() == floor.visited.len()
@@ -212,9 +204,6 @@ pub(crate) fn build(place: Place, saved: Option<&Floor>, linked: bool, party: &P
         s.opened.iter().for_each(|&i| level.blocks[i].reveal());
     }
     floor_ready(&mut level, party, told);
-    if linked && place == Place::Rooms {
-        level.floor_mut().doors.push(rooms::way_back());
-    }
     level
 }
 
@@ -226,40 +215,45 @@ fn floor_ready(level: &mut Level, party: &Party, told: &[Scene]) {
     }
     let floor = level.floor_mut();
     floor.finds.retain(|f| !party.weapons.contains(&f.1));
-    // 이미 배운 능력의 구슬은 없다. 새 방의 구슬은 우물의 장치이기도 하다.
-    if floor.place != Place::Rooms {
-        let known = |s: &&mut Switch| matches!(s.kind, SwitchKind::Orb(skill) if party.skills.contains(&skill));
-        level.switches.iter_mut().filter(known).for_each(|s| s.on_until = u32::MAX);
-    }
+    // 이미 배운 능력의 구슬은 없다.
+    let known = |s: &&mut Switch| matches!(s.kind, SwitchKind::Orb(skill) if party.skills.contains(&skill));
+    level.switches.iter_mut().filter(known).for_each(|s| s.on_until = u32::MAX);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Input;
-    use crate::castle::PLACES;
+    use crate::castle::FLOORS;
     use crate::level::Level;
 
-    fn garden() -> World {
-        let mut w = World::new(Level::of(Place::Garden));
+    fn roof() -> World {
+        let mut w = World::new(Level::of(Place::Roof));
         w.story = true;
-        // 새 방에서 끊는 것은 rooms.rs의 시험이 본다.
-        w.party.clear(Place::Rooms);
         w
     }
 
     /// 저장 파일을 거친 것처럼 글로 바꿨다가 되돌린다.
     fn reload(w: &World) -> World {
         let text = serde_json::to_string(&w.save()).unwrap();
-        let mut again = garden();
+        let mut again = roof();
         assert!(again.restore(&serde_json::from_str(&text).unwrap()));
         again
+    }
+
+    /// 가게가 있던 때의 4판 저장에는 이제 없는 칸이 더 적혀 있다.
+    #[test]
+    fn fields_that_are_gone_are_passed_over() {
+        let mut old = serde_json::to_value(roof().save()).unwrap();
+        old["progress"]["away"] = serde_json::Value::Null;
+        (old["progress"]["party"]["deals"], old["progress"]["party"]["debt"]) = (serde_json::json!([]), 0.into());
+        assert!(roof().restore(&serde_json::from_value(old).unwrap()));
     }
 
     #[test]
     fn any_moment_can_be_saved_and_finished_later() {
         for players in [1, 2] {
-            let mut w = garden();
+            let mut w = roof();
             (0..players).for_each(|i| w.join(i));
             let mut steps = 0;
             while w.finished.is_none() {
@@ -275,9 +269,9 @@ mod tests {
                     (0..players).for_each(|i| w.join(i));
                 }
             }
-            // 층을 깨면 안뜰에서 이어 한다.
+            // 층을 깨면 마당에서 이어 한다.
             let next = reload(&w);
-            assert_eq!((next.place(), next.party.purse), (Place::Hub, w.party.purse));
+            assert_eq!((next.place(), next.party.purse), (Place::Well, w.party.purse));
             assert_eq!((next.party.level, next.told.len()), (w.party.level, w.told.len()));
         }
     }
@@ -286,7 +280,7 @@ mod tests {
     fn never_stuck(players: usize) {
         const MOMENTS: u32 = 24;
         let start = || {
-            let mut w = garden();
+            let mut w = roof();
             (0..players).for_each(|i| w.join(i));
             w
         };
@@ -339,7 +333,7 @@ mod tests {
 
     #[test]
     fn broken_saves_change_nothing() {
-        let good = serde_json::to_value(garden().save()).unwrap();
+        let good = serde_json::to_value(roof().save()).unwrap();
         for (path, value) in [
             ("/version", 99.into()),
             ("/progress/party/level", 0.into()),
@@ -347,31 +341,36 @@ mod tests {
             ("/progress/party/weapons", vec![77].into()),
             ("/progress/heroes/0/weapon", 3.into()),
             ("/progress/party/purse", 4_000_000_000u32.into()),
-            ("/progress/place", "Heart".into()),
+            ("/progress/place", "Belfry".into()),
         ] {
             let mut bad = good.clone();
             *bad.pointer_mut(path).unwrap() = value;
-            let mut w = garden();
+            let mut w = roof();
             assert!(!w.restore(&serde_json::from_value(bad).unwrap()), "{path}");
-            assert_eq!(w.save().progress, garden().save().progress);
+            assert_eq!(w.save().progress, roof().save().progress);
         }
     }
 
     /// 배치가 바뀐 층만 처음부터 하고, 자란 것과 들은 이야기는 남는다.
     #[test]
     fn changed_floors_start_fresh_and_keep_the_party() {
-        let mut w = garden();
+        let mut w = roof();
+        w.party.clear(Place::Roof);
+        // 이미 배운 것의 구슬은 다시 와도 없다.
+        w.level = build(Place::Roof, None, &w.party, &w.told);
         w.join(0);
         w.party.gain(100);
         w.party.purse = 33;
         w.party.skills.push(crate::rpg::Skill::Dash);
         w.heroes[0].points = 2;
-        w.told.push(Scene::Key);
-        w.level.enemies[0].alive = false;
+        w.told.push(Scene::Won(Place::Roof));
+        w.level.floor_mut().coins.remove(0);
         w.level.floor_mut().camp = Some(1);
         let good = serde_json::to_value(w.save()).unwrap();
+        let fresh = Floor::of(&build(Place::Roof, None, &w.party, &w.told));
+        assert!(fresh != w.save().progress.floor);
         let load = |value: &serde_json::Value| {
-            let mut again = garden();
+            let mut again = roof();
             assert!(again.restore(&serde_json::from_value(value.clone()).unwrap()));
             again.save().progress
         };
@@ -384,44 +383,20 @@ mod tests {
         ] {
             let mut moved = good.clone();
             *moved.pointer_mut(&format!("/progress/floor{path}")).unwrap() = value;
-            assert_eq!(load(&moved), Progress { floor: garden().save().progress.floor, ..w.save().progress }, "{path}");
+            assert_eq!(load(&moved), Progress { floor: fresh.clone(), ..w.save().progress }, "{path}");
         }
         // 도장과 능력이 없던 때의 파일은 층의 상태까지 그대로 읽는다.
         let mut old = good.clone();
         old["progress"]["floor"].as_object_mut().unwrap().remove("stamp");
         old["progress"]["party"].as_object_mut().unwrap().remove("skills");
         // 깬 층의 능력은 돌려받는다.
-        w.party.skills = Place::Rooms.skills().into();
+        w.party.skills = Place::Roof.skills().into();
         assert_eq!(load(&old), w.save().progress);
-    }
-
-    /// 둥근 극장이 없던 때에 새 방에서 남긴 기록도 열린다. 방만 처음부터 하고 자란 것은 남는다.
-    #[test]
-    fn rooms_saved_before_the_bowl_start_over() {
-        let mut w = World::new(Level::of(Place::Rooms));
-        w.join(0);
-        w.party.skills.push(crate::rpg::Skill::Wind);
-        w.party.purse = 12;
-        w.level.floor_mut().camp = Some(4);
-        let good = serde_json::to_value(w.save()).unwrap();
-        let theirs = w.level.floor_mut().currents.iter().map(|c| usize::from(c.turn.is_some()) + usize::from(c.arrive.is_some())).sum::<usize>();
-        for stamp in [0u64, 0x1234_5678_9abc] {
-            let mut old = good.clone();
-            old["progress"]["floor"]["stamp"] = stamp.into();
-            let lit = old["progress"]["floor"]["lit"].as_array_mut().unwrap();
-            lit.truncate(lit.len() - theirs);
-            let mut again = garden();
-            assert!(again.restore(&serde_json::from_value(old).unwrap()));
-            assert!(again.place() == Place::Rooms && again.level.floor_mut().camp.is_none() && again.party.purse == 12 && again.party.skills == w.party.skills);
-        }
-        // 지금의 기록은 이정표에서 이어진다.
-        let mut again = garden();
-        assert!(again.restore(&serde_json::from_value(good).unwrap()) && again.level.floor_mut().camp == Some(4));
     }
 
     #[test]
     fn lit_post_is_where_you_come_back() {
-        let mut w = garden();
+        let mut w = roof();
         w.story = false;
         w.join(0);
         let camp = w.level.floor.as_ref().unwrap().camps[2];
@@ -439,14 +414,14 @@ mod tests {
     /// 혼자 하던 기록을 둘이, 둘이 하던 기록을 혼자 이어 해도 남은 동전과 지갑이 같다.
     #[test]
     fn a_save_fits_any_crew() {
-        for place in PLACES.into_iter().chain([Place::Rooms]) {
+        for place in FLOORS {
             for (before, after) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
                 let half = |level: &mut Level| {
                     let mut n = 0;
                     level.floor_mut().coins.retain(|_| (n += 1, n % 2 == 0).1);
                 };
                 let mut w = World::new(Level::of(place));
-                [Place::Garden, Place::Clock, Place::Crystal, Place::Heart].into_iter().for_each(|p| w.party.clear(p));
+                crate::well::LEAVES.into_iter().for_each(|p| w.party.clear(p));
                 (0..before).for_each(|i| w.join(i));
                 half(&mut w.level);
                 w.party.purse = 7;

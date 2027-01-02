@@ -19,9 +19,8 @@ use crate::{Input, Player, RADIUS, World, tale};
 const GATE: [u32; 3] = [112, 74, 58];
 const CLIMB: f32 = 1.5;
 const CLIMB_MOST: f32 = 36.0;
-/// 배운 능력과 드러난 문을 비추는 틱.
+/// 배운 능력을 비추는 틱.
 const LEARN: u32 = 104;
-const SECRET: u32 = 112;
 /// 놀던 화면으로 섞어 돌아가는 틱. 다 돌아간 다음에 놓아준다.
 pub const BACK: u32 = 20;
 /// 일을 벌이느라 누른 버튼으로 곧바로 서두르지 않는다.
@@ -53,8 +52,6 @@ pub(crate) enum Cue {
     /// 이 번호의 문과 다리가 열린다. 떨어져 있으면 몇 번째 곳인지도 적는다.
     Gate(usize, usize),
     Learned,
-    /// 숨은 문이 드러났다.
-    Secret(Vec3),
     /// 이미 들은 말이라 대화 없이 끝나는 보스가 쓰러졌다.
     Fallen,
 }
@@ -358,7 +355,6 @@ impl World {
                 GATE[parts.len().clamp(1, 3) - 1] + ((high - low) * CLIMB).clamp(0.0, CLIMB_MOST) as u32
             }
             Cue::Learned => LEARN,
-            Cue::Secret(_) => SECRET,
             Cue::Fallen => FALL,
         }
     }
@@ -394,13 +390,6 @@ impl World {
             Cue::Learned if floor.place == Place::Glass && self.room() == Some(crate::glass::GALLERY) => Some(self.heroes_shot(self.learner()?, all, |t| Take { eye: [Vec3::new(0.40, 0.12, t.eye[1].z * 1.15), Vec3::new(0.18, 0.16, t.eye[1].z)], ..t })),
             Cue::Learned => Some(self.heroes_take(self.learner()?, all)),
             Cue::Fallen => self.fall_take(floor.place),
-            Cue::Secret(at) => {
-                let near = |d: &&crate::castle::Door| d.pos.distance(at) < 6.0;
-                let foot = floor.doors.iter().find(near).map_or(at - Vec3::Y * 1.9, |d| d.pos);
-                let look = [foot + Vec3::Y * 1.6, foot + Vec3::Y * 1.9];
-                let take = Take { pivot: foot + Vec3::Y * 1.7, front: Vec3::Z, eye: [Vec3::new(0.75, 0.10, 9.5), Vec3::new(0.18, -0.06, 5.6)], look, lens: [54.0, 46.0], low: foot.y + LOW, wait: 0, all: all - 16 };
-                Some(self.place_eye(take, None, true, &around(take, &[0.0, 0.3, -0.3, 0.6, -0.6])))
-            }
         }
     }
 
@@ -630,7 +619,7 @@ impl World {
                     return Some(Body { foot, tall, front: b.facing });
                 }
                 let tall = match who {
-                    Speaker::Keeper | Speaker::Peddler(_) => 2.6,
+                    Speaker::Keeper => 2.6,
                     Speaker::Princess => 2.4,
                     Speaker::Boss(Place::Roof) => 2.2,
                     // 상 뒤에 무릎을 꿇고 앉았다.
@@ -820,11 +809,9 @@ fn stature(kind: Place, beaten: bool) -> (f32, f32) {
 }
 
 impl Level {
-    /// 화면에 보이는 단단한 것. 가게의 높은 벽은 보이지 않는 상자지만 그림이 그 자리에 벽을 세운다.
+    /// 화면에 보이는 단단한 것.
     fn seen(&self, skip: Option<usize>) -> impl Iterator<Item = &Block> {
-        let shop = self.floor.as_ref().is_some_and(|f| f.place == Place::Shop);
-        let drawn = move |b: &Block| b.look != Look::Unseen || shop && b.half.y > 20.0;
-        self.blocks.iter().filter(move |b| b.solid() && b.half.y > 0.0 && drawn(b) && !matches!(b.look, Look::Low(_) | Look::Barrier | Look::Ball(_)) && skip.is_none_or(|n| b.look != Look::Gate(n)))
+        self.blocks.iter().filter(move |b| b.solid() && b.half.y > 0.0 && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_)) && skip.is_none_or(|n| b.look != Look::Gate(n)))
     }
 
     /// `from`에서 `to`까지 막히지 않은 비율.
@@ -844,7 +831,7 @@ pub(crate) mod tests {
     use glam::Vec2;
 
     use super::*;
-    use crate::castle::PLACES;
+    use crate::castle::FLOORS;
     use crate::View;
     use crate::shop::{GRAND, ROOM, Way};
 
@@ -852,7 +839,7 @@ pub(crate) mod tests {
 
     /// 빈 방 하나. `gates`마다 멀리 닫힌 문과 발판이 있다.
     fn hall(gates: &[f32]) -> World {
-        let mut l = Level::rooms(Place::Rooms, &[[-40.0, 80.0]], 78.0);
+        let mut l = Level::rooms(Place::Roof, &[[-40.0, 80.0]], 78.0);
         l.chamber([-40.0, 80.0], [-12.0, 12.0], [10.0, 10.0, 10.0, 0.8]);
         l.zone(Vec3::new(-40.0, -20.0, -12.0), Vec3::new(80.0, 60.0, 12.0), View::side(Vec3::NEG_Z, Vec3::ZERO));
         for (n, &x) in gates.iter().enumerate() {
@@ -981,7 +968,7 @@ pub(crate) mod tests {
     /// 걷히면 하늘 높이 날아가는 막은 걷히기 전의 자리를 비춘다. 날아간 자리에는 아무것도 없다.
     #[test]
     fn no_gate_is_filmed_in_the_empty_sky() {
-        for place in crate::castle::PLACES.into_iter().chain([Place::Rooms]) {
+        for place in FLOORS {
             let mut w = visit(place);
             let top = w.level.blocks.iter().map(|b| b.center.y + b.half.y).fold(0.0, f32::max);
             for (group, at) in w.level.gates.iter().map(|g| (g.group, g.closed)).collect::<Vec<_>>() {
@@ -1041,7 +1028,7 @@ pub(crate) mod tests {
     #[test]
     fn learning_is_filmed_but_never_during_a_boss_fight() {
         for fighting in [false, true] {
-            let mut w = World::new(Level::of(Place::Garden));
+            let mut w = World::new(Level::of(Place::Roof));
             w.join(0);
             run(&mut w, 30, IDLE);
             w.level.floor_mut().boss.as_mut().unwrap().awake = fighting;
@@ -1073,7 +1060,7 @@ pub(crate) mod tests {
     }
 
     fn floors() -> impl Iterator<Item = (Place, World)> {
-        PLACES.into_iter().chain([Place::Rooms, Place::Hub]).map(|place| {
+        FLOORS.into_iter().map(|place| {
             let mut w = World::new(Level::of(place));
             w.join(0);
             w.join(1);
@@ -1086,39 +1073,24 @@ pub(crate) mod tests {
         for (place, mut w) in floors() {
             let floor = w.level.floor.clone().unwrap();
             for (n, passage) in floor.passages.iter().enumerate() {
-                for side in [0, 1] {
-                    let (at, out) = passage.ends[side];
-                    seat(&mut w, at + out * 1.2, -out);
-                    w.go(Way::Passage(n, 1 - side), at, out);
-                    (0..ROOM.shut).for_each(|_| w.step([IDLE; 2]));
-                    assert!((w.players[0].as_ref().unwrap().pos - at).dot(out) < 0.0, "문턱을 넘지 못했다");
-                    watch(&mut w, ROOM.done, &|| format!("{place:?} {n}번 방 문의 {side}쪽"));
-                    w.level.floor_mut().boss.iter_mut().for_each(|b| b.awake = false);
-                    (w.cinema.cues, w.cinema.reel) = (vec![], None);
-                }
+                // 새 층의 문은 한쪽으로만 지난다. 걸어 들어가는 것을 비추는 문은 너새의 무대로 오르는 층계뿐이다.
+                let (at, out) = passage.ends[0];
+                let walks = passage.ends[1].0 == crate::garden::nest::START;
+                seat(&mut w, at + out * 1.2, -out);
+                w.go(Way::Passage(n, 1), if walks { at } else { Vec3::INFINITY }, out);
+                (0..ROOM.shut).for_each(|_| w.step([IDLE; 2]));
+                assert!(!walks || (w.players[0].as_ref().unwrap().pos - at).dot(out) < 0.0, "문턱을 넘지 못했다");
+                watch(&mut w, ROOM.done, &|| format!("{place:?} {n}번 방 문"));
+                w.level.floor_mut().boss.iter_mut().for_each(|b| b.awake = false);
+                (w.cinema.cues, w.cinema.reel) = (vec![], None);
             }
             for door in &floor.doors {
-                door.hidden.into_iter().for_each(|b| w.level.blocks[b].reveal());
                 seat(&mut w, door.pos + Vec3::Z * 1.2, Vec3::NEG_Z);
-                let way = if door.to == Place::Shop { Way::Shop } else { Way::Floor(door.to) };
-                w.go(way, door.pos, Vec3::Z);
+                w.go(Way::Floor(door.to), door.pos, Vec3::Z);
                 watch(&mut w, GRAND.done, &|| format!("{place:?}에서 {:?}로 가는 문", door.to));
-                if door.to == Place::Shop {
-                    let exit = w.level.floor.as_ref().unwrap().doors[0].pos;
-                    w.go(Way::Back, exit, Vec3::Z);
-                    while w.curtain().is_some_and(|c| c.ticks < c.beats.clear) {
-                        clear(&w, &|| format!("{place:?}의 상점을 나서는 문"));
-                        w.step([IDLE; 2]);
-                    }
-                    // 문틀 속이 아니라 문 앞에 서고, 눈에 보인다.
-                    let (p, pose) = (w.players[0].as_ref().unwrap().pos, w.cinema(1.0).unwrap());
-                    assert!(p.z > door.pos.z + 0.8 && w.level.open(pose.eye, p + Vec3::Y * 0.6, None) >= 1.0, "{place:?} {p} {pose:?}");
-                    watch(&mut w, GRAND.done, &|| format!("{place:?}의 상점을 나서는 문"));
-                } else {
-                    // 새 층에서는 땅을 딛고 선 채 비친다.
-                    assert!(w.players.iter().flatten().all(|p| p.ground.is_some()), "{:?}", door.to);
-                    w.enter(place);
-                }
+                // 새 층에서는 땅을 딛고 선 채 비친다.
+                assert!(w.players.iter().flatten().all(|p| p.ground.is_some()), "{:?}", door.to);
+                w.enter(place);
             }
         }
     }
@@ -1128,7 +1100,7 @@ pub(crate) mod tests {
         for (place, mut w) in floors() {
             let floor = w.level.floor.clone().unwrap();
             let doors = floor.passages.iter().filter_map(|d| Some((d.group?, d.ends[0].0)));
-            let mut groups: Vec<(usize, Vec3)> = w.level.gates.iter().filter(|g| g.latch).map(|g| (g.group, g.spot())).chain(doors).collect();
+            let mut groups: Vec<(usize, Vec3)> = w.level.gates.iter().filter(|g| g.latch && w.level.blocks[g.block].look != Look::Unseen).map(|g| (g.group, g.spot())).chain(doors).collect();
             groups.sort_by_key(|g| g.0);
             groups.dedup_by_key(|g| g.0);
             w.level.floor_mut().boss.iter_mut().for_each(|b| b.awake = false);
@@ -1142,60 +1114,65 @@ pub(crate) mod tests {
                     w.step_reel([IDLE; 2]);
                 }
             }
-            for door in floor.doors.iter().filter(|d| d.hidden.is_some()) {
-                seat(&mut w, door.pos + Vec3::Z * 2.0, Vec3::NEG_Z);
-                w.cue(Cue::Secret(door.pos + Vec3::Y * 1.9));
-                w.step_reel([IDLE; 2]);
-                while w.cinema.filming() {
-                    clear(&w, &|| format!("{place:?}의 숨은 문"));
-                    w.step_reel([IDLE; 2]);
-                }
-            }
         }
     }
 
     #[test]
     fn eyes_stay_out_of_walls_while_anyone_talks() {
-        let mut worlds: Vec<(Place, World, Vec<(Scene, Vec3)>)> = vec![];
-        for (place, mut w) in floors() {
-            let Some(boss) = w.level.floor_mut().boss.clone() else { continue };
-            let near = boss.home - Vec3::X * 5.0;
-            let foot = near - Vec3::Y * w.level.ground_below(near).map_or(0.0, |g| g.dist);
-            worlds.push((place, w, vec![(Scene::Boss(place), foot), (Scene::Won(place), foot)]));
-        }
-        let mut hub = World::new(Level::of(Place::Hub));
-        hub.join(0);
-        hub.told = PLACES.map(Scene::Won).into_iter().chain([Scene::Ending]).collect();
-        hub.enter(Place::Hub);
-        let folks = hub.level.floor.as_ref().unwrap().folks.clone();
-        assert!(folks.len() > 1);
-        worlds.push((Place::Hub, hub, folks.iter().map(|f| (Scene::Chat(f.who, 0), f.pos + Vec3::Z * 1.6)).collect()));
-        for keep in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
-            let mut w = World::new(Level::shop(keep));
-            w.join(0);
-            let floor = w.level.floor.as_ref().unwrap();
-            let (door, keeper) = (floor.doors[0].pos + Vec3::Z * 1.6, floor.folks[0].pos + Vec3::Z * 1.7);
-            worlds.push((Place::Shop, w, vec![(Scene::Meet(keep), door), (Scene::Meet(keep), keeper)]));
-        }
-        for (place, mut w, scenes) in worlds {
-            for (scene, foot) in scenes {
-                seat(&mut w, foot, Vec3::NEG_Z);
-                (w.story, w.talk) = (true, None);
-                w.told.retain(|s| *s != scene);
-                if let (Scene::Won(_), Some(b)) = (scene, &mut w.level.floor_mut().boss) {
-                    b.hp = 0.0;
-                }
-                assert!(w.tell(scene), "{scene:?}");
-                for t in 0..6000 {
-                    if w.talk.is_none() {
-                        break;
-                    }
-                    w.step([Input { jump: t % 40 == 0, ..IDLE }, IDLE]);
-                    clear(&w, &|| format!("{place:?} {scene:?}"));
-                }
-                assert!(w.talk.is_none(), "{scene:?}");
+        let mut worlds: Vec<(Place, World, Scene, Vec3)> = vec![];
+        for scene in [Scene::Boss, Scene::Won] {
+            for (place, mut w) in floors() {
+                let Some(boss) = w.level.floor_mut().boss.clone() else { continue };
+                let near = boss.home - Vec3::X * 5.0;
+                let foot = near - Vec3::Y * w.level.ground_below(near).map_or(0.0, |g| g.dist);
+                worlds.push((place, w, scene(place), foot));
             }
         }
+        assert_eq!(worlds.len(), 10, "보스는 다섯이다");
+        for (place, mut w, scene, foot) in worlds {
+            seat(&mut w, foot, Vec3::NEG_Z);
+            w.story = true;
+            if let (Scene::Won(_), Some(b)) = (scene, &mut w.level.floor_mut().boss) {
+                b.hp = 0.0;
+            }
+            assert!(w.tell(scene), "{scene:?}");
+            hear(&mut w, place);
+        }
+        // 마당의 식구들은 한 층을 이길 때마다 늘고 자리를 옮긴다.
+        let mut met = 0;
+        for n in 0..crate::well::LEAVES.len() {
+            let mut w = visit(Place::Well);
+            crate::well::win(&mut w, n);
+            w.told.extend(crate::well::LEAVES[..=n].iter().map(|p| Scene::Won(*p)));
+            w.step([IDLE; 2]);
+            w.story = true;
+            let folks = w.level.floor.as_ref().unwrap().folks.clone();
+            for f in folks.into_iter().filter(|f| w.has_news(f.who)).collect::<Vec<_>>() {
+                // 곁에 설 데가 있고 그 식구가 가장 가까운 쪽에서 말을 건다.
+                let clear = |foot: Vec3| w.level.firm(foot) && w.level.blocks.iter().all(|b| b.push_out(foot + Vec3::Y * RADIUS, RADIUS - 0.05).is_none());
+                let mine = |foot: &Vec3| clear(*foot) && w.neighbor(*foot + Vec3::Y * RADIUS).is_some_and(|near| near.who == f.who);
+                let round = (0..48).map(|k| f.pos + Quat::from_rotation_y(k as f32 * 0.393) * Vec3::X * (1.6 + (k / 16) as f32 * 0.6));
+                let foot = round.into_iter().find(mine).unwrap_or_else(|| panic!("{n} {:?} 곁에 설 데가 없다", f.who));
+                seat(&mut w, foot, (f.pos - foot).with_y(0.0).normalize());
+                assert!(w.chat(foot + Vec3::Y * RADIUS), "{n} {:?}", f.who);
+                hear(&mut w, Place::Well);
+                met += 1;
+            }
+        }
+        assert!(met > 10, "{met}");
+    }
+
+    /// 말이 끝날 때까지 넘기며 눈을 살핀다.
+    fn hear(w: &mut World, place: Place) {
+        let scene = w.talk.as_ref().unwrap().scene;
+        for t in 0..6000 {
+            if w.talk.is_none() {
+                return;
+            }
+            w.step([Input { jump: t % 40 == 0, ..IDLE }, IDLE]);
+            clear(w, &|| format!("{place:?} {scene:?}"));
+        }
+        panic!("{scene:?}");
     }
 
     #[test]

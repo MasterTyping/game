@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn golem_moves_smoothly() {
         // 팔꿈치가 몸에서 멀어, 돌기 시작할 때 멀리 간다.
-        smooth(Place::Crystal, 0..12, 0.9);
+        smooth(Place::Glass, 0..12, 0.9);
     }
 
     #[test]

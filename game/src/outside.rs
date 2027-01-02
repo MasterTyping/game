@@ -96,12 +96,7 @@ pub fn surround(out: &mut Vec<Instance>, level: &Level, room: Option<usize>, hal
         }
         let color = hex(theme(floor.place).wall.1);
         blocks.iter().filter(|b| b.half.x.min(b.half.z) <= THICK).for_each(|b| sink(out, &blocks, b, color));
-        if floor.place != Place::Shop {
-            blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_))).for_each(|b| trim(out, &blocks, b, hex(theme(floor.place).trim)));
-        }
-    }
-    if level.floor.as_ref().is_some_and(|f| f.place == Place::Shop) {
-        wings(out, &blocks);
+        blocks.iter().filter(|b| matches!(b.look, Look::Prop | Look::Low(_))).for_each(|b| trim(out, &blocks, b, hex(theme(floor.place).trim)));
     }
     quoins(out, &blocks, hex(level.floor.as_ref().map_or(0xb8a294, |f| theme(f.place).trim)));
     if shut >= 1.0 {
@@ -171,16 +166,6 @@ fn turrets(out: &mut Vec<Instance>, blocks: &[&Block], floor: &Floor, [west, eas
             rig.turned(Cylinder, Vec3::Y * y, Quat::IDENTITY, Vec3::new(wide * much, 0.6, wide * much), color * 0.8);
         }
         gothic::roof(out, foot + Vec3::Y * tall, wide * 1.3, wide * 1.9, 0xffffff);
-    }
-}
-
-/// 상점의 열린 앞면 양옆을 잇는 어두운 벽. 아주 넓은 창에서도 방이 하늘에 뜬 상자로 보이지 않는다.
-fn wings(out: &mut Vec<Instance>, blocks: &[&Block]) {
-    const WIDE: f32 = 40.0;
-    for side in [-1.0f32, 1.0] {
-        let Some(wall) = blocks.iter().filter(|b| b.half.z > b.half.x && b.half.y > 4.0).max_by(|a, b| (a.center.x * side).total_cmp(&(b.center.x * side))) else { return };
-        let edge = wall.center + Vec3::new(side * (wall.half.x + WIDE / 2.0 - 0.1), 0.0, wall.half.z - 1.0);
-        out.push(instance(Box, edge.with_y(0.0), Quat::IDENTITY, Vec3::new(WIDE, 60.0, 1.0), Vec3::new(0.16, 0.12, 0.10).extend(1.0), BRICK));
     }
 }
 
@@ -387,11 +372,12 @@ mod tests {
     #[test]
     fn the_outside_stays_out_of_the_way() {
         let (mut feet, mut seen) = (0, 0);
-        for place in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Rooms] {
+        for place in [Place::Glass, Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
             let level = Level::of(place);
             let floor = level.floor.as_ref().unwrap();
             let count = floor.visited.len();
-            for room in 0..count {
+            // 새 층은 저마다 제 바깥을 그리고, 유리홀의 무대만 여기서 두른다.
+            for room in if place == Place::Glass { sim::glass::STAGE } else { 0 }..count {
                 let mut out = vec![];
                 let hall = hall::of(&level, Some(room));
                 let shut = hall.map_or(0.0, |h| h.shut);

@@ -515,7 +515,7 @@ mod tests {
         let mut w = stand(&[0], &[(1.0, 0.97)]);
         assert!(play(&mut w, 200, |_, _| Input::IDLE, down));
         w.party.cleared.extend([crate::castle::Place::Roof, crate::castle::Place::Belfry, crate::castle::Place::Glass]);
-        let mut again = World::new(Level::of(crate::castle::Place::Hub));
+        let mut again = World::new(Level::of(crate::castle::Place::Roof));
         assert!(again.restore(&w.save()));
         again.story = false;
         again.join(0);

@@ -637,7 +637,7 @@ pub(super) mod tests {
 
     fn from_camp(players: &[usize], camp: Option<usize>) -> World {
         let mut w = World::new(alone(WIDE, TREE, build));
-        w.party.clear(Place::Rooms);
+        [Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water].into_iter().for_each(|s| w.party.learn(s));
         w.level.floor_mut().camp = camp;
         let done = DONE[camp.unwrap_or(0)];
         if done.contains(&ORB) {

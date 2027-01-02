@@ -777,7 +777,7 @@ mod tests {
 
     fn from_camp(players: &[usize], camp: usize) -> World {
         let mut w = World::new(alone(WIDE, MEADOW, build));
-        w.party.clear(Place::Rooms);
+        [Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water].into_iter().for_each(|s| w.party.learn(s));
         w.party.learn(Skill::Earth);
         w.level.floor_mut().camp = Some(camp);
         if camp > 0 {

@@ -25,14 +25,12 @@ impl World {
     pub(crate) fn step_works(&mut self) {
         self.settle_sets();
         match self.place() {
-            Place::Garden | Place::Rooms => garden::works::step(self),
+            Place::Garden => garden::works::step(self),
             Place::Clock => clock::works::step(self),
             Place::Crystal => crystal::works::step(self),
             Place::Heart => heart::works::step(self),
             Place::Throne => throne::works::step(self),
             Place::Hub => hub::works::step(self),
-            // 가게의 놀이는 `shop.rs`의 `step_shop`이 움직인다.
-            Place::Shop => {}
             // 너새의 무대에는 마을의 장치가 없다.
             Place::Roof if garden::nest::here(self) => {}
             Place::Roof => crate::roof::step(self),
@@ -47,13 +45,12 @@ impl World {
 
     pub(crate) fn deed(&mut self, i: usize, deed: Deed) -> bool {
         match self.place() {
-            Place::Garden | Place::Rooms => garden::works::deed(self, i, deed),
+            Place::Garden => garden::works::deed(self, i, deed),
             Place::Clock => clock::works::deed(self, i, deed),
             Place::Crystal | Place::Glass => crystal::works::deed(self, i, deed),
             Place::Heart => heart::works::deed(self, i, deed),
             Place::Throne => throne::works::deed(self, i, deed),
             Place::Hub => hub::works::deed(self, i, deed),
-            Place::Shop => self.shop_deed(i, deed),
             Place::Keep => crate::keep::deed(self, i, deed),
             Place::Summit => crate::summit::deed(self, i, deed),
             Place::Well => crate::well::deed(self, i, deed),

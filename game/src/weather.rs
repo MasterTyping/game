@@ -290,7 +290,7 @@ mod tests {
             // 검은 옷이 묻히지 않게 어느 날씨에도 윤곽의 빛이 있다.
             assert!(w.rim[..3].iter().sum::<f32>() > 0.8, "{name}");
         }
-        assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Rooms, Place::Shop, Place::Throne].into_iter().all(|p| of(p).is_none()));
+        assert!([Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].into_iter().all(|p| of(p).is_none()));
         assert!(of(Place::Roof) == Some(&DUSK) && of(Place::Well) == Some(&WELL) && of(Place::Belfry) == Some(&FOG) && of(Place::Glass) == Some(&MOON) && of(Place::Keep) == Some(&STORM) && of(Place::Steeple) == Some(&DAWN) && of(Place::Summit) == Some(&CLEAR));
     }
 

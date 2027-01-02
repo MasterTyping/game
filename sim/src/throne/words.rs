@@ -1,12 +1,11 @@
-//! 옥좌에서 오가는 말과 엔딩.
+//! 옥좌에서 오가는 말.
 
 use crate::castle::Place;
-use crate::story::Speaker::{self, Keeper, One, Princess, Two};
-use crate::story::{Line, blush, cry, ease, rave, say, shout, smile, tease, wonder};
+use crate::story::Speaker::{self, One, Princess, Two};
+use crate::story::{Line, blush, cry, ease, rave, say, shout, tease, wonder};
 
 /// 싸움 상대로서의 아리.
 const ARI: Speaker = Speaker::Boss(Place::Throne);
-const CLOUD: Speaker = Speaker::Boss(Place::Heart);
 
 pub(crate) const ENTER: &[Line] = &[
     tease(Princess, "어서 오십시오. 발소리로 알았습니다. 문은 제가 닫지요."),
@@ -48,28 +47,4 @@ pub(crate) const WON: &[Line] = &[
     blush(Two, "저는 춥다고 창문을 닫았습니다."),
     cry(ARI, "노래가 끝나면 문이 닫히고, 저는 멀어지는 발소리를 세었어요. ...노래가 없는데도 올라온 발소리는 처음이었어요."),
     ease(One, "일어나실 수 있습니까? 문까지 함께 걷겠습니다. 문 너머에서 꼬마 구름과 모리 어르신의 목소리가 들립니다."),
-];
-
-// 노랫말은 다른 장면도 글자 그대로 따온다. 처음부터 끝까지 불리는 곳은 여기뿐이고, 답도 여기서 처음 나온다.
-pub(crate) const ENDING: &[Line] = &[
-    shout(One, "성이 기웁니다. 잠근 문부터 열겠습니다. 그래야 바람이 머뭅니다."),
-    cry(Princess, "...목이 열리지 않아요. 첫 음도 낼 수가 없어요."),
-    say(One, "'큰비 내려와 언덕이 잠길 때, 흙과 바람이 이 성을 올렸네. 불은 창가에, 물은 샘가에, 저마다 맹세한 자리에 섰네.'"),
-    say(CLOUD, "'창마다 하나씩 등불이 지네. 등불이 다 지면, 누가 이 밤을 지키나.' ...늘 여기서 멎었어."),
-    ease(Keeper, "'이제 그대는 쉬어라. 남은 밤은 우리가 지키마.' ...아직 잊지 않았군."),
-    ease(Princess, "...그 낮은 목소리를, 기억하고 있었어요."),
-    smile(One, "저희도 맹세하겠습니다. '남은 밤은 우리가 지키마.'"),
-    smile(Keeper, "성이 오르네. 물소리도 돌아왔군. ...내 모자! 쫓지 말게. 이 높이에서 잃었다면 아깝지 않네."),
-    tease(Two, "박자는 다 어긋났는데, 성은 뜨는군."),
-    shout(One, "그래도 거짓은 거짓입니다. 저희도, 아래층의 정령들도 속았습니다."),
-    cry(Princess, "네. 제가 속였습니다. 변명하지 않겠습니다. 잘못했습니다."),
-    cry(Princess, "구름아, 너한테도 잘못했어. 매일 들려준다고 하고 한 번도 부르지 않았지. 미안해."),
-    cry(CLOUD, "...기다렸어. 나도 훔친 거, 미안해."),
-    blush(Keeper, "나도 갚을 것이 있네. 우리 집 식탁 의자는 옥좌 곁에서 빌려 간 것일세. 내일 지고 올라오지."),
-    say(One, "그럼 약속해 주십시오. 밤노래는 모두 돌아가며 부르고, 공주님께도 쉬는 날이 있어야 합니다."),
-    wonder(Princess, "쉬는 날에는... 무엇을 하면 되나요?"),
-    smile(One, "성 밖을 걸어 보시지요. 저희가 모시러 오겠습니다."),
-    wonder(CLOUD, "나는 이제 어디서 들어?"),
-    ease(Princess, "옆자리에서. 문으로 들어와. 이제 잠그지 않을게."),
-    ease(Princess, "그럼 한 곡만 더 부를게요. 이번에는 받아 주세요. 끝나면 조심히 가시고, ...내일 또 오세요."),
 ];

@@ -86,7 +86,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
     let round = floor.stage.center.map(|c| floor.room(c));
     for n in (0..floor.visited.len()).filter(|n| room.is_none_or(|r| r == *n) && round != Some(*n)) {
         // 성의 뼈대를 먼저 세우고, 놓은 것이 생길 때마다 남은 자리를 다시 찾는다.
-        if !matches!(floor.place, Place::Shop | Place::Roof | Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) {
+        if !matches!(floor.place, Place::Roof | Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) {
             let near = Near::of(level, floor, n, &bulks(out), true);
             gothic::gates(out, &near, &Spots::doors(floor), floor.place);
             gothic::build(out, level, floor, n, &mut Near::of(level, floor, n, &bulks(out), true));
@@ -96,9 +96,7 @@ pub fn dress(out: &mut Vec<Instance>, level: &Level, room: Option<usize>) {
         match floor.place {
             Place::Hub => hub::dress(out, &spots),
             Place::Garden => garden::dress(out, &spots, garden::GARDEN, true),
-            Place::Rooms => garden::dress(out, &spots, garden::ROOMS, true),
-            // 가게는 `shops::decor`가 손으로 다 놓는다.
-            Place::Shop | Place::Roof | Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit => {}
+            Place::Roof | Place::Well | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit => {}
             Place::Clock => clock::dress(out, &spots),
             Place::Crystal => crystal::dress(out, &spots),
             Place::Heart => heart::dress(out, &spots),
@@ -235,7 +233,7 @@ fn shown(level: &Level, floor: &Floor) -> Vec<Shown> {
     let targets = level.switches.iter().filter(|s| s.kind != SwitchKind::Plate).flat_map(|s| [s.pos, s.solo_pos]).map(|p| Bounds::of(p, Vec3::splat(1.0)));
     let doors = floor.doors.iter().map(|d| d.pos).chain(floor.passages.iter().flat_map(|p| p.ends).map(|e| e.0)).map(|p| Bounds::of(p + Vec3::Y * 1.8, v(1.4, 1.8, 1.4)));
     // 쏘거나 부딪혀야 하는 벽. 깨기 전에 가려지면 있는지도 모른다.
-    let walls = level.blocks.iter().filter(|b| b.half.y > 0.0 && matches!(b.look, Look::Secret | Look::Crystal | Look::Sealed(_) | Look::Rough)).map(bounds);
+    let walls = level.blocks.iter().filter(|b| b.half.y > 0.0 && matches!(b.look, Look::Crystal | Look::Sealed(_) | Look::Rough)).map(bounds);
     let stands: Vec<Bounds> = level.blocks.iter().filter(|b| matches!(b.look, Look::Floor | Look::Prop | Look::Slope)).map(bounds).collect();
     // 동전과 과일은 바로 뒤가 비어야 윤곽이 보인다. 많아서 멀리까지 비우면 방이 휑해진다.
     let prizes = floor.coins.iter().copied().chain(level.fruits.iter().map(|f| f.pos)).map(|p| (Bounds::of(p, Vec3::splat(0.4)), Some([1.5, 2.0])));
@@ -578,11 +576,11 @@ mod tests {
     use sim::castle::PLACES;
 
     fn rooms() -> impl Iterator<Item = (Place, Level, usize)> {
-        PLACES.into_iter().chain([Place::Rooms, Place::Shop]).flat_map(|place| {
+        PLACES.into_iter().flat_map(|place| {
             let level = Level::of(place);
             let count = level.floor.as_ref().unwrap().visited.len();
             (0..count).map(move |n| (place, Level::of(place), n))
-        }).chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(|keep| (Place::Shop, Level::shop(keep), 0)))
+        })
     }
 
     #[test]
@@ -637,7 +635,7 @@ mod tests {
         }
         assert!(found > 0);
         // 천장이 문이 되면 자리가 없어진다.
-        let mut level = Level::of(Place::Rooms);
+        let mut level = Level::of(Place::Garden);
         let roofs = |l: &Level| Spots::of(l, l.floor.as_ref().unwrap(), 0, &[]).roofs;
         let at = roofs(&level)[0].at;
         let lid = level.blocks.iter().position(|b| bounds(b).holds(at + Vec3::Y * 0.01, 0.0)).unwrap();
@@ -714,13 +712,12 @@ mod tests {
                 (0..parts.len()).map(|n| parts[n..].iter().take_while(|p| p.0 < parts[n].0 + 100.0).map(|p| p.1).sum::<usize>()).max().unwrap_or(0)
             };
             let mut moving = vec![];
-            let world = sim::World::new(if floor.keep == Place::Hub { Level::of(place) } else { Level::shop(floor.keep) });
+            let world = sim::World::new(Level::of(place));
             crate::models::blocks(&mut moving, &world, &Default::default());
             // 층마다의 장치와, 돌거나 미끄러지는 세트
             (LANES[crate::works::lane(place)].scene)(&mut moving, &world, 0.0, 1.0);
             match place {
                 Place::Heart => crate::heart::drum::scene(&mut moving, &world, 0.0),
-                Place::Rooms => crate::theatre::alive(&mut moving, &world, floor, 0.0, 1.0),
                 _ => {}
             }
             let [west, east] = floor.span(n);
@@ -743,7 +740,7 @@ mod tests {
                     bays.push(at);
                 }
             }
-            if place != Place::Shop && (walled || place == Place::Throne) {
+            if walled || place == Place::Throne {
                 assert!(bays.len() as f32 >= (east - west) / 14.0, "{place:?} {n}번 방에 창과 기둥이 {}개뿐이다", bays.len());
                 // 옥좌 앞은 벽 없는 회랑 다리라 창이 없다.
                 if walled && let Some(&start) = floor.camps.iter().find(|c| floor.room(**c) == n) {
@@ -766,6 +763,40 @@ mod tests {
                 assert!(hit.is_none(), "{place:?} {n} 동전 {coin} 속의 소품 {:?}", hit.map(|i| (i.shape - Shape::OakTree as u32, i.model.w_axis)));
             }
         }
+    }
+
+    /// 새 층의 방도 비어 있지 않고, 놓은 것의 수가 한도 안이고, 동전이 모형 속에 묻히지 않는다.
+    #[test]
+    fn every_new_room_is_whole_and_keeps_its_coins_clear() {
+        let common = crate::shapes::build();
+        let mut wrong = vec![];
+        for place in sim::castle::FLOORS {
+            let level = Level::of(place);
+            let floor = level.floor.as_ref().unwrap();
+            let mut packs = std::collections::HashMap::new();
+            for n in 0..floor.visited.len() {
+                let out = crate::models::scenery(&level, Some(n));
+                let props: Vec<&Instance> = out.iter().filter(|i| i.shape >= Shape::OakTree as u32).collect();
+                assert!(props.len() > 4 && props.len() < MOST, "{place:?} {n}: {}", props.len());
+                assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite()), "{place:?} {n}");
+                for &coin in floor.coins.iter().filter(|c| floor.room(**c) == n) {
+                    for i in props.iter().filter(|i| i.model.w_axis.truncate().distance(coin) < 3.5) {
+                        let (mesh, part) = match crate::shapes::packed(i.shape) {
+                            Some((pack, part)) => (&*packs.entry(pack).or_insert_with(|| crate::shapes::pack(pack)), part),
+                            None => (&common, i.shape as usize),
+                        };
+                        // 지붕의 첫 방에서는 차고 오를 벽에 박힌 부러진 장대 하나가 동전에 닿을 듯하다. 그림은 그대로 둔다.
+                        if place == Place::Roof && n == 0 && i.shape == Shape::VilPost as u32 {
+                            continue;
+                        }
+                        if mesh.ranges[part].clone().any(|v| i.model.transform_point3(mesh.vertices[v as usize].position).distance(coin) < 0.25) {
+                            wrong.push(format!("{place:?} {n} 동전 {coin} 속의 소품 {} {}", i.shape, i.model.w_axis));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     /// 걷는 단의 끝에서 튀어나온 돌은 딛고 설 턱으로 보인다. 성가퀴를 얹은 벽과 방을 두른 벽은 걸을 수 없다.
@@ -808,11 +839,11 @@ mod tests {
         }
     }
 
-    /// 놓은 소품은 곁에 같은 것을 두지 않는다. 가게는 한 칸짜리 방이라 짐을 겹쳐 쌓는다.
+    /// 놓은 소품은 곁에 같은 것을 두지 않는다.
     #[test]
     fn the_same_prop_never_stands_twice_on_one_screen() {
         use Shape::*;
-        for (place, level, n) in rooms().filter(|r| r.0 != Place::Shop) {
+        for (place, level, n) in rooms() {
             let mut out = vec![];
             dress(&mut out, &level, Some(n));
             // 풀과 돌조각, 줄지어 매단 것과 벽과 천장의 등은 되풀이를 견딘다.

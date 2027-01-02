@@ -240,7 +240,9 @@ mod tests {
 
     /// x가 -6에서 90까지인 방. `pits`에는 바닥이 없다.
     fn hall(pits: &[[f32; 2]]) -> Level {
-        Level::shell(Place::Rooms, &[-6.0, 90.0], pits, 88.0)
+        let mut l = Level::shell(Place::Roof, &[-6.0, 90.0], pits, 88.0);
+        l.floor_mut().tall = true;
+        l
     }
 
     /// 사람들은 공에서 떨어진 서쪽 끝에 선다.
@@ -305,17 +307,17 @@ mod tests {
 put(&mut w, 0, at + Vec3::Y * 1.5);
         run(&mut w, BALL_TICKS + 60, [IDLE; 2]);
         assert!(player(&w, 0).ground.is_some() && (player(&w, 0).pos.y - 1.9).abs() < 0.01, "{}", player(&w, 0).pos);
-        // 고양이의 돌진은 재우고, 밟기와 예전 층의 방울은 쓰러뜨린다.
-        for (place, stomp, sleeps) in [(Place::Rooms, false, true), (Place::Rooms, true, false), (Place::Garden, false, false)] {
+        // 고양이의 돌진은 재우고, 밟기와 높은 방이 아닌 층의 방울은 쓰러뜨린다.
+        for (tall, stomp, sleeps) in [(true, false, true), (true, true, false), (false, false, false)] {
             let mut l = hall(&[]);
-            l.floor_mut().tall = place == Place::Rooms;
+            l.floor_mut().tall = tall;
             l.add_enemy(EnemyKind::Chaser, Vec3::new(8.0, 0.6, 0.0), Vec3::Z);
             let mut w = world(l, 1);
             w.party.skills = vec![Skill::Beast];
             put(&mut w, 0, if stomp { Vec3::new(8.0, 3.0, 0.0) } else { Vec3::new(4.0, 0.0, 0.0) });
             w.players[0].as_mut().unwrap().vel.x = if stomp { 0.0 } else { 15.0 };
             run(&mut w, 40, [Input { roll: !stomp, ..IDLE }, IDLE]);
-            assert_eq!((w.level.enemies[0].alive, ball(&w, 0).is_some()), (false, sleeps), "{place:?} {stomp}");
+            assert_eq!((w.level.enemies[0].alive, ball(&w, 0).is_some()), (false, sleeps), "{tall} {stomp}");
         }
     }
 
@@ -488,7 +490,8 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
         };
         let (mut rides, mut kicks) = (0, 0);
         for round in 0..30 {
-            let mut l = Level::shell(Place::Rooms, &[-6.0, 14.0], &[], 60.0);
+            let mut l = Level::shell(Place::Roof, &[-6.0, 14.0], &[], 60.0);
+            l.floor_mut().tall = true;
             // 머리 위로 내려오는 발판이 사람을 누르는 것은 공과 상관없으므로 사람보다 높이 둔다.
             l.mover(Vec3::new(8.0, 2.0, 0.0), Vec3::new(8.0, 5.0, 0.0), Vec2::new(5.0, 5.0), 4.0, 0.0);
             l.mover(Vec3::new(0.0, 0.6, -4.0), Vec3::new(6.0, 0.6, -4.0), Vec2::new(3.0, 3.0), 3.0, 0.0);
@@ -694,7 +697,7 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
         assert!(ball(&w, n).unwrap().left > BALL_TICKS - 40 && w.shots.iter().any(|s| s.pos.x > 9.0));
         // 구르는 공은 보스에게 30을 준다.
         let mut w = world(hall(&[]), 1);
-        let mut boss = Boss::new(Place::Garden, Vec3::new(30.0, 1.5, 0.0), 1.5, 500.0);
+        let mut boss = Boss::new(Place::Roof, Vec3::new(30.0, 1.5, 0.0), 1.5, 500.0);
         (boss.awake, boss.shield) = (true, 0);
         w.level.floor_mut().boss = Some(boss);
         let n = asleep(&mut w, Vec3::new(20.0, 0.0, 0.0));
@@ -723,6 +726,11 @@ put(&mut w, 1, at + Vec3::new(-0.4, BALL_RADIUS, 0.0));
             top = top.max(player(&w, 0).pos.y);
         }
         assert!(top > 13.0, "{top}");
+        // 높은 데서 내려서면 새 층이 받아 주므로 낮게 내려왔을 때 내린다.
+        while player(&w, 0).pos.y > 4.5 {
+            w.step([IDLE; 2]);
+            assert!(player(&w, 0).ride.is_some() || player(&w, 0).ground.is_some());
+        }
         assert!(run_west(&mut w));
     }
 

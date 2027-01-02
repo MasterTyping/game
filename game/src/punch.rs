@@ -12,7 +12,6 @@ use sim::clock::{belfry, echo, sway, tune};
 use sim::crystal::{falls, light};
 use sim::heart::slam;
 use sim::rpg::{Element, Event};
-use sim::shop::cue as shop;
 use sim::throne::{listen, steps};
 use sim::{DT, Input, MORPH_BURST, MORPH_TICKS, State, World};
 
@@ -53,7 +52,6 @@ fn weigh(event: Event, place: Place) -> Option<Blow> {
         Event::Bounce(_) => blow(0, 0.04, 0.2, 4),
         Event::Knock(_) => blow(3, 0.07, 0.5, 6),
         Event::Prize(..) | Event::LevelUp | Event::Learned(_) => blow(0, 0.0, 0.4, 14),
-        Event::Secret => blow(0, 0.1, 0.4, 16),
         Event::Cast(_) | Event::Uncork => blow(0, 0.0, 0.3, 5),
         Event::Saved => blow(0, 0.0, 0.35, 9),
         // 수박은 묵직하다.
@@ -81,7 +79,7 @@ fn cued(place: Place, n: u8) -> Option<Blow> {
     match place {
         // 덮개와 두레박은 멀리서 움직인다.
         Place::Well | Place::Belfry | Place::Keep | Place::Steeple | Place::Summit => None,
-        Place::Garden | Place::Rooms | Place::Roof => match n {
+        Place::Garden | Place::Roof => match n {
             // 갓털에 매달리고, 바람에 떠밀리고, 잔에 들고, 제 바람에 밀린다.
             0 => blow(0, 0.0, 0.2, 5),
             1 => blow(0, 0.04, 0.3, 5),
@@ -152,20 +150,6 @@ fn cued(place: Place, n: u8) -> Option<Blow> {
         },
         // 돌아온 의자가 샘가에 앉는다.
         Place::Hub => if n == 1 { blow(3, 0.26, 0.7, 14) } else { None },
-        Place::Shop => match n {
-            shop::THROW => blow(0, 0.06, 0.4, 6),
-            shop::KNOCK => blow(0, 0.1, 0.4, 5),
-            shop::LOW | shop::LAMP | shop::GRAB | shop::TAKE => blow(0, 0.0, 0.25, 4),
-            shop::HIGH | shop::TRUE | shop::PAID | shop::HOME => blow(0, 0.1, 0.5, 16),
-            shop::TIGHT => blow(2, 0.08, 0.5, 6),
-            shop::SEAL | shop::STAMP => blow(3, 0.18, 0.7, 12),
-            shop::SLAM | shop::SIGN => blow(4, 0.36, 0.9, 18),
-            shop::ROLL => blow(0, 0.02, 0.2, 6),
-            shop::RATTLE => blow(0, 0.05, 0.45, 14),
-            shop::SLIDE => blow(0, 0.06, 0.35, 40),
-            shop::VOID | shop::HANG | shop::SLIP => blow(0, 0.05, 0.35, 10),
-            _ => None,
-        },
     }
 }
 
@@ -500,8 +484,20 @@ mod tests {
     #[test]
     fn every_floor_weighs_its_own_cues() {
         let heavy = |place, n| cued(place, n).unwrap();
+        for (place, n) in [(Place::Roof, 8), (Place::Glass, falls::OPENED)] {
+            let one = heavy(place, n);
+            assert!(one.stop > 0 && one.buzz.0 > 0.6 && one.shake <= 1.0, "{place:?} {n}");
+            assert!(Jolt { at: None, who: 0, shake: one.shake, age: 0 }.long() <= 60.0);
+        }
+        // 나머지 새 층의 일은 멀리서 일어나 소리와 그림만으로 족하다.
+        assert!([Place::Well, Place::Belfry, Place::Keep, Place::Steeple, Place::Summit].into_iter().all(|place| (0..=u8::MAX).all(|n| cued(place, n).is_none())));
+    }
+
+    #[test]
+    fn the_old_floors_weigh_their_own_cues() {
+        let heavy = |place, n| cued(place, n).unwrap();
         let bell = heavy(Place::Clock, belfry::WEDGE);
-        for (place, n) in [(Place::Garden, 8), (Place::Crystal, falls::OPENED), (Place::Heart, slam::DROPPED), (Place::Throne, listen::STAMP), (Place::Hub, 1), (Place::Shop, shop::SLAM)] {
+        for (place, n) in [(Place::Garden, 8), (Place::Crystal, falls::OPENED), (Place::Heart, slam::DROPPED), (Place::Throne, listen::STAMP), (Place::Hub, 1)] {
             let one = heavy(place, n);
             assert!(one.stop > 0 && one.buzz.0 > 0.6 && one.shake < bell.shake, "{place:?} {n}");
         }

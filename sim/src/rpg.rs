@@ -83,7 +83,7 @@ impl Skill {
     }
 }
 
-/// 상점에서 파는 것.
+/// 좌판에서 파는 것.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Ware {
     /// 숨은 발판의 윤곽이 보인다.
@@ -311,7 +311,7 @@ pub struct Party {
     pub purse: u32,
     /// 산 물건. 무기는 `weapons`에 있다.
     pub wares: Vec<Ware>,
-    /// 보스를 이긴 층과 끝까지 간 새 방.
+    /// 보스를 이긴 층.
     pub cleared: Vec<Place>,
     #[serde(default)]
     pub skills: Vec<Skill>,
@@ -321,12 +321,6 @@ pub struct Party {
     /// 안뜰에서 주운 동전의 자리. 안뜰은 늘 새로 지으므로 따로 적는다.
     #[serde(default)]
     pub trove: Vec<[i32; 3]>,
-    /// 놀이로 물건을 거저 얻은 가게와, 그 물건을 벌써 골랐는지. 가게마다 한 번뿐이다.
-    #[serde(default)]
-    pub deals: Vec<(Place, bool)>,
-    /// 외상으로 가져가고 아직 갚지 않은 동전. 보스를 이기면 잊는다.
-    #[serde(default)]
-    pub debt: u32,
     /// 안뜰로 돌아와 앉는 것을 본 의자의 수. 한 번 앉은 의자는 다시 내려오지 않는다.
     #[serde(default)]
     pub chairs: usize,
@@ -334,7 +328,7 @@ pub struct Party {
 
 impl Default for Party {
     fn default() -> Self {
-        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![], deals: vec![], debt: 0, chairs: 0 }
+        Self { level: 1, xp: 0, weapons: vec![0], purse: 0, wares: vec![], cleared: vec![], skills: vec![], signs: vec![], trove: vec![], chairs: 0 }
     }
 }
 
@@ -461,8 +455,6 @@ pub enum Event {
     Bounce(u32),
     /// 체력이 다해 쓰러졌다.
     Faint,
-    /// 숨은 문이 드러났다.
-    Secret,
     /// 구슬이 터지며 능력을 배웠다.
     Learned(Skill),
     /// 등롱이 떨어지기 시작했다.

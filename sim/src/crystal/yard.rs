@@ -12,7 +12,6 @@ use crate::camera::{Shot, View};
 use crate::castle::{HEDGE, Swap, Wind};
 use crate::level::{Block, EnemyKind, Hook, Level, Look, SwitchKind};
 use crate::rooms::{Bot, bell, slide};
-use crate::rpg::Ware;
 use crate::{Input, World};
 
 const fn v(x: f32, y: f32, z: f32) -> Vec3 {
@@ -79,8 +78,6 @@ pub(crate) fn build(l: &mut Level) {
     l.slab(v(7.7, 1.4, -6.2), Vec2::splat(2.2), Look::Ghost);
     coins(l, v(1.7, 7.7, -6.6), Vec3::X * 1.1, 4);
     coins(l, v(21.0, 8.0, 0.0), Vec3::X * 1.3, 3);
-    // 금빛 문의 단서: 벽 앞에서 끝나는 동전 줄
-    l.hidden_shop(v(33.0, 0.0, -6.8), &[(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)]);
     coins(l, v(33.0, 0.8, 1.5), Vec3::NEG_Z * 1.8, 4);
     l.add_enemy(EnemyKind::Chaser, v(29.0, 0.6, 3.0), Vec3::Z);
 

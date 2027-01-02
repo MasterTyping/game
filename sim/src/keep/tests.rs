@@ -118,7 +118,7 @@ fn every_camp_leads_on() {
         let mut w = wake(&[0], camp, 0.0);
         assert_eq!(w.level.floor_mut().camp, Some(camp));
         w.party.cleared.extend([Place::Roof, Place::Belfry, Place::Glass]);
-        let mut again = World::new(Level::of(Place::Hub));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&w.save()), "{camp}");
         again.story = false;
         again.join(0);
@@ -504,7 +504,7 @@ fn the_cellar_cannot_be_missed() {
         let mut w = wake(&[0], camp, 0.0);
         w.party.cleared.extend([Place::Roof, Place::Belfry, Place::Glass]);
         w.told = HEARD.to_vec();
-        let mut again = World::new(Level::of(Place::Hub));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&w.save()));
         again.story = true;
         again.join(0);

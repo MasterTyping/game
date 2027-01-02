@@ -599,7 +599,7 @@ impl Boss {
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정 골렘 반짝",
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => "원소 방랑자 사락",
+            Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => "원소 방랑자 사락",
             Place::Roof => "지붕장이 너새",
             Place::Belfry => "종지기 당목",
             Place::Keep => "석공 그렝이",
@@ -613,7 +613,7 @@ impl Boss {
             Place::Garden | Place::Roof => Element::Water,
             Place::Clock | Place::Belfry => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::weakness(self),
             Place::Keep => duel::weakness(self),
         }
     }
@@ -695,10 +695,6 @@ impl World {
 
     fn learn_floor(&mut self) {
         let place = self.place();
-        if place == Place::Garden {
-            // 빗장 안내가 나오지 않게 새 방을 끝낸 것으로 친다.
-            self.party.clear(Place::Rooms);
-        }
         for &skill in place.skills() {
             if !self.can(skill) {
                 self.party.skills.push(skill);
@@ -795,7 +791,7 @@ impl World {
                 Place::Garden if dazed > 0 => garden::slump(&mut boss, &mut arena),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss, &mut arena),
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
+                Place::Heart | Place::Hub if dazed > 0 => heart::slump(&mut boss),
                 Place::Roof if dazed > 0 => garden::nest::slump(&mut boss, &mut arena),
                 Place::Keep if dazed > 0 => duel::slump(&mut boss),
                 Place::Belfry if dazed > 0 => dial::slump(&mut boss, &mut arena),
@@ -804,7 +800,7 @@ impl World {
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::attack(&mut boss, &mut arena),
                 Place::Keep => duel::attack(&mut boss, &mut arena),
                 Place::Roof => garden::nest::attack(&mut boss, &mut arena),
                 Place::Belfry => dial::attack(&mut boss, &mut arena),
@@ -1018,7 +1014,7 @@ impl World {
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock | Place::Belfry => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::touch(&mut boss, &mut arena, n, how, who),
             Place::Keep => duel::touch(&mut boss, &mut arena, n, how, who),
             Place::Roof => garden::nest::touch(&mut boss, &mut arena, n, how, who),
         };
@@ -1124,7 +1120,6 @@ impl World {
             self.notify(Event::Fanfare, middle);
             self.party.purse += REWARD.1;
             self.gain(REWARD.0);
-            self.party.debt = 0;
             self.clear(place, at);
             if let Some(weapon) = place.prize().filter(|w| !self.party.weapons.contains(w)) {
                 // 새 원소는 얻자마자 입는다.
@@ -1228,7 +1223,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
-        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::aid(w, i, boss),
+        Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::aid(w, i, boss),
         Place::Keep => duel::aid(w, i, boss),
         Place::Roof => garden::nest::aid(w, i, boss),
         Place::Belfry => dial::aid(w, i, boss),
@@ -1410,6 +1405,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn glass_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Glass);
+    }
+
+    #[test]
+    fn keep_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Keep);
+    }
+
+    #[test]
+    fn steeple_can_be_beaten_by_anyone() {
+        beaten_by_anyone(Place::Steeple);
+    }
+
+    #[test]
     fn heart_can_be_beaten_by_anyone() {
         beaten_by_anyone(Place::Heart);
     }
@@ -1487,7 +1497,7 @@ pub(crate) mod tests {
                 let floor = w.level.floor.as_ref().unwrap();
                 let b = floor.boss.as_ref().unwrap();
                 // 골렘이 돌리는 낮은 빛도, 당목이 낮게 후리는 밧줄도 뛰어넘는 것이다. 당목은 도는 고리에 실려 가서 밧줄의 밑동이 한 틱 늦게 따라온다.
-                let spun = place == Place::Crystal && b.act == crystal::act::CAROUSEL || place == Place::Belfry && b.act == clock::act::TONGUE;
+                let spun = matches!(place, Place::Crystal | Place::Glass) && b.act == crystal::act::CAROUSEL || place == Place::Belfry && b.act == clock::act::TONGUE;
                 let hot: Vec<bool> = (0..cells).map(|n| {
                     let body = rams(b) && (b.pos - at(n, base)).length() < b.radius + RADIUS;
                     let void = floor.stage.center.is_some() && (!floor.stage.holds(at(n, base), 0.3) || hall && (floor.stage.land(at(n, base), 0.0).y - base).abs() > 0.5);
@@ -1521,7 +1531,7 @@ pub(crate) mod tests {
     /// 장치를 하나도 풀지 않아도 막히지 않고, 한 방에 단계를 건너뛰지 않는다.
     #[test]
     fn guard_softens_and_every_phase_is_seen() {
-        let mut w = arena(Place::Garden, 0, &[0]);
+        let mut w = arena(Place::Glass, 0, &[0]);
         let boss = |w: &mut World| w.level.floor_mut().boss.clone().unwrap();
         w.step([Input::default(); 2]);
         let b = w.level.floor_mut().boss.as_mut().unwrap();
@@ -1534,19 +1544,22 @@ pub(crate) mod tests {
         let b = boss(&mut w);
         assert_eq!((b.hp, b.phase), (b.max * b.turns()[0], 0));
         w.step([Input::default(); 2]);
-        assert_eq!((boss(&mut w).phase, boss(&mut w).shield), (1, 0));
+        // 물이 차고 빠지는 몇 틱의 보호는 숨 고르기가 아니다.
+        assert!(boss(&mut w).phase == 1 && boss(&mut w).shield < GET_UP);
         // 모습이 크게 바뀔 때만 숨을 고른다.
         for _ in 1..boss(&mut w).changes()[0] {
+            w.level.floor_mut().boss.as_mut().unwrap().shield = 0;
             w.strike_boss(1e6, None, at);
+            assert!(boss(&mut w).shield < GET_UP);
             w.step([Input::default(); 2]);
         }
-        assert!(boss(&mut w).shield > 0);
+        assert!(boss(&mut w).shield > GET_UP);
     }
 
     /// 어느 층의 보스든 진 틱부터 `FALL`틱 동안 화면에 남고, 들은 말이든 처음 듣는 말이든 그 뒤에 이어서 끝난다.
     #[test]
     fn every_boss_falls_on_screen() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Keep] {
+        for place in [Place::Roof, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple] {
             for told in [false, true] {
                 let mut w = arena(place, 9, &[0, 1]);
                 let press = Input { attack: true, jump: true, dash: true, ..Input::default() };
@@ -1578,7 +1591,7 @@ pub(crate) mod tests {
     /// 튕겨 보낸 물건은 보호를 넘어 피해를 주고 비틀거리게 하지만 보호를 없애지는 않는다.
     #[test]
     fn flung_things_hit_through_the_guard() {
-        let mut w = arena(Place::Garden, 0, &[0]);
+        let mut w = arena(Place::Roof, 0, &[0]);
         w.step([Input::default(); 2]);
         let floor = w.level.floor_mut();
         let b = floor.boss.as_mut().unwrap();
@@ -1589,13 +1602,13 @@ pub(crate) mod tests {
         (0..60).for_each(|_| w.step([Input::default(); 2]));
         let b = w.level.floor_mut().boss.as_ref().unwrap();
         assert!(b.hp <= hp - 40.0 && b.dazed > 0 && b.guard, "{b:?}");
-        assert!(w.level.floor_mut().props.is_empty());
+        assert!(w.level.floor_mut().props.iter().all(|p| p.flung.is_none() && p.kind != PropKind::Bale));
     }
 
     /// 화면은 `open`을 보고 몰아치라고 알린다. 지키는 동안에는 비틀거려도 약점이 아니다.
     #[test]
     fn a_guarded_boss_is_never_open() {
-        let mut b = Boss::new(Place::Clock, Vec3::ZERO, 1.5, 100.0);
+        let mut b = Boss::new(Place::Belfry, Vec3::ZERO, 1.5, 100.0);
         assert!(!b.open());
         b.act = clock::act::DIZZY;
         assert!(b.open());

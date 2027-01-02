@@ -260,12 +260,11 @@ mod tests {
     use super::super::meadow;
     use super::super::tree::tests::alone;
     use super::*;
-    use crate::castle::Place;
     use crate::rpg::Ware;
 
     fn world(players: &[usize]) -> World {
         let mut w = World::new(alone(meadow::WIDE, MEADOW, meadow::build));
-        w.party.clear(Place::Rooms);
+        [Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water].into_iter().for_each(|s| w.party.learn(s));
         w.level.floor_mut().camp = Some(0);
         players.iter().for_each(|&i| w.join(i));
         w.step([Input::default(); 2]);

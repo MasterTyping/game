@@ -577,7 +577,7 @@ pub(super) mod tests {
 
     pub(in crate::throne) fn world(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Throne));
-        // 아무 버튼이나 누르는 봇이 가게로 새면 만찬장을 재지 못한다. 가게 문은 `shop.rs`가 따로 본다.
+        // 아무 버튼이나 누르는 봇이 문으로 새면 만찬장을 재지 못한다.
         w.level.floor_mut().doors.clear();
         w.party.skills = vec![Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
         players.iter().for_each(|&i| w.join(i));
@@ -1103,5 +1103,115 @@ pub(super) mod tests {
             worst = worst.max(w.tick - from);
         }
         println!("가장 오래 걸린 마무리 {:.1}초", worst as f32 / 60.0);
+    }
+
+    /// 첨탑의 밥집에 선 사람들. 걸음의 규칙은 거기에서도 같다.
+    fn hall(players: &[usize]) -> World {
+        let mut w = crate::steeple::tests::wake(players, 0, 0.0);
+        w.reveal = None;
+        w
+    }
+
+    /// 밥집의 길 가운데 `owner`의 `rank`번째 칸.
+    fn cell(w: &World, owner: usize, rank: usize) -> usize {
+        floor(w).throne.lanes.iter().position(|l| w.level.switches[l.switch].group == crate::steeple::BOARD && l.owner == owner && l.rank == Some(rank)).unwrap()
+    }
+
+    fn far(w: &World, i: usize, k: usize) -> f32 {
+        lane(w, k).measure(who(w, i).pos).0
+    }
+
+    /// 휜 길을 따라 `to`까지 `speed`만큼 기울여 간다. 틱마다 `also`를 함께 누른다.
+    fn bend(w: &mut World, i: usize, k: usize, to: f32, speed: f32, also: impl Fn(f32) -> Input) {
+        let sign = (to - far(w, i, k)).signum();
+        for _ in 0..600 {
+            let at = far(w, i, k);
+            if (to - at) * sign <= 0.0 { return }
+            let way = (lane(w, k).at(at + sign * 1.5).0 - who(w, i).pos).with_y(0.0).normalize() * speed;
+            let mut inputs = [IDLE; 2];
+            inputs[i] = Input { stick: lean(w, i, way).stick, ..also(at) };
+            w.step(inputs);
+        }
+        panic!("{to}에 닿지 못했다: {}", far(w, i, k));
+    }
+
+    /// 휜 상에서도 한 번 뛰거나 돌진하며 달려도 빛이 끝까지 따라온다.
+    #[test]
+    fn one_jump_or_one_dash_never_stops_the_light_on_the_boards() {
+        for (i, act, from) in (0..2).flat_map(|i| (0..3).flat_map(move |act| [0.5f32, 1.0, 3.0, 5.0].map(|at| (i, act, at)))) {
+            let mut w = hall(&[i]);
+            let k = cell(&w, i, 0);
+            let at = lane(&w, k).at(-3.0).0;
+            put(&mut w, i, at);
+            let leap = [0.6, 4.0, 1.0][act];
+            bend(&mut w, i, k, CELL - 0.8, 1.0, |at| {
+                let now = (from..from + leap).contains(&at);
+                Input { jump: act < 2 && now, dash: act == 2 && now, ..IDLE }
+            });
+            wait(&mut w, 60);
+            assert!(lane(&w, k).done(&w) && w.falls == 0, "{i} {act} {from} {}", lane(&w, k).lit);
+        }
+    }
+
+    /// 휜 상의 가운데에 내려서서 기다리기만 해서는 켜지지 않는다. 쉬는 사람의 그림자가 걷기 전까지다.
+    #[test]
+    fn standing_on_a_board_does_not_walk_it() {
+        for (i, far) in (0..2).flat_map(|i| [2.5, 4.0, 6.0].map(|far| (i, far))) {
+            let mut w = hall(&[0, 1]);
+            let k = cell(&w, i, 0);
+            let at = lane(&w, k).at(far).0;
+            put(&mut w, i, at);
+            wait(&mut w, ferry::REST - 20);
+            assert_eq!(lane(&w, k).lit, 0.0, "{i} {far}");
+        }
+    }
+
+    /// 휜 상에서도 되돌아 걸으면 널이 물러나고, 떠나면 120틱 버틴 뒤에 물러난다. 누가 선 널은 그대로다.
+    #[test]
+    fn a_half_walked_board_follows_and_waits() {
+        for i in 0..2 {
+            let mut w = hall(&[0, 1]);
+            let k = cell(&w, i, 0);
+            let at = lane(&w, k).at(0.2).0;
+            put(&mut w, i, at);
+            bend(&mut w, i, k, 4.0, 0.4, |_| IDLE);
+            let half = values(&w, k);
+            assert!(half[..2] == [1.0; 2] && half[3] == 0.0, "{half:?}");
+            bend(&mut w, i, k, 0.4, 0.4, |_| IDLE);
+            wait(&mut w, 60);
+            assert!(values(&w, k)[2..].iter().all(|&v| v == 0.0) && !lane(&w, k).done(&w), "{:?}", values(&w, k));
+            for rider in [false, true] {
+                let mut w = hall(&[0, 1]);
+                put(&mut w, i, at);
+                bend(&mut w, i, k, 4.5, 0.5, |_| IDLE);
+                wait(&mut w, 40);
+                if rider {
+                    let on = lane(&w, k).parts[0].1;
+                    put(&mut w, 1 - i, on);
+                }
+                let door = crate::steeple::board::DOOR[0] + Vec3::X;
+                put(&mut w, i, door);
+                let (from, lit) = (w.tick, lane(&w, k).lit);
+                while lane(&w, k).lit == lit && w.tick - from < 130 { wait(&mut w, 1) }
+                assert!(if rider { lane(&w, k).lit == lit && values(&w, k)[0] == 1.0 } else { (118..=123).contains(&(w.tick - from)) }, "{i} {rider} {}", w.tick - from);
+            }
+        }
+    }
+
+    /// 짝의 널이 아직 오지 않은 데를 떠서 지난 것은 걸은 것이 아니다.
+    #[test]
+    fn flying_over_missing_boards_does_not_walk_them() {
+        for (i, laid) in (0..2).flat_map(|i| [false, true].map(|laid| (i, laid))) {
+            let mut w = hall(&[0, 1]);
+            let (k, mate) = (cell(&w, i, 1), cell(&w, 1 - i, 0));
+            if laid { finish(&mut w, [mate]) }
+            for t in 0..60 {
+                let at = lane(&w, k).at(0.2 + t as f32 * 0.1).0;
+                let p = w.players[i].as_mut().unwrap();
+                (p.pos, p.vel, p.ground) = (at + Vec3::Y * (RADIUS + 1.0), Vec3::ZERO, None);
+                w.step([IDLE; 2]);
+            }
+            assert_eq!(lane(&w, k).lit > 3.0, laid, "{i} {}", lane(&w, k).lit);
+        }
     }
 }

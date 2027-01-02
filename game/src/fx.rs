@@ -891,16 +891,6 @@ pub fn notices(out: &mut Vec<Instance>, world: &World, held: &[(u32, u32)], t: f
                 rising(out, at - Vec3::Y, 0xffd58a, run(50.0), (10, 0.9), seed);
             }
             Event::LevelUp => glory(out, at - Vec3::Y * 0.5, GOLD, run(60.0), seed),
-            Event::Secret => {
-                // 벽이 연기가 되어 걷히고 문이 드러난다.
-                for i in 0..14 {
-                    let side = Vec3::new(random(seed + i) - 0.5, random(seed + i + 40) - 0.5, 0.4) * Vec3::new(3.6, 4.0, 1.0);
-                    if let Some(p) = run(40.0) {
-                        puff(out, at + side * (1.0 + p * 0.5), 1.5, hex(0x857b72), (seed + i, p));
-                    }
-                }
-                glory(out, at - Vec3::Y * 1.9, 0xffdf8a, run(70.0), seed);
-            }
             Event::Learned(Skill::Wind | Skill::Beast) if world.place() == Place::Roof => crate::worn::breeze(out, at, age, seed),
             Event::Learned(Skill::DoubleJump) if world.place() == Place::Roof => crate::roof::loft::learned(out, at, age, seed),
             Event::Learned(_) if matches!(world.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple | Place::Summit) => crate::worn::kindle(out, at, age, seed),
@@ -1247,7 +1237,7 @@ mod tests {
     /// 충돌의 자취는 어느 층에서나 피었다가 1초 안에 말끔히 사라진다.
     #[test]
     fn every_crash_settles() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in sim::castle::FLOORS {
             for form in 0..4 {
                 let drawn = |age: f32| {
                     let mut out = vec![];

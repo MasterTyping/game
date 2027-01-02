@@ -1,4 +1,4 @@
-//! 새 방의 모습. 정원의 재료와 소품을 그대로 쓴다.
+//! 층마다 함께 쓰는 장식과 장치의 모습.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -6,53 +6,17 @@ use glam::{Quat, Vec3};
 use sim::castle::{Blade, Drop, Place};
 use sim::level::{Block, Level, Look};
 use sim::rpg::Element;
-use sim::rooms::{COLUMN_Z, COLUMNS, STEPS, STEPS_DEEP};
 
 use crate::dressing::gothic;
 use crate::fx::Style;
-use crate::{devices, fx, theatre};
-use crate::garden::{THEME, turf};
+use crate::{devices, fx};
+use crate::garden::THEME;
 use crate::models::{Rig, Theme, hex, instance, prop, random};
 use crate::render::{BRICK, BUBBLE, BURNING, ENERGY, GLOW, GRASS, Instance, PLAIN, WOOD};
 use crate::shapes::Shape::{Armillary, Ball, BellEnamel, Box, Bush, CageLamp, CordChain, CordRope, Flower, LampGlass, LeadedPane, MillDrum, Debris, Rock, Rose, RoseGlass, SongBell, WellBucket};
 
 const LEAVES: [u32; 3] = [0x4f9e3c, 0x5fae45, 0x3f8f58];
 const PETALS: [u32; 3] = [0xff8fb0, 0xf7f4ff, 0xffd84a];
-
-pub fn decor(out: &mut Vec<Instance>, level: &Level) {
-    dress(out, level, &THEME);
-    theatre::decor(out, level);
-    crate::garden::gallery::decor(out, level);
-    crate::garden::well::decor(out);
-    // 긴 길의 끝마다 달빛이 비치는 큰 장미창: 첫 질주에서 보이는 굴뚝의 벽, 땅의 끝, 가운데 단의 끝, 종 벽 너머.
-    rose(out, Vec3::new(82.97, 20.2, 0.0), -FRAC_PI_2, 2.5);
-    rose(out, Vec3::new(240.95, 8.0, 0.0), -FRAC_PI_2, 2.4);
-    rose(out, Vec3::new(240.95, 37.0, 0.0), -FRAC_PI_2, 2.0);
-    rose(out, Vec3::new(89.43, 19.1, 0.0), FRAC_PI_2, 1.6);
-    // 극장 앞뒤의 단과 기둥
-    let mut rig = Rig::new(out, Vec3::ZERO, Quat::IDENTITY);
-    let [north, south] = STEPS_DEEP;
-    for [west, east, top] in STEPS {
-        turf(&mut rig, Vec3::new((west + east) / 2.0, top, (north + south) / 2.0), (east - west) / 2.0, (south - north) / 2.0);
-    }
-    for x in COLUMNS {
-        gothic::pillar(out, Vec3::new(x, 0.0, COLUMN_Z), Quat::IDENTITY, 26.0, true, THEME.trim);
-    }
-    candles(out, 0.0, &[
-        // 극장의 양옆
-        [9.4, 0.0, -10.5], [12.4, 0.0, 7.0], [79.6, 0.0, 6.4], [80.2, 0.0, -6.0], [79.4, 0.0, -15.0], [93.5, 0.0, 7.2],
-        // 땅길. 보루의 가장자리와 다리의 난간 곁에 켠다.
-        [107.4, 0.0, -7.2], [111.0, 0.0, 5.4], [128.4, 0.0, -7.0], [131.6, 0.0, 7.0], [136.4, 0.0, -7.0], [141.0, 0.0, -7.0], [150.6, 0.0, 6.2], [194.6, 0.0, -6.0], [196.0, 0.0, 4.4], [212.4, 0.0, -4.6],
-        // 가운데 단과 윗단이 회랑에 이어지는 곳
-        [102.6, 12.0, 7.2], [88.6, 12.0, 7.2], [90.0, 24.0, 7.2], [104.0, 24.0, 7.2], [204.0, 24.0, 7.2], [205.0, 24.0, -11.0], [223.4, 24.0, -7.0], [234.0, 24.0, 6.6],
-        // 우물: 단마다 북쪽 벽 밑에
-        [288.0, 0.0, -4.2], [302.6, 0.0, -4.2], [308.0, 0.0, -4.2], [322.6, 0.0, -4.2], [347.6, 0.0, -4.2], [360.0, 0.0, -4.2],
-        [294.4, 12.0, -4.2], [304.0, 12.0, -4.2], [321.0, 12.0, -4.2], [334.0, 12.0, -4.2], [345.0, 12.0, -4.2], [356.0, 12.0, -4.2],
-        [289.0, 24.0, -4.2], [299.0, 24.0, -4.2], [320.6, 24.0, -4.2], [333.0, 24.0, -4.2], [343.0, 24.0, -4.2], [359.0, 24.0, -4.2],
-        [293.0, 36.0, -4.2], [306.6, 36.0, -4.2], [321.0, 36.0, -4.2], [337.0, 36.0, -4.2], [348.0, 36.0, -4.2], [361.0, 36.0, -4.2],
-        [290.0, 48.0, -4.2], [309.4, 48.0, -4.2],
-    ]);
-}
 
 /// 벽에 낸 큰 장미창. `turn`은 남쪽에서 돌아선 각도, 반지름은 `size`의 2.34배다.
 pub(crate) fn rose(out: &mut Vec<Instance>, at: Vec3, turn: f32, size: f32) {

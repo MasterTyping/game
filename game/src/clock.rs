@@ -641,13 +641,15 @@ mod tests {
     /// 기둥에 부딪칠 줄만 금빛이다.
     #[test]
     fn a_lane_into_a_pillar_turns_gold() {
-        let level = Level::of(Place::Clock);
+        let level = Level::of(Place::Belfry);
         let stage = &level.floor.as_ref().unwrap().stage;
         let post = stage.posts[0].0;
-        for (back, gold) in [(8.0, true), (20.0, false)] {
+        // 당목은 모자라면 `STRETCH`만큼 더 내딛는다.
+        for (back, gold) in [(8.0, true), (24.0, false)] {
             let way = (post - stage.center.unwrap()).normalize();
             let at = post - way * back + Vec3::Y * 1.4;
-            let mut b = Boss::new(Place::Clock, at, 1.5, 100.0);
+            assert!(stage.holds(at, 0.0), "{back}");
+            let mut b = Boss::new(Place::Belfry, at, 1.5, 100.0);
             (b.act, b.ticks, b.facing) = (act::CHARGE, 60, way);
             let mut out = vec![];
             omen(&mut out, &b, stage, at);

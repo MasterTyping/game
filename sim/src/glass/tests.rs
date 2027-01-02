@@ -124,7 +124,7 @@ fn every_camp_leads_on() {
             let mut w = wake(&[0], camp, 0.0);
             assert_eq!(w.level.floor_mut().camp, Some(camp));
             w.party.cleared.extend([Place::Roof, Place::Belfry]);
-            let mut again = World::new(Level::of(Place::Hub));
+            let mut again = World::new(Level::of(Place::Roof));
             assert!(again.restore(&w.save()), "{camp}");
             again.story = false;
             again.join(0);

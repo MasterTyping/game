@@ -8,7 +8,6 @@ use super::drum;
 use crate::camera::{BEHIND, Pose, Shot, View, Way};
 use crate::level::{Block, EnemyKind, Level, Look};
 use crate::rooms::{bell, slide};
-use crate::rpg::Ware;
 use crate::World;
 
 /// 윗길의 천장 궁륭: 서쪽과 동쪽의 용마루, 그 사이가 가라앉은 깊이. 0이면 평평한 층계참이다.
@@ -149,8 +148,6 @@ pub(super) fn build(l: &mut Level) {
     curtain(l, v(HOUSE, 0.0, 0.0), Vec3::X, [wide * 2.0, high]);
     blade(l, v(66.0, 0.9, -5.0), v(66.0, 0.9, 5.0), 3.6, 0.0, 1.0);
     blade(l, v(27.0, 0.9, -5.0), v(27.0, 0.9, 5.0), 3.6, 0.5, 1.0);
-    // 벽 앞에 혼자 놓인 동전들이 숨은 가게를 가리킨다.
-    l.hidden_shop(v(21.0, 0.0, -4.9), &[(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Basket, 15), (Ware::Cake, 30)]);
     coins(l, v(21.0, 0.7, -0.6), Vec3::NEG_Z * 1.2, 3);
 
     l.add_enemy(EnemyKind::Spiky, v(67.0, top(67.0) + 0.6, 0.0), Vec3::Z);

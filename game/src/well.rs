@@ -840,10 +840,9 @@ fn stock(out: &mut Vec<Instance>, world: &World) {
             }
         };
         lent(out, WellTag, tag, rot);
-        let price = floor.price(good, &world.party);
-        let ink = if world.party.purse < price { 0x8a2416 } else { 0x2a1a0e };
+        let ink = if world.party.purse < good.price { 0x8a2416 } else { 0x2a1a0e };
         let first = out.len();
-        text(out, &price.to_string(), tag + rot * Vec3::new(0.05, -0.005, 0.0), rot * Vec3::X, 0.15, ink);
+        text(out, &good.price.to_string(), tag + rot * Vec3::new(0.05, -0.005, 0.0), rot * Vec3::X, 0.15, ink);
         // 글자의 두께는 늘 같아서 패에 얇게 눕힌다.
         out[first..].iter_mut().for_each(|i| *i = Instance { form: PRICED, model: i.model * Mat4::from_scale(Vec3::new(1.0, 1.0, 0.08)), ..*i });
         out.push(Instance { form: PRICED, ..instance(Coin, tag + rot * Vec3::new(-0.125, 0.0, 0.01), rot, Vec3::splat(0.17), Vec3::ONE.extend(1.0), PLAIN) });

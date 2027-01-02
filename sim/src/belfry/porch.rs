@@ -577,7 +577,7 @@ mod tests {
         w.players[0].as_mut().unwrap().seat(camps()[1] + Vec3::Y * RADIUS, Vec3::X);
         (0..10).for_each(|_| w.step([Input::IDLE; 2]));
         assert_eq!(w.level.floor_mut().camp, Some(crate::belfry::RETURN));
-        let mut again = World::new(Level::of(crate::castle::Place::Hub));
+        let mut again = World::new(Level::of(crate::castle::Place::Roof));
         w.party.cleared.push(crate::castle::Place::Roof);
         assert!(again.restore(&w.save()));
         (again.story, again.drain) = (false, false);
