@@ -1247,7 +1247,7 @@ mod tests {
     /// 충돌의 자취는 어느 층에서나 피었다가 1초 안에 말끔히 사라진다.
     #[test]
     fn every_crash_settles() {
-        for place in [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for place in crate::works::FLOORS {
             for form in 0..4 {
                 let drawn = |age: f32| {
                     let mut out = vec![];

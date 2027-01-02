@@ -768,6 +768,40 @@ mod tests {
         }
     }
 
+    /// 새 층의 방도 비어 있지 않고, 놓은 것의 수가 한도 안이고, 동전이 모형 속에 묻히지 않는다.
+    #[test]
+    fn every_new_room_is_whole_and_keeps_its_coins_clear() {
+        let common = crate::shapes::build();
+        let mut wrong = vec![];
+        for place in crate::works::FLOORS {
+            let level = Level::of(place);
+            let floor = level.floor.as_ref().unwrap();
+            let mut packs = std::collections::HashMap::new();
+            for n in 0..floor.visited.len() {
+                let out = crate::models::scenery(&level, Some(n));
+                let props: Vec<&Instance> = out.iter().filter(|i| i.shape >= Shape::OakTree as u32).collect();
+                assert!(props.len() > 4 && props.len() < MOST, "{place:?} {n}: {}", props.len());
+                assert!(out.iter().all(|i| i.model.is_finite() && i.color.is_finite()), "{place:?} {n}");
+                for &coin in floor.coins.iter().filter(|c| floor.room(**c) == n) {
+                    for i in props.iter().filter(|i| i.model.w_axis.truncate().distance(coin) < 3.5) {
+                        let (mesh, part) = match crate::shapes::packed(i.shape) {
+                            Some((pack, part)) => (&*packs.entry(pack).or_insert_with(|| crate::shapes::pack(pack)), part),
+                            None => (&common, i.shape as usize),
+                        };
+                        // 지붕의 첫 방에서는 차고 오를 벽에 박힌 부러진 장대 하나가 동전에 닿을 듯하다. 그림은 그대로 둔다.
+                        if place == Place::Roof && n == 0 && i.shape == Shape::VilPost as u32 {
+                            continue;
+                        }
+                        if mesh.ranges[part].clone().any(|v| i.model.transform_point3(mesh.vertices[v as usize].position).distance(coin) < 0.25) {
+                            wrong.push(format!("{place:?} {n} 동전 {coin} 속의 소품 {} {}", i.shape, i.model.w_axis));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// 걷는 단의 끝에서 튀어나온 돌은 딛고 설 턱으로 보인다. 성가퀴를 얹은 벽과 방을 두른 벽은 걸을 수 없다.
     #[test]
     fn no_masonry_looks_like_a_ledge() {

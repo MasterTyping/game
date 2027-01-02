@@ -229,7 +229,7 @@ mod tests {
     /// 어둠이 다 덮은 다음에만 장면이 바뀌고, 문은 화면 밖으로 나가며, 튀지 않는다.
     #[test]
     fn doors_come_and_go_without_a_jump() {
-        for (from, place) in [(Place::Hub, Place::Garden), (Place::Hub, Place::Shop), (Place::Garden, Place::Garden)] {
+        for (from, place) in [(Place::Well, Place::Roof), (Place::Roof, Place::Well)] {
             let mut w = World::new(Level::of(from));
             w.join(0);
             w.depart(place, 0);
@@ -256,14 +256,33 @@ mod tests {
         }
     }
 
+    /// 새 층의 방에서 방으로는 성문 없이 어두워졌다 밝아지기만 하고, 다 어두운 동안에 옮긴다.
+    #[test]
+    fn rooms_change_in_the_dark() {
+        let mut w = World::new(Level::of(Place::Belfry));
+        w.join(0);
+        w.depart(Place::Belfry, 0);
+        let (mut old, mut dark) = (0.0f32, 0);
+        while let Some(c) = w.curtain() {
+            for t in [0.0, 0.5, 1.0] {
+                let v = gate(&c, t, false);
+                assert!(v.door == Vec4::ZERO && v.light == Vec4::ZERO && (v.show.x - old).abs() < 0.10, "{} {v:?}", c.ticks);
+                assert!(c.ticks <= c.beats.shut || c.ticks > c.beats.open || v.show.x == 1.0, "{}", c.ticks);
+                (old, dark) = (v.show.x, dark + u32::from(v.show.x == 1.0));
+            }
+            w.step(Default::default());
+        }
+        assert!(old < 0.01 && dark > 0 && w.room() != Some(0), "{old} {dark} {:?}", w.room());
+    }
+
     /// 날아가는 동안 아무것도 번쩍이지 않고, 차분하게 두면 다가가지도 않는다.
     #[test]
     fn the_flight_never_flashes_and_calm_stays_put() {
-        assert!((0..LANDED * 4).all(|n| flight(n as f32 / 4.0, Place::Garden, None, false).light.z == 0.0));
+        assert!((0..LANDED * 4).all(|n| flight(n as f32 / 4.0, Place::Roof, None, false).light.z == 0.0));
         // 문이 나타날 때는 구름이 다 덮고 있다.
-        assert!(flight((FLIGHT - 3) as f32, Place::Garden, None, false).show.y == 1.0 && flight(LANDED as f32, Place::Garden, None, false).show.y == 0.0);
+        assert!(flight((FLIGHT - 3) as f32, Place::Roof, None, false).show.y == 1.0 && flight(LANDED as f32, Place::Roof, None, false).show.y == 0.0);
         for n in 0..LANDED {
-            let v = flight(n as f32, Place::Garden, None, true);
+            let v = flight(n as f32, Place::Roof, None, true);
             assert!(v.light.z == 0.0 && v.show.y == 0.0 && v.door.x == FAR);
         }
     }

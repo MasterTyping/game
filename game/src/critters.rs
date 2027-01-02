@@ -537,7 +537,7 @@ fn tilt(x: f32, y: f32, z: f32) -> Quat {
 mod tests {
     use super::*;
     use crate::shapes::{Meshes, Vertex, build};
-    use sim::castle::PLACES;
+    use crate::works::FLOORS;
 
     /// 모형의 정점을 지금 자세로 옮긴다.
     fn posed(vertices: &[Vertex], look: &Look) -> Vec<Vec3> {
@@ -623,7 +623,7 @@ mod tests {
 
     #[test]
     fn every_place_has_two_of_each_kind() {
-        for place in PLACES.into_iter().chain([Place::Rooms, Place::Shop]) {
+        for place in FLOORS {
             let [a, b, c, d] = [(EnemyKind::Chaser, 4), (EnemyKind::Chaser, 7), (EnemyKind::Spiky, 0), (EnemyKind::Spiky, 1)].map(|(kind, n)| pick(place, kind, n) as usize);
             assert_eq!([a % 4, b % 4, c % 4, d % 4], [0, 1, 2, 3], "{place:?}");
             assert!([b, c, d].iter().all(|n| n / 4 == a / 4));

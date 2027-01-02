@@ -34,6 +34,10 @@ pub struct Works {
 /// 차례는 `Shape`의 칸과 같다.
 pub static LANES: [Works; 14] = [garden::works::WORKS, clock::works::WORKS, crystal::works::WORKS, heart::works::WORKS, throne::works::WORKS, hub::works::WORKS, shops::works::WORKS, roof::WORKS, well::WORKS, belfry::WORKS, glass::WORKS, keep::WORKS, steeple::WORKS, summit::WORKS];
 
+/// 처음부터 다시 만든 일곱 곳. 층마다 도는 시험이 함께 쓴다.
+#[cfg(test)]
+pub const FLOORS: [Place; 7] = [Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit];
+
 /// `LANES`에서 이 층의 차례. 극장이 있는 층계는 정원의 것이다.
 pub fn lane(place: Place) -> usize {
     match place {

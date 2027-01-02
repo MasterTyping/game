@@ -304,7 +304,7 @@ mod tests {
     /// 켜진 순간에만 문으로 빛이 흐르고 저절로 사라진다. 이어 하는 판에 이미 켜져 있던 것은 조용하다.
     #[test]
     fn a_struck_switch_reaches_its_gate_once() {
-        let mut world = World::new(Level::of(Place::Garden));
+        let mut world = World::new(Level::greybox());
         world.tick = 100;
         let switches = &world.level.switches;
         // 혼자서 제 문을 여는 것 하나와, 처음부터 켜져 있던 다른 것 하나
@@ -360,12 +360,12 @@ mod tests {
         assert_eq!(go(12, -1.0), 0.0);
     }
 
-    /// 문이 아닌 것을 움직이는 스위치에도 어느 층에서나 답하는 것이 있다.
-    #[test]
-    fn everything_a_switch_moves_answers() {
-        const NAMES: [&str; 8] = ["못", "돌릴 물길", "이어달리기", "깨울 물길", "팔", "떨어지는 것", "국자", "구르는 방"];
+    const NAMES: [&str; 8] = ["못", "돌릴 물길", "이어달리기", "깨울 물길", "팔", "떨어지는 것", "국자", "구르는 방"];
+
+    /// `places`에서 스위치가 움직이는 것마다 답하는 것이 있는지 보고, 만난 것의 `NAMES`를 돌려준다.
+    fn answered(places: &[Place]) -> Vec<&'static str> {
         let mut met = [false; NAMES.len()];
-        for place in [Place::Hub, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne] {
+        for &place in places {
             let world = World::new(Level::of(place));
             let floor = world.level.floor.as_ref().unwrap();
             for s in &world.level.switches {
@@ -384,6 +384,17 @@ mod tests {
                 (0..NAMES.len()).for_each(|n| met[n] |= moves[n]);
             }
         }
-        (0..NAMES.len()).for_each(|n| assert!(met[n], "{}", NAMES[n]));
+        NAMES.into_iter().zip(met).filter_map(|(name, met)| met.then_some(name)).collect()
+    }
+
+    /// 문이 아닌 것을 움직이는 스위치에도 어느 층에서나 답하는 것이 있다.
+    #[test]
+    fn everything_a_switch_moves_answers() {
+        assert_eq!(answered(&crate::works::FLOORS), ["돌릴 물길", "이어달리기", "깨울 물길"]);
+    }
+
+    #[test]
+    fn everything_an_old_switch_moves_answers() {
+        assert_eq!(answered(&[Place::Hub, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne]), NAMES);
     }
 }

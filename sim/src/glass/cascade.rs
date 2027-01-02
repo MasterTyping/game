@@ -612,7 +612,7 @@ mod tests {
         w.party.cleared.extend([Place::Roof, Place::Belfry]);
         let dry = |w: &World| w.level.floor.as_ref().unwrap().glass.cascade.ebb;
         assert!(run(&mut w, 60 * 40, |w, i| w.bot(i), |w| dry(w) >= 1.0));
-        let mut again = World::new(Level::of(Place::Hub));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&w.save()));
         again.story = false;
         again.join(0);

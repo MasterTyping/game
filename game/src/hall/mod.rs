@@ -873,10 +873,15 @@ mod tests {
         assert!(bright(false, false) > 0 && bright(true, false) == 0 && bright(false, true) == 0);
     }
 
+    /// 온전한 천장을 얹은 긴 방.
+    const VAULT: Hall = Hall { sections: &[section(0.0, END, 40.0, 48.0, 1, Kind::Vault)], ..HALL };
+
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
-        let floors = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit].map(Level::of);
-        for level in floors.into_iter().chain([Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop)) {
+        // 옛 층과 가게의 방은 껍데기와 함께 사라진다.
+        let old = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
+        let shops = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop);
+        for level in crate::works::FLOORS.map(Level::of).into_iter().chain(old).chain(shops) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);
             for (room, hall) in halls(floor).iter().enumerate() {
@@ -999,8 +1004,8 @@ mod tests {
     #[test]
     fn the_lit_section_lights_the_floor() {
         const TWO: Hall = Hall { sections: &[section(0.0, 85.0, 12.0, 20.0, 1, Kind::Vault), section(85.0, END, 60.0, 68.0, 1, Kind::Vault)], over: [true; 4], ..HALL };
-        let level = Level::of(Place::Clock);
-        let see = |lit| shine(&level, level.floor.as_ref().unwrap(), 4, &Hall { lit, ..TWO }).window;
+        let level = Level::of(Place::Glass);
+        let see = |lit| shine(&level, level.floor.as_ref().unwrap(), sim::glass::FLUME, &Hall { lit, ..TWO }).window;
         assert_eq!(see(None), see(Some(0)));
         let l = lights(4.1, 60.0, see(None)[0].z).unwrap();
         assert!((see(Some(1))[1].x - l.foot - GLASS[1] * l.size.y).abs() < 1e-3 && see(Some(1)) != see(None));
@@ -1010,11 +1015,11 @@ mod tests {
     /// 낮은 진짜 벽 위에 얹지 않고, 그 뒤에서 바닥부터 새로 선다.
     #[test]
     fn a_shell_may_stand_behind_a_low_real_wall() {
-        let hall = Hall { over: [false, false, true, false], out: [0.0, 0.0, 4.6, 0.0], ..garden::HALLS[0] };
-        let level = Level::of(Place::Garden);
-        let [low, _] = edges(&level, 0);
+        let hall = Hall { over: [false, false, true, false], out: [0.0, 0.0, 4.6, 0.0], ..VAULT };
+        let level = Level::of(Place::Glass);
+        let [low, _] = edges(&level, sim::glass::STAGE);
         let mut out = vec![];
-        build(&mut out, &level, 0, &hall);
+        build(&mut out, &level, sim::glass::STAGE, &hall);
         let north: Vec<_> = parts(&out, HallSheet).into_iter().filter(|s| s[2].z > 0.9).collect();
         assert!(!north.is_empty());
         for [at, size, _] in north {
@@ -1047,9 +1052,9 @@ mod tests {
         const BROKEN: Hall = Hall { plan: PLAN, sections: &[section(0.0, END, 45.0, 60.0, 1, Kind::Broken)], ..HALL };
         const RIBS: Hall = Hall { plan: PLAN, sections: &[section(0.0, END, 45.0, 60.0, 1, Kind::Ribs)], ..HALL };
         const OPEN: Hall = Hall { plan: PLAN, sections: &[section(0.0, END, 45.0, 60.0, 1, Kind::Open)], ..HALL };
-        let level = Level::of(Place::Clock);
+        let level = Level::of(Place::Glass);
         for (hall, ribs) in [(&BROKEN, 0), (&RIBS, 16), (&OPEN, 0)] {
-            let out = made(&level, 8, hall);
+            let out = made(&level, sim::glass::STAGE, hall);
             assert_eq!([HallRing, HallCapital].map(|s| parts(&out, s).len()), [ribs; 2]);
             let tops: Vec<f32> = parts(&out, HallSheet).iter().map(|s| s[0].y + s[1].y / 2.0).collect();
             assert!(tops.len() == 16 && tops.iter().all(|t| (45.0 * 0.4 - 0.01..=45.01).contains(t)));
@@ -1060,9 +1065,9 @@ mod tests {
     /// 0인 쪽에는 창도 막힌 홍예도 없다.
     #[test]
     fn a_dark_side_has_no_windows() {
-        let level = Level::of(Place::Garden);
+        let level = Level::of(Place::Glass);
         let south = |glass| {
-            let out = made(&level, 0, &Hall { glass, ..garden::HALLS[0] });
+            let out = made(&level, sim::glass::STAGE, &Hall { glass, ..VAULT });
             [HallWindow, HallGlass, HallArcade, HallTriforium].map(|s| parts(&out, s).iter().filter(|p| p[2].z < -0.9).count())
         };
         assert_eq!(south([1.0, 1.0, 1.0, 0.0]), [0; 4]);

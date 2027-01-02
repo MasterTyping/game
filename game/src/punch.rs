@@ -500,6 +500,18 @@ mod tests {
     #[test]
     fn every_floor_weighs_its_own_cues() {
         let heavy = |place, n| cued(place, n).unwrap();
+        for (place, n) in [(Place::Roof, 8), (Place::Glass, falls::OPENED)] {
+            let one = heavy(place, n);
+            assert!(one.stop > 0 && one.buzz.0 > 0.6 && one.shake <= 1.0, "{place:?} {n}");
+            assert!(Jolt { at: None, who: 0, shake: one.shake, age: 0 }.long() <= 60.0);
+        }
+        // 나머지 새 층의 일은 멀리서 일어나 소리와 그림만으로 족하다.
+        assert!([Place::Well, Place::Belfry, Place::Keep, Place::Steeple, Place::Summit].into_iter().all(|place| (0..=u8::MAX).all(|n| cued(place, n).is_none())));
+    }
+
+    #[test]
+    fn the_old_floors_weigh_their_own_cues() {
+        let heavy = |place, n| cued(place, n).unwrap();
         let bell = heavy(Place::Clock, belfry::WEDGE);
         for (place, n) in [(Place::Garden, 8), (Place::Crystal, falls::OPENED), (Place::Heart, slam::DROPPED), (Place::Throne, listen::STAMP), (Place::Hub, 1), (Place::Shop, shop::SLAM)] {
             let one = heavy(place, n);
