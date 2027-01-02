@@ -84,7 +84,7 @@ fn every_party_gets_down() {
 fn every_camp_leads_on() {
     for camp in 0..CAMPS {
         let mut w = wake(&[0], camp, 0.0);
-        let mut again = World::new(Level::of(Place::Hub));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&w.save()), "{camp}");
         again.join(0);
         let at = |w: &World| w.players[0].as_ref().unwrap().pos;
@@ -99,7 +99,7 @@ fn every_camp_leads_on() {
 fn every_state_is_restored() {
     for (groups, stage, y) in [(&[][..], Stage::Rig, hoist::LOW), (&[HUNG], Stage::Raise, hoist::LOW), (&[HUNG, SEATED], Stage::Ask, hoist::HELD), (&[HUNG, SEATED, SET], Stage::After, DECK)] {
         let w = on_deck(&[0], groups);
-        let mut again = World::new(Level::of(Place::Hub));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&w.save()));
         again.join(0);
         again.step([Input::IDLE; 2]);
@@ -482,7 +482,7 @@ fn the_first_words_wait_for_the_basket() {
     w.story = true;
     w.told.push(Scene::Enter(Place::Summit));
     assert!(finish(&mut w));
-    let mut again = World::new(Level::of(Place::Hub));
+    let mut again = World::new(Level::of(Place::Roof));
     assert!(again.restore(&w.save()) && !again.told.iter().any(|s| tale::fades(*s)), "{:?}", again.told);
 }
 

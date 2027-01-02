@@ -1766,6 +1766,7 @@ mod tests {
         }
         assert!(ELEMENTS.into_iter().all(|e| need(e.skill()).is_some()) && need(Skill::Dash).is_none());
         let mut party = Party::default();
+        assert_eq!(missing(Place::Belfry, &party), [Mark::Lock]);
         assert_eq!(missing(Place::Heart, &party).len(), 4);
         party.cleared.push(Place::Clock);
         let marks = missing(Place::Heart, &party);
@@ -1773,22 +1774,44 @@ mod tests {
         assert_eq!(missing(Place::Throne, &party), [Mark::Lock]);
     }
 
-    /// 태엽과 거울과 고리 앞에서는 제 버튼만 뜬다. 혼자면 1P의 태엽도 제 버튼으로 감는다.
+    /// `who`가 `p`에 내려선 세상. 고리와 대시와 물을 알고 물을 들었다.
+    fn stand(place: Place, who: &[usize], p: Vec3) -> World {
+        let mut w = World::new(sim::level::Level::of(place));
+        w.party.skills = vec![Skill::Hook, Skill::Dash, Skill::Water];
+        for &i in who {
+            w.join(i);
+            w.heroes[i].element = Element::Water;
+            w.players[i].as_mut().unwrap().pos = p + Vec3::Y * sim::RADIUS;
+        }
+        (0..20).for_each(|_| w.step([sim::Input::IDLE; 2]));
+        w
+    }
+
+    /// 종탑의 고리와 긁개, 유리홀의 거울 앞에서는 제 버튼만 뜬다.
     #[test]
     fn every_device_shows_its_button() {
+        use sim::belfry::{DRUM, drum, porch, spot};
+        for i in 0..2 {
+            let ring = sim::belfry::AXIS[sim::belfry::PORCH] + porch::RING;
+            assert_eq!(handy(&stand(Place::Belfry, &[i], ring + Vec3::new(-13.5, -porch::RING.y, 5.5)), i), [Deed::Special]);
+            let comb = |a: f32| stand(Place::Belfry, &[i], spot(DRUM, 10.4, a, drum::height(0)));
+            let barred: Vec<World> = (0..36).map(|n| comb(n as f32 * 10.0)).filter(|w| drum::calls(w, i)).collect();
+            assert!(!barred.is_empty() && barred.iter().all(|w| handy(w, i) == [Deed::Spell]), "{i} {}", barred.len());
+        }
+        let level = sim::level::Level::of(Place::Glass);
+        for lamp in level.floor.as_ref().unwrap().crystal.lamps.iter().filter(|l| !l.fixed() && l.ride.is_none()) {
+            for i in 0..2 {
+                let grips = |way: Vec3| handy(&stand(Place::Glass, &[i], lamp.foot + way * 1.4), i).starts_with(&[Deed::Special]);
+                assert!([Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].into_iter().any(grips), "{} {i}", lamp.foot);
+            }
+        }
+    }
+
+    /// 옛 태엽 탑의 태엽과 고리, 온실의 상자 앞에서는 제 버튼만 뜬다. 혼자면 1P의 태엽도 제 버튼으로 감는다.
+    #[test]
+    fn the_old_devices_show_their_buttons() {
         use sim::clock::{BELFRY, BELT, DIAL, HALL, ORGEL, PENDULUM, SHAFT, SPANS, YARD};
         let at = |room: usize, x: f32, y: f32| Vec3::new(SPANS[room][0] + x, y, 0.0);
-        let stand = |place: Place, who: &[usize], p: Vec3| {
-            let mut w = World::new(sim::level::Level::of(place));
-            w.party.skills = vec![Skill::Hook, Skill::Dash, Skill::Water];
-            for &i in who {
-                w.join(i);
-                w.heroes[i].element = Element::Water;
-                w.players[i].as_mut().unwrap().pos = p + Vec3::Y * sim::RADIUS;
-            }
-            (0..20).for_each(|_| w.step([sim::Input::IDLE; 2]));
-            w
-        };
         // 사람마다 제 태엽이 있는 자리
         let keys = [(YARD, [(18.4, 0.0), (33.6, 3.75)]), (HALL, [(4.0, 0.0), (32.25, 0.0)]), (HALL, [(50.0, 0.0), (14.0, 0.0)]), (DIAL, [(4.8, 0.0), (43.2, 0.0)]), (PENDULUM, [(90.8, 0.0), (95.2, 0.0)])];
         let both = [(SHAFT, 26.5, 0.3), (SHAFT, 11.5, sim::clock::well::TOP), (ORGEL, 6.0, 1.2), (BELT, 14.0, 0.0), (BELFRY, 15.0, 0.0)];
@@ -1810,12 +1833,6 @@ mod tests {
         }
         let level = sim::level::Level::of(Place::Crystal);
         assert_eq!(handy(&stand(Place::Crystal, &[0], level.crates[0].pos - Vec3::new(1.5, 0.6, 0.0)), 0), [Deed::Special]);
-        for lamp in level.floor.as_ref().unwrap().crystal.lamps.iter().filter(|l| !l.fixed() && l.ride.is_none()) {
-            for i in 0..2 {
-                let grips = |way: Vec3| handy(&stand(Place::Crystal, &[i], lamp.foot + way * 1.4), i).starts_with(&[Deed::Special]);
-                assert!([Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].into_iter().any(grips), "{} {i}", lamp.foot);
-            }
-        }
     }
 
     /// 우물을 푸는 동안, 다 오른 접시에서는 태엽 대신 고리가, 꼭대기의 종 앞에서는 태엽이 뜬다.
@@ -1846,6 +1863,25 @@ mod tests {
             }
             // 둘이면 먼저 오른 쪽은 접시가 멎자마자 고리를 건다.
             assert!(hook.contains(&true) && who.iter().all(|&i| bell[i]), "{who:?} {hook:?} {bell:?}");
+        }
+    }
+
+    /// 유리홀에서는 다른 원소를 들고 와도 물이 나가므로, 얼릴 빛 앞에서 바꾸라고 하지 않고 바로 얼리는 버튼이 뜬다. 둘이면 2P의 일이다.
+    #[test]
+    fn a_beam_in_the_glass_hall_freezes_at_once() {
+        let level = sim::level::Level::of(Place::Glass);
+        let floor = level.floor.as_ref().unwrap();
+        // 폭포의 첫 창에서 내려오는 빛
+        let foot = floor.crystal.lamps.iter().map(|l| l.foot).find(|&p| floor.room(p) == sim::glass::CASCADE).unwrap();
+        for (who, i, blow) in [(&[0, 1][..], 1, Deed::Spell), (&[0], 0, Deed::Other), (&[1], 1, Deed::Spell)] {
+            let mut w = stand(Place::Glass, who, foot + Vec3::NEG_Z * 1.4);
+            for element in [Element::Water, Element::Wind] {
+                w.heroes[i].element = element;
+                assert_eq!(handy(&w, i), [blow], "{who:?} {element:?}");
+            }
+            assert!(who.len() == 1 || handy(&w, 0).is_empty(), "{:?}", handy(&w, 0));
+            w.party.skills.pop();
+            assert!(handy(&w, i).is_empty(), "{who:?}");
         }
     }
 

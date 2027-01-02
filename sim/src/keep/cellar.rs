@@ -481,7 +481,7 @@ mod tests {
                 go(&mut w, tick, false);
             }
             assert!(here(&w), "{n} {line}");
-            let mut again = World::new(Level::of(Place::Hub));
+            let mut again = World::new(Level::of(Place::Roof));
             assert!(again.restore(&w.save()));
             again.story = true;
             again.join(0);

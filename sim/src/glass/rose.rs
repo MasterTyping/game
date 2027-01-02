@@ -676,7 +676,7 @@ mod tests {
         let mut w = wake(&[0], 9, 0.0);
         assert!(run(&mut w, 60 * 60, |w, i| w.bot(i), |w| w.level.gates.iter().any(|g| g.group == WAKE && g.t >= 1.0)));
         w.party.cleared.extend([Place::Roof, Place::Belfry]);
-        let mut again = World::new(Level::of(Place::Hub));
+        let mut again = World::new(Level::of(Place::Roof));
         assert!(again.restore(&w.save()));
         again.story = false;
         again.join(0);

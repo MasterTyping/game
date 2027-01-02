@@ -761,7 +761,7 @@ mod tests {
         };
         // 7단계와 9단계에서 세기 2와 3의 속임수를 쓴다.
         for (phase, level) in [(7, 2), (9, 3)] {
-            let mut w = World::new(Level::of(Place::Crystal));
+            let mut w = World::new(Level::of(Place::Glass));
             w.story = false;
             w.face_boss(phase);
             w.join(0);
@@ -804,7 +804,7 @@ mod tests {
     fn slams_reach_the_floor() {
         let troupe = Troupe::load();
         let bones = crate::puppet::Bones::load(crate::shapes::GOLEM, "Golem");
-        let start = World::new(Level::of(Place::Crystal)).level.floor.and_then(|f| f.boss).expect("보스");
+        let start = World::new(Level::of(Place::Glass)).level.floor.and_then(|f| f.boss).expect("보스");
         // 지면 두 주먹을 바닥에 내려놓고 있다.
         let lost = Boss { hp: 0.0, awake: true, ..start.clone() };
         let mut skin = vec![];
@@ -837,7 +837,7 @@ mod tests {
         let troupe = Troupe::load();
         let Meshes { vertices, ranges, .. } = build();
         let skin = &vertices[ranges[Golem as usize].start as usize..ranges[Golem as usize].end as usize];
-        let mut w = World::new(Level::of(Place::Crystal));
+        let mut w = World::new(Level::of(Place::Glass));
         w.story = false;
         w.face_boss(10);
         w.join(0);
@@ -870,7 +870,7 @@ mod tests {
         let Meshes { vertices, ranges, .. } = build();
         let skin = &vertices[ranges[Golem as usize].start as usize..ranges[Golem as usize].end as usize];
         for when in [60, 83, 92, 105, 130, 290, 340, 360, 370] {
-            let mut w = World::new(Level::of(Place::Crystal));
+            let mut w = World::new(Level::of(Place::Glass));
             w.story = false;
             w.face_boss(9);
             w.join(0);

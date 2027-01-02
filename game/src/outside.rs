@@ -387,11 +387,12 @@ mod tests {
     #[test]
     fn the_outside_stays_out_of_the_way() {
         let (mut feet, mut seen) = (0, 0);
-        for place in [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Rooms] {
+        for place in [Place::Glass, Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne, Place::Rooms] {
             let level = Level::of(place);
             let floor = level.floor.as_ref().unwrap();
             let count = floor.visited.len();
-            for room in 0..count {
+            // 새 층은 저마다 제 바깥을 그리고, 유리홀의 무대만 여기서 두른다.
+            for room in if place == Place::Glass { sim::glass::STAGE } else { 0 }..count {
                 let mut out = vec![];
                 let hall = hall::of(&level, Some(room));
                 let shut = hall.map_or(0.0, |h| h.shut);

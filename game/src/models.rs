@@ -2078,23 +2078,27 @@ fn player(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::works::FLOORS;
 
     /// 한 방에서 함께 보이는 장치의 색은 적록을 가리기 어려운 눈에도 갈린다.
     #[test]
     fn groups_sharing_a_room_look_apart() {
         // 녹색약의 눈에 비치는 빛깔(Machado 2009)
         let seen = |c: Vec3| Vec3::new(c.dot(Vec3::new(0.367, 0.861, -0.228)), c.dot(Vec3::new(0.280, 0.673, 0.047)), c.dot(Vec3::new(-0.012, 0.043, 0.969)));
-        for place in [Place::Garden, Place::Rooms, Place::Clock, Place::Heart, Place::Throne, Place::Crystal] {
+        let mut pairs = 0;
+        for place in FLOORS {
             let level = sim::level::Level::of(place);
             let floor = level.floor.as_ref().expect("층");
             let shown: Vec<(usize, usize)> = level.switches.iter().filter(|s| s.order.is_none() && !matches!(s.kind, SwitchKind::Orb(_) | SwitchKind::Landing | SwitchKind::Wedge | SwitchKind::Touch)).map(|s| (floor.room(s.pos), s.group % 11)).collect();
             for (n, &(room, a)) in shown.iter().enumerate() {
                 for &(_, b) in shown[..n].iter().filter(|o| o.0 == room && o.1 != a) {
                     let (a, b) = (group_color(a), group_color(b));
+                    pairs += 1;
                     assert!(a.distance(b) > 0.08 && seen(a).distance(seen(b)) > 0.08, "{place:?} {room} {a} {b}");
                 }
             }
         }
+        assert!(pairs > 0);
     }
 
     /// 유리홀의 쐐기와 물통과 자라는 돌은 방의 파일만 그린다. 옛 종과 연잎이 섞이지 않는다.
@@ -2127,13 +2131,15 @@ mod tests {
             only(&mut out, &level, Some(room));
             out.len() == 1
         };
+        // 새 층은 벽을 30m 물려 세우고, 유리홀만 옆방의 등이 보이지 않게 바싹 자른다.
+        assert!(FLOORS.into_iter().filter(|p| *p != Place::Glass).all(|p| kept(p, 0, 25.0) && !kept(p, 0, 40.0)) && !kept(Place::Glass, 0, 4.0));
         assert!(kept(Place::Throne, 3, 25.0) && !kept(Place::Throne, 3, 40.0) && !kept(Place::Clock, 1, 2.0));
     }
 
     /// 바닥을 훑는 고리는 맞는 곳이면 어디서나 보이고, 땅이 없는 곳에는 그리지 않는다.
     #[test]
     fn rings_show_wherever_there_is_ground() {
-        for (place, look) in [(Place::Garden, Danger::Leaf), (Place::Clock, Danger::Cog), (Place::Heart, Danger::Wind)] {
+        for (place, look) in [(Place::Belfry, Danger::Cog), (Place::Glass, Danger::Shard), (Place::Keep, Danger::Wind), (Place::Steeple, Danger::Leaf), (Place::Roof, Danger::Wind)] {
             let level = Level::of(place);
             let stage = &level.floor.as_ref().unwrap().stage;
             let at = stage.center.unwrap_or(level.floor.as_ref().unwrap().boss.as_ref().unwrap().home);
