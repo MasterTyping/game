@@ -134,7 +134,8 @@ pub fn flight(now: f32, to: Place, under: Option<Veil>, calm: bool) -> Veil {
 }
 
 fn place(place: Place) -> f32 {
-    place as u32 as f32
+    // 셰이더의 표와 `crests.png`의 5번과 6번은 이제 가는 곳이 없는 칸이라 건너뛴다.
+    (place as u32 + if place as u32 > Place::Heart as u32 { 2 } else { 0 }) as f32
 }
 
 /// 문짝, 왼쪽 문틀, 오른쪽 문틀의 달빛과 횃불. 셰이더의 순서와 같다.
@@ -225,6 +226,13 @@ mod tests {
     use super::*;
     use sim::World;
     use sim::level::Level;
+
+    /// 셰이더의 표는 번호로 읽으므로, 층이 빠져도 남은 층의 문 빛깔이 바뀌지 않는다.
+    #[test]
+    fn every_place_keeps_its_number() {
+        assert_eq!([Place::Hub, Place::Heart, Place::Throne].map(place), [0.0, 4.0, 7.0]);
+        assert_eq!(sim::castle::FLOORS.map(place), [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0]);
+    }
 
     /// 어둠이 다 덮은 다음에만 장면이 바뀌고, 문은 화면 밖으로 나가며, 튀지 않는다.
     #[test]

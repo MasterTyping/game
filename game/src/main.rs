@@ -47,7 +47,6 @@ mod rooms;
 mod save;
 mod settings;
 mod shapes;
-mod shops;
 mod sound;
 mod steeple;
 mod summit;
@@ -83,7 +82,7 @@ use sound::{Effect, Sound, Track};
 use sim::ball::BALL_WARNING;
 use sim::boss::SLAM;
 use sim::camera::{Pose, smooth};
-use sim::castle::{PLACES, Place};
+use sim::castle::{FLOORS, PLACES, Place};
 use sim::level::Level;
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Event};
@@ -193,8 +192,6 @@ struct App {
     /// 움직이지 않는 배경과, 그 배경을 만든 층과 방.
     place: Place,
     room: Option<usize>,
-    /// 이번 판에 불을 켠 이정표. 시험 방에서만 센다.
-    camps: Vec<usize>,
     /// 확인용. `--shot`으로 지나간 틱과 `--press`로 누를 버튼.
     passed: u32,
     script: Option<Vec<(char, u32)>>,
@@ -745,7 +742,6 @@ impl App {
                 self.punch.buzz(i, id, self.pads.as_mut(), buzz);
             }
         }
-        self.record(&before);
         for (choice, by) in std::mem::take(&mut self.world.wishes) {
             match choice {
                 Choice::Quit => self.quit = true,
@@ -1046,29 +1042,12 @@ impl App {
         Frame { veil: self.veil(t), under: ui.quads.len(), views, heroes: [Vec4::ZERO; 3], instances, bones: vec![], ui: ui.quads, time, sky: Sky::Weather, mood: title::mood(), lamps: title::lamps() }
     }
 
-    /// 시험 방에서 이정표에 처음 닿거나 끝냈을 때 터미널에 한 줄을 남긴다. 시험 플레이의 기록이다.
-    fn record(&mut self, before: &Before) {
-        let Some(floor) = self.world.level.floor.as_ref().filter(|_| self.world.trial()) else { return };
-        if before.finished && self.world.finished.is_none() {
-            self.camps.clear();
-        }
-        let new = floor.camp.filter(|c| !self.camps.contains(c));
-        let what = match new {
-            _ if self.world.finished.is_some() && !before.finished => "끝".to_owned(), // 번역 안 함
-            Some(camp) => format!("이정표 {}", camp + 1), // 번역 안 함
-            None => return,
-        };
-        self.camps.extend(new);
-        let people: Vec<&str> = [(0, "1P"), (1, "2P")].into_iter().filter(|p| self.world.players[p.0].is_some()).map(|p| p.1).collect();
-        println!("{what}  {:.1}초  떨어짐 {}  {}", self.world.time() as f32 * DT, self.world.falls, people.join(" "));
-    }
-
     fn shoot(&mut self, ticks: &str) {
         // 확인용. `--bench=60`: 2560×1440으로 그 틱을 60번씩 그려 걸린 시간만 적는다.
         let bench: Option<usize> = std::env::args().find_map(|a| a.strip_prefix("--bench=")?.parse().ok());
         let option = |name: &str| std::env::args().find_map(|a| a.strip_prefix(name).map(str::to_owned));
         let number = |t: &str| t.parse::<u32>().expect("--shot에는 틱 번호를 적어 주세요");
-        // 확인용. `--size=2100x900`: 그 크기로 찍는다. `--go=Clock`: 20틱에 그 층이나 상점으로 떠난다. 지금 있는 층에 `:3`을 붙이면 3번 방 문으로 들어간다. `--go=Start`: 시작을 누른다.
+        // 확인용. `--size=2100x900`: 그 크기로 찍는다. `--go=Clock`: 20틱에 그 층으로 떠난다. 지금 있는 층에 `:3`을 붙이면 3번 방 문으로 들어간다. `--go=Start`: 시작을 누른다.
         let size = option("--size=").map_or(if bench.is_some() { [2560, 1440] } else { [1280, 720] }, |s| { let (x, y) = s.split_once('x').expect("--size에는 가로x세로를 적어 주세요"); [x, y].map(number) });
         let go = option("--go=");
         // 확인용. `--puppet=2,0,-14,240,30,9,0.2`: 지금 층의 보스를 발자리(x,y,z)에 세워 몸을 왼쪽으로 돌리고(도), 앞에서 그의 오른쪽으로 돈 각도와 거리와 원점에서 잰 높이에서 본다.
@@ -1087,7 +1066,7 @@ impl App {
                 self.passed = passed;
                 if let Some(go) = go.as_ref().filter(|_| passed == 20) {
                     let (go, door) = go.split_once(':').unwrap_or((go, "0"));
-                    match PLACES.into_iter().chain([Place::Rooms, Place::Shop]).find(|p| format!("{p:?}") == go) {
+                    match PLACES.into_iter().find(|p| format!("{p:?}") == go) {
                         Some(place) => {
                             (self.world.story, self.world.talk) = (false, None);
                             self.world.depart(place, number(door) as usize);
@@ -1337,7 +1316,6 @@ struct Before {
     menu: Option<[usize; 2]>,
     sheet: bool,
     bag: [Option<usize>; 2],
-    finished: bool,
     fighting: bool,
     falling: Option<u32>,
     /// 깨어 있는 적. 차례는 `Level::enemies`와 같다.
@@ -1361,7 +1339,6 @@ impl Before {
             menu: world.menu,
             sheet: world.sheet,
             bag: world.bag,
-            finished: world.finished.is_some(),
             fighting: floor.is_some_and(|f| f.fighting().is_some()),
             falling: world.falling(),
             foes: world.level.enemies.iter().map(|e| e.alive).collect(),
@@ -1396,8 +1373,8 @@ fn track(world: &World) -> Track {
         // 첫 종이 울린 뒤로는 음악에도 종이 든다. 주제가 종과 함께 돌아오는 곡이다.
         Place::Belfry if fighting && world.level.floor.as_ref().is_some_and(|f| f.belfry.rung) => Track::Finale,
         _ if fighting => Track::Boss,
-        Place::Hub | Place::Shop => Track::Hub,
-        Place::Garden | Place::Rooms | Place::Roof | Place::Well | Place::Belfry => Track::Garden,
+        Place::Hub => Track::Hub,
+        Place::Garden | Place::Roof | Place::Well | Place::Belfry => Track::Garden,
         Place::Clock => Track::Clock,
         Place::Glass if world.room() != Some(sim::glass::STAGE) => Track::Garden,
         Place::Crystal | Place::Glass => Track::Crystal,
@@ -1437,11 +1414,6 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
             Speaker::Greng => 4,
             // 등에서 나던 목소리의 주인이다.
             Speaker::Lamp | Speaker::Byeotnwi => 5,
-            Speaker::Peddler(Place::Clock) => 7,
-            Speaker::Peddler(Place::Crystal) => 8,
-            Speaker::Peddler(Place::Heart) => 9,
-            Speaker::Peddler(Place::Throne) => 10,
-            Speaker::Peddler(_) => 6,
         }));
     }
     // 너새의 말이 끊긴 사이에 바람이 불고, 줄이 끊기고, 두 사람의 무릎이 바닥에 닿는다.
@@ -1510,7 +1482,6 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
         Event::Kick | Event::Heave => Effect::Boot,
         Event::Bounce(count) => Effect::Bounce(count.min(2) as usize),
         Event::Faint => Effect::Faint,
-        Event::Secret => Effect::Key,
         Event::Learned(_) => Effect::Fanfare,
         Event::Whistle => Effect::Whistle,
         Event::Knock(hits) => Effect::Knock((hits as usize - 1).min(8)),
@@ -1564,16 +1535,14 @@ fn effects(before: &Before, world: &World) -> Vec<Effect> {
     heard
 }
 
-/// 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을, `--place=Shop --keep=Garden`처럼 붙이면 그 층의 가게를, `--rooms`를 붙이면 정원의 새 방만 따로 연다.
+/// 1층에서 시작한다. `--course`를 붙이면 앞서 만든 시험 코스를, `--place=Clock`처럼 붙이면 그 층을 연다.
 fn level() -> Level {
-    let rooms = std::env::args().any(|a| a == "--rooms");
-    let place = if rooms { Place::Rooms } else { asked("--place=").unwrap_or(Place::Roof) };
-    if std::env::args().any(|a| a == "--course") { Level::greybox() } else if place == Place::Shop { Level::shop(asked("--keep=").unwrap_or(Place::Hub)) } else { Level::of(place) }
+    if std::env::args().any(|a| a == "--course") { Level::greybox() } else { Level::of(asked("--place=").unwrap_or(Place::Roof)) }
 }
 
 fn asked(option: &str) -> Option<Place> {
     let name = std::env::args().find_map(|a| a.strip_prefix(option).map(str::to_owned))?;
-    PLACES.into_iter().chain([Place::Rooms, Place::Shop, Place::Roof, Place::Well, Place::Belfry, Place::Glass, Place::Keep, Place::Steeple, Place::Summit]).find(|p| format!("{p:?}") == name)
+    PLACES.into_iter().chain(FLOORS).find(|p| format!("{p:?}") == name)
 }
 
 fn main() {
@@ -1599,8 +1568,7 @@ fn main() {
     #[cfg(feature = "steam")]
     let steam = steamworks::Client::init().inspect_err(|e| eprintln!("Steam 없이 시작합니다: {e}")).ok();
     let mut world = World::new(level());
-    // 시험 방에는 이야기가 없다.
-    world.story = world.place() != Place::Rooms;
+    world.story = true;
     if matches!(world.place(), Place::Heart | Place::Throne) {
         // 이 두 층은 바람, 불, 물을 모두 얻은 뒤에만 들어올 수 있다.
         [sim::rpg::GUST, sim::rpg::FLAME, sim::rpg::TIDE].into_iter().for_each(|w| world.party.own(w));
@@ -1634,7 +1602,7 @@ fn main() {
             sim::summit::set(&mut world);
         }
     }
-    let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked("--place=").is_some() || world.place() == Place::Rooms || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
+    let slot = if wand.is_some() || boss.is_some() || room.is_some() || demo || asked("--place=").is_some() || world.level.floor.is_none() { None } else { save::Slot::open(&mut world) };
     // 확인용. `--menu=1`: 시작 화면의 설정, `--menu=2`: 그래픽을, `--menu=3`: 컨트롤러 화면을 연 채로 시작한다.
     let page = match std::env::args().find_map(|a| a.strip_prefix("--menu=").map(str::to_owned)).as_deref() {
         Some("1") => Page::Common,
@@ -1674,7 +1642,6 @@ fn main() {
         devices: [None, None],
         place: world.place(),
         room: world.room(),
-        camps: vec![],
         passed: 0,
         script: None,
         scenery: vec![],

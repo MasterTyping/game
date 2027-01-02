@@ -37,8 +37,6 @@ pub enum Look {
     Stage,
     /// 이 높이(층의 y)까지만 울타리로 보이고 그 위는 보이지 않는 벽.
     Low(f32),
-    /// 숨은 문을 덮은 벽. 쏘면 사라지고 문이 드러난다.
-    Secret,
     /// 쏘기 전에는 보이지도 닿지도 않는 발판.
     Ghost,
     /// 쏴서 드러난 발판.
@@ -83,7 +81,7 @@ pub struct Block {
 }
 
 impl Block {
-    /// 숨은 발판은 나타나고 숨은 문을 덮은 것은 사라진다.
+    /// 숨은 발판은 나타나고 길을 막은 것은 사라진다.
     pub(crate) fn reveal(&mut self) {
         if !self.solid() {
             self.look = Look::Found;
@@ -116,7 +114,7 @@ impl Block {
     /// 이 속성의 방울로 드러나거나 무너지는지.
     pub(crate) fn opens(&self, element: Option<Element>) -> bool {
         match self.look {
-            Look::Ghost | Look::Secret => true,
+            Look::Ghost => true,
             Look::Sealed(needs) => element == Some(needs),
             _ => false,
         }
@@ -431,18 +429,13 @@ impl Level {
 
     /// 드러난 숨은 자리의 번호.
     pub(crate) fn opened(&self) -> Vec<usize> {
-        let open = |b: &Block| b.look == Look::Found || b.half.y <= 0.0 && matches!(b.look, Look::Secret | Look::Sealed(_) | Look::Cracked);
+        let open = |b: &Block| b.look == Look::Found || b.half.y <= 0.0 && matches!(b.look, Look::Sealed(_) | Look::Cracked);
         self.blocks.iter().enumerate().filter(|(_, b)| open(b)).map(|(i, _)| i).collect()
     }
 
-    /// 손이 닿는 문. 아직 숨은 문은 없는 것과 같다.
+    /// 손이 닿는 문.
     pub fn door(&self, p: Vec3) -> Option<&Door> {
-        self.floor.as_ref()?.doors.iter().find(|d| d.pos.distance(p) < DOOR_REACH && self.shown(d))
-    }
-
-    /// 드러난 문인지.
-    pub fn shown(&self, door: &Door) -> bool {
-        door.hidden.is_none_or(|b| self.blocks[b].half.y <= 0.0)
+        self.floor.as_ref()?.doors.iter().find(|d| d.pos.distance(p) < DOOR_REACH)
     }
 
     /// 여러 단으로 쌓인 층인지. 예전 층은 바닥이 한 높이에 있다.

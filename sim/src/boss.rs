@@ -599,7 +599,7 @@ impl Boss {
             Place::Throne => "무지개 공주 아리",
             Place::Clock => "불꽃 시계 째깍",
             Place::Crystal => "수정 골렘 반짝",
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => "원소 방랑자 사락",
+            Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => "원소 방랑자 사락",
             Place::Roof => "지붕장이 너새",
             Place::Belfry => "종지기 당목",
             Place::Keep => "석공 그렝이",
@@ -613,7 +613,7 @@ impl Boss {
             Place::Garden | Place::Roof => Element::Water,
             Place::Clock | Place::Belfry => Element::Wind,
             Place::Crystal => Element::Fire,
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::weakness(self),
+            Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::weakness(self),
             Place::Keep => duel::weakness(self),
         }
     }
@@ -695,10 +695,6 @@ impl World {
 
     fn learn_floor(&mut self) {
         let place = self.place();
-        if place == Place::Garden {
-            // 빗장 안내가 나오지 않게 새 방을 끝낸 것으로 친다.
-            self.party.clear(Place::Rooms);
-        }
         for &skill in place.skills() {
             if !self.can(skill) {
                 self.party.skills.push(skill);
@@ -795,7 +791,7 @@ impl World {
                 Place::Garden if dazed > 0 => garden::slump(&mut boss, &mut arena),
                 Place::Clock if dazed > 0 => clock::slump(&mut boss, &mut arena),
                 Place::Crystal if dazed > 0 => crystal::slump(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop if dazed > 0 => heart::slump(&mut boss),
+                Place::Heart | Place::Hub if dazed > 0 => heart::slump(&mut boss),
                 Place::Roof if dazed > 0 => garden::nest::slump(&mut boss, &mut arena),
                 Place::Keep if dazed > 0 => duel::slump(&mut boss),
                 Place::Belfry if dazed > 0 => dial::slump(&mut boss, &mut arena),
@@ -804,7 +800,7 @@ impl World {
                 Place::Garden => garden::attack(&mut boss, &mut arena),
                 Place::Clock => clock::attack(&mut boss, &mut arena),
                 Place::Crystal => crystal::attack(&mut boss, &mut arena),
-                Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::attack(&mut boss, &mut arena),
+                Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::attack(&mut boss, &mut arena),
                 Place::Keep => duel::attack(&mut boss, &mut arena),
                 Place::Roof => garden::nest::attack(&mut boss, &mut arena),
                 Place::Belfry => dial::attack(&mut boss, &mut arena),
@@ -1018,7 +1014,7 @@ impl World {
             Place::Garden => garden::touch(&mut boss, &mut arena, n, how, who),
             Place::Clock | Place::Belfry => clock::touch(&mut boss, &mut arena, n, how, who),
             Place::Crystal => crystal::touch(&mut boss, &mut arena, n, how, who),
-            Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::touch(&mut boss, &mut arena, n, how, who),
+            Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::touch(&mut boss, &mut arena, n, how, who),
             Place::Keep => duel::touch(&mut boss, &mut arena, n, how, who),
             Place::Roof => garden::nest::touch(&mut boss, &mut arena, n, how, who),
         };
@@ -1124,7 +1120,6 @@ impl World {
             self.notify(Event::Fanfare, middle);
             self.party.purse += REWARD.1;
             self.gain(REWARD.0);
-            self.party.debt = 0;
             self.clear(place, at);
             if let Some(weapon) = place.prize().filter(|w| !self.party.weapons.contains(w)) {
                 // 새 원소는 얻자마자 입는다.
@@ -1228,7 +1223,7 @@ pub(crate) fn fight(w: &World, i: usize, boss: &Boss) -> Option<Input> {
         Place::Garden => garden::aid(w, i, boss),
         Place::Clock => clock::aid(w, i, boss),
         Place::Crystal => crystal::aid(w, i, boss),
-        Place::Heart | Place::Hub | Place::Rooms | Place::Shop | Place::Well | Place::Glass | Place::Summit => heart::aid(w, i, boss),
+        Place::Heart | Place::Hub | Place::Well | Place::Glass | Place::Summit => heart::aid(w, i, boss),
         Place::Keep => duel::aid(w, i, boss),
         Place::Roof => garden::nest::aid(w, i, boss),
         Place::Belfry => dial::aid(w, i, boss),

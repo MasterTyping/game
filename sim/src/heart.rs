@@ -2671,11 +2671,6 @@ mod tests {
         if b.feet().y > 9.0 { b.walk(Vec3::new(INVERT + 139.0, 0.0, 0.0)) } else { gather(b, t) }
     }
 
-    /// 벽 앞의 동전을 줍고 그 벽을 쏜다.
-    fn shop(b: Bot, t: u32) -> Input {
-        if t < 60 { b.walk(Vec3::new(INVERT + 21.0, 0.0, -2.6)) } else { Input { attack: true, ..Default::default() } }
-    }
-
     /// 서재의 탁자를 서쪽으로 돌아 이정표를 켜고, 탁자의 테에 놓인 동전을 줍는다.
     fn study(b: Bot, t: u32) -> Input {
         if t < 120 { b.go(MEMORY + 6.0, 0.0, -5.0) } else if t < 240 { b.go(MEMORY + 8.0, 0.0, 6.0) } else { b.go(MEMORY + 16.0, 0.0, 5.2) }
@@ -2702,7 +2697,7 @@ mod tests {
         route!("갱과 거꾸로 선 성", [SHAFT + 6.7, 0.0, -3.8], &[], 120, gather),
         route!("고리로 건너는 골", [INVERT + 34.8, EAVES, -1.2], &[], 5, chasm),
         route!("창", [INVERT + 131.1, 21.1, -1.0], &[], 15, window),
-        route!("숨은 가게", [INVERT + 21.2, 0.0, -1.0], &[], 5, shop),
+        route!("벽 앞의 동전", [INVERT + 21.2, 0.0, -1.0], &[], 5, |b: Bot, _| b.walk(Vec3::new(INVERT + 21.0, 0.0, -2.6))),
         route!("서쪽 고리", [RING + 34.9, 6.0, 23.3], &[], 12, |b, _| round(b, -1.0)),
         route!("동쪽 고리", [RING + 34.9, 6.0, 23.3], &[], 12, |b, _| round(b, 1.0)),
         route!("서재", [MEMORY + 18.3, 0.0, -10.8], &[], 8, study),
@@ -2714,7 +2709,7 @@ mod tests {
         route!("둘째 홍예", [WAY + 305.9, 4.8, 0.0], &[], 15, arch),
     ];
 
-    /// 혼자 온 1P가 동전과 이정표와 숨은 가게를 하나도 빠짐없이 얻는다.
+    /// 혼자 온 1P가 동전과 이정표를 하나도 빠짐없이 얻는다.
     #[test]
     fn one_player_unlocks_everything() {
         everything(Place::Heart, 0, ROUTES);

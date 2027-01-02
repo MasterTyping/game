@@ -10,7 +10,6 @@ mod heart;
 mod hub;
 mod ramparts;
 mod roof;
-mod shops;
 mod throne;
 
 use glam::{Quat, Vec2, Vec3, Vec4};
@@ -205,8 +204,8 @@ pub struct Tone {
 
 fn tone(place: Place) -> &'static Tone {
     match place {
-        Place::Hub | Place::Shop => &Tone { low: [0.076, 0.085, 0.112], high: [0.190, 0.218, 0.285], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.008, wet: 0.5 },
-        Place::Garden | Place::Rooms => &Tone { low: [0.062, 0.074, 0.082], high: [0.150, 0.178, 0.198], key: [1.45, 1.90, 2.30], mist: [0.036, 0.052, 0.060], density: 0.009, wet: 0.4 },
+        Place::Hub => &Tone { low: [0.076, 0.085, 0.112], high: [0.190, 0.218, 0.285], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.008, wet: 0.5 },
+        Place::Garden => &Tone { low: [0.062, 0.074, 0.082], high: [0.150, 0.178, 0.198], key: [1.45, 1.90, 2.30], mist: [0.036, 0.052, 0.060], density: 0.009, wet: 0.4 },
         Place::Roof | Place::Well | Place::Belfry | Place::Keep | Place::Steeple | Place::Summit => unreachable!("날씨표를 따른다"),
         Place::Clock => &Tone { low: [0.064, 0.071, 0.092], high: [0.145, 0.165, 0.215], key: [1.45, 1.80, 2.60], mist: [0.036, 0.050, 0.080], density: 0.009, wet: 0.35 },
         // 새 3층에서는 무대만 이 표를 쓴다.
@@ -218,16 +217,14 @@ fn tone(place: Place) -> &'static Tone {
 
 /// 촛불의 빛깔.
 pub fn candle(floor: &Floor) -> u32 {
-    if floor.place == Place::Shop { crate::shops::flame(floor.keep) } else { gothic::style(floor.place).lamp }
+    gothic::style(floor.place).lamp
 }
 
 /// 층의 방마다의 모양. 순서는 층의 `SPANS`와 같다.
 fn halls(floor: &Floor) -> &'static [Hall] {
     match floor.place {
         Place::Hub => &hub::HUB,
-        Place::Shop => shops::of(floor.keep),
         Place::Garden => &garden::HALLS,
-        Place::Rooms => &garden::ROOMS,
         Place::Roof => &roof::HALLS,
         Place::Well => &roof::WELL,
         Place::Belfry => &roof::BELFRY,
@@ -729,9 +726,8 @@ pub fn sky(floor: &Floor, room: usize) -> Option<&'static Weather> {
 }
 
 fn shine(level: &Level, floor: &Floor, room: usize, hall: &Hall) -> Mood {
-    // 서리와 그믐의 가게에는 제 층의 빛이 든다.
     let weather = sky(floor, room);
-    let tone = weather.map_or_else(|| tone(if matches!(floor.keep, Place::Crystal | Place::Heart) { floor.keep } else { floor.place }), |w| &w.tone);
+    let tone = weather.map_or_else(|| tone(floor.place), |w| &w.tone);
     let [low, _] = edges(level, room);
     let spring = hall.sections.iter().map(|s| s.spring).fold(0.0, f32::max);
     let sides = sides(hall, edges(level, room));
@@ -878,10 +874,9 @@ mod tests {
 
     /// 층의 모든 방을 `see`에 차례로 보여 준다.
     fn rooms(mut see: impl FnMut(&Level, &Floor, usize, &Hall)) {
-        // 옛 층과 가게의 방은 껍데기와 함께 사라진다.
-        let old = [Place::Hub, Place::Shop, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
-        let shops = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::shop);
-        for level in sim::castle::FLOORS.map(Level::of).into_iter().chain(old).chain(shops) {
+        // 옛 층은 껍데기와 함께 사라진다.
+        let old = [Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne].map(Level::of);
+        for level in sim::castle::FLOORS.map(Level::of).into_iter().chain(old) {
             let floor = level.floor.as_ref().unwrap();
             assert_eq!(halls(floor).len(), floor.visited.len(), "{:?}의 방마다 모양이 있어야 한다", floor.place);
             for (room, hall) in halls(floor).iter().enumerate() {

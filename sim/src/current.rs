@@ -388,37 +388,16 @@ impl Player {
 
 #[cfg(test)]
 mod tests {
-    use glam::Vec3Swizzles;
 
     use super::*;
     use crate::castle::Place;
-    use crate::rooms::{self, DELIVERED};
     use crate::rpg::Skill;
-    use crate::spell::{Spell, Whirl};
+    use crate::spell::Whirl;
 
     const IDLE: Input = Input::IDLE;
 
-    fn world(players: &[usize], skills: &[Skill]) -> World {
-        let mut w = World::new(Level::of(Place::Rooms));
-        w.level.enemies.clear();
-        w.party.skills = skills.into();
-        players.iter().for_each(|&i| w.join(i));
-        w.step([IDLE; 2]);
-        w
-    }
-
     fn currents(w: &World) -> &[Current] {
         &w.level.floor.as_ref().unwrap().currents
-    }
-
-    /// 어느 길도 몸이 비켜 다닐 만큼 벽과 단에서 떨어져 있고, 끝은 디딜 바닥이다.
-    #[test]
-    fn every_line_is_clear_and_ends_on_firm_ground() {
-        let mut w = world(&[0], &[]);
-        // 우물의 물길은 가운데 갱의 문이 다 내려간 뒤에야 깨어난다.
-        w.level.switches.iter_mut().filter(|s| s.group == rooms::ORB).for_each(|s| s.on_until = u32::MAX);
-        (0..240).for_each(|_| w.step([IDLE; 2]));
-        assert_clear(&w, RADIUS + DRIFT, 3.5);
     }
 
     /// 물길마다 가운데에서 `wide`만큼 비어 있고, 반지름 `round`보다 급하게 꺾이지 않고, 끝은 디딜 바닥인지.
@@ -523,42 +502,6 @@ mod tests {
         assert!(groups.iter().all(|g| !w.level.group_on(*g, w.tick)));
     }
 
-    /// 혼자여도 둘이어도 무너진 극장을 지나 다음 이정표에 닿는다.
-    #[test]
-    fn the_bowl_is_crossed_alone_and_together() {
-        for players in [&[0][..], &[1], &[0, 1]] {
-            let mut w = world(players, &[]);
-            let (mut last, mut ridden) = ([Vec3::ZERO; 2], [false; 2]);
-            // 극장 안에서 잰 틱, 몸이 가려지거나 화면을 벗어난 틱, 이어서 그런 틱과 그 가장 긴 것
-            let mut hidden = [[0u32; 4]; 2];
-            while !w.players.iter().flatten().all(|p| p.pos.x > 88.0) {
-                w.step([w.bot(0), w.bot(1)]);
-                let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
-                assert!(w.time() < 60 * 150, "{players:?} {at:.1?} {:?}", currents(&w).iter().map(|c| c.line).collect::<Vec<_>>());
-                for (i, p) in w.players.iter().enumerate().filter_map(|(i, p)| Some((i, p.as_ref()?))) {
-                    let vel = std::mem::replace(&mut last[i], p.vel);
-                    let (eye, head) = (w.cameras[i].eye(), p.pos + Vec3::Y * 0.5);
-                    if p.pos.x > 14.0 && !w.paused() {
-                        let c = &w.cameras[i];
-                        // 문이 열리는 순간까지 몸은 늘 화면 안에 있다.
-                        let out = !crate::camera::report::sees([eye, c.target()], c.pose().lens, if w.solo() || w.one_screen { 16.0 / 9.0 } else { 637.0 / 720.0 }, p.pos);
-                        let shut = out || w.level.blocks.iter().filter(|b| b.solid() && b.look != Look::Unseen).any(|b| b.ray(head, eye - head).is_some_and(|(t, _)| t < 1.0));
-                        let [all, bad, run, most] = &mut hidden[i];
-                        (*all, *bad, *run) = (*all + 1, *bad + u32::from(shut), if shut { *run + 1 } else { 0 });
-                        *most = (*run).max(*most);
-                    }
-                    // 타고 내리는 순간까지 몸이 튀지 않는다. 뛰거나 회오리에 뜰 때와 바닥에 닿는 틱은 뺀다.
-                    let jolt = if p.stream.is_some() && ridden[i] { 1.6 } else { 9.0 };
-                    ridden[i] = p.stream.is_some();
-                    assert!(!ridden[i] || (p.vel - vel).length() < jolt, "{players:?} {i} {:.1} {vel} {}", p.pos, p.vel);
-                }
-            }
-            println!("{players:?} {:.1}초, 떨어진 수 {}", w.time() as f32 / 60.0, w.falls);
-            assert_eq!(w.falls, 0);
-            assert!(hidden.iter().all(|[all, bad, _, most]| bad * 100 <= *all && *most <= 20), "{players:?} {hidden:?}");
-        }
-    }
-
     fn put(w: &mut World, i: usize, feet: Vec3) {
         let p = w.players[i].as_mut().unwrap();
         (p.pos, p.vel, p.ground) = (feet + Vec3::Y * RADIUS, Vec3::ZERO, None);
@@ -576,149 +519,16 @@ mod tests {
         w.level.floor_mut().spells.whirl = Some(Whirl { wind, born, until });
     }
 
-    /// 두 몸 모두 바람길마다 제 끝에 내리고, 건너편에 닿는 길로 실려 왔을 때만 착지 자리가 켜진다.
-    #[test]
-    fn streams_deliver_both_bodies_and_only_riders_arrive() {
-        for i in 0..2 {
-            for (n, line) in (0..4).flat_map(|n| (0..4).map(move |line| (n, line))) {
-                let mut w = world(&[i], &[]);
-                w.level.switches.iter_mut().filter(|s| matches!(s.kind, SwitchKind::Orb(_))).for_each(|s| s.on_until = u32::MAX);
-                (0..80).for_each(|_| w.step([IDLE; 2]));
-                let c = currents(&w)[n].clone();
-                if line >= c.lines.len() {
-                    continue;
-                }
-                let bits = [c.turn.is_some(), c.lift.is_some()];
-                if bits[0] && line & 1 == 1 {
-                    turn(&mut w, c.turn.unwrap());
-                }
-                if let Some(at) = c.lift.filter(|_| line >> usize::from(bits[0]) & 1 == 1) {
-                    whirl(&mut w, at);
-                }
-                w.step([IDLE; 2]);
-                assert_eq!(currents(&w)[n].line, line, "{n}");
-                let end = c.lines[line].len() - 1;
-                put(&mut w, i, c.at(line, 0.5) - Vec3::Y * RADIUS);
-                if c.turn.is_some() && line + 1 < c.lines.len() {
-                    // 바람개비로 돌리지 않은 길은 한가운데에 서도 싣지 않는다.
-                    (0..60).for_each(|_| {
-                        w.step([IDLE; 2]);
-                        assert!(w.players[i].as_ref().unwrap().stream.is_none(), "{i} {n}-{line}");
-                    });
-                    continue;
-                }
-                assert!(w.players[i].as_ref().unwrap().stream.is_some_and(|r| r.current == n), "{i} {n}-{line}");
-                let lit = |w: &World| c.arrive.is_some_and(|g| w.level.group_on(g, w.tick));
-                let mut ticks = 0;
-                while w.players[i].as_ref().unwrap().stream.is_some() {
-                    // 스틱을 아무 데로나 기울여도 끝까지 간다.
-                    let stick = Vec2::from_angle(ticks as f32 / 25.0);
-                    w.step([Input { stick, ..IDLE }; 2]);
-                    ticks += 1;
-                }
-                let p = w.players[i].as_ref().unwrap();
-                assert!(p.pos.distance(c.lines[line][end]) < 2.0 && ticks < 60 * 9, "{i} {n}-{line} {}", p.pos);
-                assert_eq!(lit(&w), line + 1 == c.lines.len() && c.arrive.is_some(), "{i} {n}-{line}");
-                (0..40).for_each(|_| w.step([IDLE; 2]));
-                let p = w.players[i].as_ref().unwrap();
-                assert!(p.ground.is_some() && p.stream.is_none() && w.falls == 0, "{i} {n}-{line} {}", p.pos);
-                // 켜진 뒤에는 짝이 건널 때까지 건너편에 멎어 있다.
-                (0..600).for_each(|_| w.step([IDLE; 2]));
-                assert_eq!(currents(&w)[n].delivers(), lit(&w) || c.lines.len() == 1, "{i} {n}-{line}");
-            }
-        }
-        // 걸어서 닿은 사람은 켜지 못한다.
-        let mut w = world(&[0], &[]);
-        for at in w.level.switches.iter().filter(|s| s.kind == SwitchKind::Landing).map(|s| s.pos).collect::<Vec<_>>() {
-            put(&mut w, 0, at);
-            (0..30).for_each(|_| w.step([IDLE; 2]));
-        }
-        assert!(w.level.switches.iter().all(|s| s.kind != SwitchKind::Landing || s.on_until == 0));
-    }
-
-    /// 끝나기 전에 뛰어내려도 그 단을 디디면 닿은 것이고, 못 디디면 아니다.
-    #[test]
-    fn a_jump_near_the_end_still_arrives() {
-        for i in 0..2 {
-            for (n, early) in (1..4).flat_map(|n| (1..=24).map(move |e| (n, e as f32))) {
-                let mut w = world(&[i], &[Skill::Wind]);
-                (0..80).for_each(|_| w.step([IDLE; 2]));
-                let c = currents(&w)[n].clone();
-                c.turn.into_iter().for_each(|g| turn(&mut w, g));
-                c.lift.into_iter().for_each(|at| whirl(&mut w, at));
-                w.step([IDLE; 2]);
-                put(&mut w, i, c.at(c.lines.len() - 1, 0.5) - Vec3::Y * RADIUS);
-                let long = c.length(c.lines.len() - 1);
-                while w.players[i].as_ref().unwrap().stream.is_some_and(|r| r.far < long - early) {
-                    w.step([IDLE; 2]);
-                }
-                assert!(!w.level.group_on(c.arrive.unwrap(), w.tick));
-                w.step([Input { jump: true, ..IDLE }; 2]);
-                assert!(w.players[i].as_ref().unwrap().stream.is_none());
-                // 처음 디딘 자리. 그 뒤에 미끄러져 떨어져도 닿은 것이다.
-                while w.players[i].as_ref().unwrap().ground.is_none() {
-                    w.step([IDLE; 2]);
-                }
-                let at = w.players[i].as_ref().unwrap().pos;
-                w.step([IDLE; 2]);
-                let pad = w.level.switches.iter().find(|s| s.kind == SwitchKind::Landing && Some(s.group) == c.arrive).unwrap();
-                let stands = at.y - RADIUS > pad.pos.y - 0.1 && (at - pad.pos).xz().length() < 12.0;
-                println!("{i} {n} {early} {at} {stands}");
-                assert_eq!(pad.on_until > 0, stands, "{i} {n} {early} {at}");
-                assert!(stands || early > 3.0, "{i} {n} {early} {at}");
-            }
-        }
-    }
-
-    /// 돌풍을 쥔 사람이 B단 앞에서 뛰어내려도, 회오리만 쥔 짝이 A단에 갇히지 않는다.
-    #[test]
-    fn an_early_jump_never_strands_the_partner() {
-        let mut w = world(&[0, 1], &[Skill::Wind]);
-        (0..80).for_each(|_| w.step([IDLE; 2]));
-        let c = currents(&w)[1].clone();
-        put(&mut w, 1, Vec3::new(64.0, 0.0, -4.0));
-        turn(&mut w, c.turn.unwrap());
-        w.step([IDLE; 2]);
-        put(&mut w, 0, c.at(1, 0.5) - Vec3::Y * RADIUS);
-        while w.players[0].as_ref().unwrap().stream.is_some_and(|r| r.far < c.length(1) - 6.0) {
-            w.step([IDLE; 2]);
-        }
-        w.step([Input { jump: true, ..IDLE }, IDLE]);
-        // 되돌아올 때가 지나도록 멍하니 있다가 이어 간다.
-        (0..600).for_each(|_| w.step([IDLE; 2]));
-        let from = w.time();
-        while !w.players.iter().flatten().all(|p| p.pos.x > 88.0) {
-            w.step([w.bot(0), w.bot(1)]);
-            assert!(w.time() < from + 60 * 90);
-        }
-    }
-
-    /// 돌린 바람길은 `TURNED`틱 뒤에 되돌아오고, 회오리는 타고 가는 바람을 6m 띄운다.
-    #[test]
-    fn a_turn_runs_out_and_a_whirl_lifts() {
-        let mut w = world(&[0, 1], &[Skill::Wind]);
-        let vane = currents(&w)[1].turn.unwrap();
-        turn(&mut w, vane);
-        let mut held = 0u32;
-        while { w.step([IDLE; 2]); currents(&w)[1].line == 1 } {
-            held += 1;
-        }
-        assert!(held.abs_diff(rooms::TURNED) <= 2, "{held}");
-        let lifted = &currents(&w)[2];
-        let [low, high] = [0, 1].map(|n| lifted.lines[n].iter().filter(|p| (p.xz() - Vec2::new(53.0, -4.0)).length() < 2.5).map(|p| p.y).sum::<f32>() / lifted.lines[n].iter().filter(|p| (p.xz() - Vec2::new(53.0, -4.0)).length() < 2.5).count() as f32);
-        assert!((5.5..7.5).contains(&(high - low)), "{low} {high}");
-    }
-
     /// 누른 점프는 바람길에서 내리게 하고, 짝의 돌풍은 탄 사람을 떨어뜨리지 않는다.
     #[test]
     fn a_jump_leaves_and_a_gust_does_not() {
-        let mut w = world(&[0, 1], &[Skill::Wind]);
+        let mut l = Level::shell(Place::Well, &[-10.0, 60.0], &[], 55.0);
+        l.current(Current::new(&[&[Vec3::new(0.0, 3.0, 0.0), Vec3::new(20.0, 3.0, 0.0), Vec3::new(40.0, 3.0, 0.0)]]));
+        let mut w = World::new(l);
+        (0..2).for_each(|i| w.join(i));
         (0..80).for_each(|_| w.step([IDLE; 2]));
-        let c = currents(&w)[1].clone();
-        turn(&mut w, c.turn.unwrap());
-        w.step([IDLE; 2]);
-        put(&mut w, 1, c.at(1, 1.0) - Vec3::Y * RADIUS);
-        put(&mut w, 0, c.at(1, 1.0) - c.way(1, 1.0) * 2.0);
+        let c = currents(&w)[0].clone();
+        put(&mut w, 1, c.at(0, 1.0) - Vec3::Y * RADIUS);
         w.fling(1, Vec3::Y * 20.0, 0);
         assert!(w.players[1].as_ref().unwrap().stream.is_some());
         w.step([IDLE, Input { jump: true, ..IDLE }]);
@@ -726,37 +536,5 @@ mod tests {
         assert!(p.stream.is_none() && p.vel.y > 8.0, "{}", p.vel);
         w.step([IDLE; 2]);
         assert!(w.players[1].as_ref().unwrap().stream.is_none());
-    }
-
-    /// 모든 능력과 장화가 있어도, 돌리거나 띄우지 않고는 바깥 문을 지나지 못한다.
-    #[test]
-    fn nothing_passes_the_exit_but_a_turned_and_lifted_ride() {
-        let all = [Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
-        let starts = [Vec3::new(78.0, 0.0, 0.0), Vec3::new(78.0, 0.0, -20.0), rooms::round(25.5, 50.0, 0.0), rooms::round(19.0, 80.0, 4.0), rooms::round(12.0, 30.0, 10.0), Vec3::new(20.0, 0.0, 0.0)];
-        for banned in [Spell::Gust, Spell::Whirl] {
-            for (i, seed) in (0..2).flat_map(|i| (0..18u32).map(move |s| (i, s))) {
-                let mut w = world(&[i], &all);
-                w.party.wares.push(crate::rpg::Ware::Boots);
-                put(&mut w, i, starts[seed as usize % starts.len()]);
-                let mut dice = seed * 7919 + i as u32 * 31 + 1;
-                let mut roll = |n: u32| { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; dice % n };
-                let mut input = IDLE;
-                for t in 0..60 * 40 {
-                    if t % 12 == 0 {
-                        let to = Vec2::from_angle(roll(9) as f32 * 0.35 - 1.4) * if roll(6) == 0 { -1.0 } else { 1.0 };
-                        let wish = Vec3::new(to.x, 0.0, to.y);
-                        let camera = w.cameras[i];
-                        let pick = [crate::rpg::Element::Wind, crate::rpg::Element::Water, crate::rpg::Element::Earth, crate::rpg::Element::Fire][roll(4) as usize];
-                        input = Input { stick: Vec2::new(wish.dot(camera.right()), wish.dot(camera.heading)), jump: roll(3) > 0, dash: roll(4) == 0, special: roll(4) == 0, roll: roll(9) == 0, spell: roll(4) == 0, other: roll(4) == 0, attack: roll(5) == 0, pick: Some(pick), swift: true, ..IDLE };
-                    }
-                    let own = Spell::of(banned.element(), i) == banned;
-                    let wind = input.pick.or(w.element(i)) == Some(banned.element()) || w.element(i) == Some(banned.element());
-                    let mut inputs = [IDLE; 2];
-                    inputs[i] = Input { spell: input.spell && !(wind && own), other: input.other && !(wind && !own), ..input };
-                    w.step(inputs);
-                    assert!(!w.level.group_on(DELIVERED, w.tick) && w.players[i].as_ref().unwrap().pos.x < rooms::EXIT + 0.5, "{banned:?} {i} {seed}");
-                }
-            }
-        }
     }
 }

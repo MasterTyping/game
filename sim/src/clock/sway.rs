@@ -11,7 +11,7 @@ use super::halls::{PENDULUM, SPANS, at, blade, camps, chaser, coins, deck, east,
 use crate::camera::{CLIMB, FOLLOW, Shot, View, Way};
 use crate::castle::{Arm, HEDGE};
 use crate::level::{Level, Look, SwitchKind};
-use crate::rpg::{Event, FAN, HOPPER, Ware};
+use crate::rpg::Event;
 use crate::World;
 
 /// 큰 시계추가 건너는 틈의 서쪽과 동쪽 끝, 그 방의 끝, 방의 깊이.
@@ -125,8 +125,6 @@ pub(super) fn build(l: &mut Level) {
     l.net([west + GAP[0], west + GAP[1]], VAST, -7.0);
     l.switch(SwitchKind::Landing, TOCK, v(GONG.x, GONG.y, GONG.z));
     l.shut(west + GATE, TOCK);
-    // 조용한 벽: 동전이 벽을 가리킨다.
-    l.hidden_shop(v(143.0, 0.0, -5.8), &[(Ware::Basket, 15), (Ware::Cake, 30), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]);
 
     chaser(l, v(64.0, 0.0, 2.0));
     chaser(l, v(162.0, 2.4, 3.0));

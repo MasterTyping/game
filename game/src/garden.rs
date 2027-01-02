@@ -18,8 +18,6 @@ use crate::{devices, rooms};
 use crate::shapes::Shape::*;
 
 mod flight;
-pub mod gallery;
-pub mod well;
 pub mod hill;
 mod maze;
 pub mod meadow;

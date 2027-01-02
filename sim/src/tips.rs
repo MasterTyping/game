@@ -5,7 +5,7 @@ use glam::Vec3;
 use crate::castle::Place;
 use crate::level::{Level, SwitchKind};
 use crate::spell::Spell;
-use crate::{World, garden, rooms};
+use crate::{World, garden};
 
 /// `at`에 있는 것에 `spell`을 쓴다. 스킬로 하는 일이 아니면 `None`이다.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -59,8 +59,6 @@ fn devices(w: &World) -> Vec<Tip> {
             continue;
         }
         let spell = match s.kind {
-            // 떠올라야 닿는 것은 회오리가 먼저다.
-            SwitchKind::Vane | SwitchKind::Basin if floor.place == Place::Rooms && rooms::raised(s.group) && !whirled(s.pos) => Some(Spell::Whirl),
             SwitchKind::Vane => Some(Spell::Gust),
             SwitchKind::Basin => Some(Spell::Jet),
             SwitchKind::Brazier => Some(Spell::Ember),
@@ -90,7 +88,6 @@ mod tests {
     use super::*;
     use crate::level::{Block, Look};
     use crate::rpg::Skill;
-    use crate::Input;
 
     fn world(place: Place, players: &[usize]) -> World {
         let mut w = World::new(Level::of(place));
@@ -167,25 +164,5 @@ mod tests {
         assert!(w.level.switches[vane].kind == SwitchKind::Vane);
         w.level.switches[vane].on_until = u32::MAX;
         assert!((0..2).all(|i| w.tip(i).is_none_or(|t| t.at != at)));
-    }
-
-    /// 첫 스테이지의 바람개비 앞에서는 1P에게 돌풍을, 짝에게도 같은 것을 알리고, 돌린 뒤에는 바람길을 알린다.
-    #[test]
-    fn the_first_vane_names_the_gust_then_the_stream() {
-        let mut w = world(Place::Rooms, &[0, 1]);
-        w.party.learn(Skill::Wind);
-        w.level.switches.iter_mut().filter(|s| s.kind == SwitchKind::Orb(Skill::Wind)).for_each(|s| s.on_until = u32::MAX);
-        let c = w.level.floor.as_ref().unwrap().currents[1].clone();
-        let vane = w.level.switches.iter().position(|s| Some(s.group) == c.turn).unwrap();
-        w.stand(w.level.switches[vane].pos.with_y(0.0) + Vec3::new(-1.0, 0.0, 2.0));
-        (0..60).for_each(|_| w.step([Input::IDLE; 2]));
-        for i in [0, 1] {
-            assert_eq!(w.tip(i).unwrap().spell, Some(Spell::Gust));
-            assert_eq!(w.own(i, Spell::Gust), i == 0);
-        }
-        w.level.switches[vane].on_until = w.tick + 600;
-        w.step([Input::IDLE; 2]);
-        let tip = w.tip(0).unwrap();
-        assert!(tip.spell.is_none() && tip.at.distance(c.at(1, 0.5)) < 0.1, "{tip:?}");
     }
 }

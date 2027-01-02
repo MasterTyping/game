@@ -1,4 +1,4 @@
-//! 정원과 극장에 새로 짓는 장치의 모형과 그림과 소리. 칸마다의 뜻은 `crate::works::Works`에 있다.
+//! 정원에 새로 짓는 장치의 모형과 그림과 소리. 칸마다의 뜻은 `crate::works::Works`에 있다.
 
 use glam::{Quat, Vec3};
 use sim::World;

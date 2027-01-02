@@ -1,4 +1,4 @@
-//! 풀이 차지한 수도원. 앞마당은 회랑, 나무 방은 참사회당, 풍차 방은 종탑이고, 새 방은 신자석과 우물이다.
+//! 풀이 차지한 수도원. 앞마당은 회랑, 나무 방은 참사회당, 풍차 방은 종탑이다.
 
 use super::*;
 
@@ -14,10 +14,4 @@ pub const HALLS: [Hall; 7] = [
     Hall { sections: &[section(0.0, END, 53.0, 60.0, 1, Kind::Open)], bare: [true; 4], moon: Moon::Open, shine: 0.55, shut: 0.0, pit: -14.0, lights: 0.0, glass: [0.0; 4], ..HALL },
     ramparts::WALL,
     Hall { plan: Plan::Round { center: Vec3::ZERO, radius: 58.0, sides: 16 }, sections: &[section(0.0, END, 30.0, 42.0, 1, Kind::Broken)], moon: Moon::Oculus { at: Vec2::new(22.0, 22.6), radius: 27.0 }, shine: 0.6, shut: 0.6, pit: -10.0, lights: 0.0, ..HALL },
-];
-
-/// 층층 화단과 마른 우물. 화단의 앞은 천장이 뚫린 둥근 극장이라 북쪽 벽을 객석 너머로 멀리 물리고 밑을 깊이 판다.
-pub const ROOMS: [Hall; 2] = [
-    Hall { sections: &[section(0.0, 14.0, 36.5, 44.5, 2, Kind::Vault).narrow(44.9, 0.0), section(14.0, 72.0, 36.5, 44.5, 2, Kind::Broken).narrow(31.0, -14.0), section(72.0, 84.0, 36.5, 44.5, 2, Kind::Vault).narrow(44.9, -14.0), section(84.0, END, 56.0, 68.0, 3, Kind::Broken).narrow(0.0, -14.0)], step: 14.0, pit: -15.0, lights: 56.0, glass: [1.0, 0.0, 1.0, 0.0], ..HALL },
-    Hall { sections: &[section(0.0, END, 58.0, 64.0, 1, Kind::Broken)], out: [6.0, 6.0, 6.0, 0.0], over: [false, false, false, true], glass: [0.0; 4], lights: 0.0, ..HALL },
 ];

@@ -1,6 +1,6 @@
 //! 성 1층 "바람의 정원".
 //!
-//! 앞마당(시작, 숨은 상점의 문) | 나선 나무 | 긴 풀밭 | 엉겅퀴밭 | 바람 풍차 | 성벽 | 팔랑의 무대
+//! 앞마당(시작) | 나선 나무 | 긴 풀밭 | 엉겅퀴밭 | 바람 풍차 | 성벽 | 팔랑의 무대
 //! 앞마당에서 갈라졌다가 돌아오고, 능력을 얻을 때마다 더 높은 문에 닿는다. 성벽부터는 무대까지 한 길이다.
 
 use glam::{Quat, Vec3};
@@ -588,7 +588,6 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
     match room {
         0 => {
             let to = match () {
-                _ if !w.party.cleared.contains(&Place::Rooms) => floor.doors[0].pos,
                 _ if !on(TREE) => gate(0),
                 _ if !on(MEADOW) => gate(2),
                 _ if !on(MAZE) => gate(4),
@@ -627,12 +626,10 @@ mod tests {
     /// 너새의 무대의 서쪽 끝.
     const STAGE: f32 = nest::SPAN[0];
 
-    /// 새 방의 종은 이미 울렸다.
     fn garden(players: usize) -> World {
         let mut w = World::new(level());
         w.party.clear(Place::Garden);
         w.party.cleared.clear();
-        w.party.cleared.push(Place::Rooms);
         (0..players).for_each(|i| w.join(i));
         wait(&mut w, 10);
         w
@@ -663,7 +660,7 @@ mod tests {
     fn walks_through_every_room() {
         for players in [&[0][..], &[1], &[0, 1]] {
             let mut w = World::new(level());
-            w.party.clear(Place::Rooms);
+            [Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water].into_iter().for_each(|s| w.party.learn(s));
             players.iter().for_each(|&i| w.join(i));
             let (mut walked, mut spent) = ([0.0; SPANS.len()], [0; SPANS.len()]);
             let mut forks = [false; 4];
@@ -698,11 +695,10 @@ mod tests {
         }
     }
 
-    /// 앞마당에 선 한 사람. 새 방을 다녀왔고, `on`의 종은 울렸다.
+    /// 앞마당에 선 한 사람. 능력 `skills`를 배웠고, `on`의 종은 울렸다.
     fn yard(player: usize, on: &[usize], skills: &[Skill]) -> World {
         let mut w = World::new(level());
         w.level.enemies.clear();
-        w.party.cleared.push(Place::Rooms);
         skills.iter().for_each(|&s| w.party.learn(s));
         w.level.switches.iter_mut().filter(|s| on.contains(&s.group)).for_each(|s| s.on_until = u32::MAX);
         w.join(player);
@@ -716,8 +712,7 @@ mod tests {
         let floor = w.level.floor_mut();
         let late = floor.room(floor.camps[camp]) == 5;
         floor.camp = Some(camp);
-        w.party.cleared.push(Place::Rooms);
-        Place::Rooms.skills().iter().for_each(|&s| w.party.learn(s));
+        [Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water].into_iter().for_each(|s| w.party.learn(s));
         if late {
             Place::Garden.skills().iter().for_each(|&s| w.party.learn(s));
             w.level.switches.iter_mut().filter(|s| s.group < WALL).for_each(|s| s.on_until = u32::MAX);

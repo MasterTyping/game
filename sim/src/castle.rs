@@ -12,7 +12,7 @@ use crate::level::{Block, Course, Gate, Level, Look, Switch, SwitchKind};
 use crate::sign::Sign;
 use crate::spell::{Frost, Pool, Spells};
 use crate::rpg::{Element, Event, GUST, FLAME, Party, Skill, TIDE, Ware};
-use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, throne, hub, rooms, shop};
+use crate::{DT, GRAVITY, Input, World, clock, crystal, garden, heart, throne, hub};
 
 /// 방의 남북 절반 길이.
 pub const DEPTH: f32 = 7.0;
@@ -40,10 +40,6 @@ pub enum Place {
     Clock,
     Crystal,
     Heart,
-    /// 정원 앞뜰의 문으로 이어진 새 방. 벽차기와 2단 점프를 배운다.
-    Rooms,
-    /// 숨은 상점. 어느 층에서 들어왔든 나가면 그 층이다.
-    Shop,
     /// 성의 심장 위. 아리 공주가 기다리는 마지막 무대다.
     Throne,
     /// 새로 짓는 1층. 다 될 때까지 실행 인자로만 연다.
@@ -76,8 +72,6 @@ impl Place {
             Place::Clock => "태엽 탑",
             Place::Crystal => "수정 온실",
             Place::Heart => "성의 심장",
-            Place::Rooms => "층층 화단과 마른 우물",
-            Place::Shop => "모리의 상점",
             Place::Throne => "무지개 옥좌",
             Place::Roof => "너새의 지붕",
             Place::Well => "우물 마당",
@@ -95,14 +89,13 @@ impl Place {
             Place::Garden | Place::Roof => Some(GUST),
             Place::Clock | Place::Belfry => Some(FLAME),
             Place::Crystal | Place::Glass => Some(TIDE),
-            Place::Hub | Place::Heart | Place::Rooms | Place::Shop | Place::Throne | Place::Well | Place::Keep | Place::Steeple | Place::Summit => None,
+            Place::Hub | Place::Heart | Place::Throne | Place::Well | Place::Keep | Place::Steeple | Place::Summit => None,
         }
     }
 
     /// 이곳을 끝낸 사람이 반드시 갖고 있는 능력. 탑과 온실은 순서가 자유라 갈고리가 양쪽에 있다.
     pub fn skills(self) -> &'static [Skill] {
         match self {
-            Place::Rooms => &[Skill::WallKick, Skill::DoubleJump, Skill::Wind, Skill::Water],
             Place::Garden => &[Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire],
             Place::Roof => &[Skill::WallKick, Skill::Wind, Skill::DoubleJump, Skill::Beast],
             Place::Clock => &[Skill::Pound, Skill::Hook],
@@ -110,14 +103,14 @@ impl Place {
             Place::Crystal => &[Skill::Hook, Skill::Dash],
             Place::Glass => &[Skill::Dash, Skill::Water],
             Place::Keep => &[Skill::Pound, Skill::Earth],
-            Place::Hub | Place::Heart | Place::Shop | Place::Throne | Place::Well | Place::Steeple | Place::Summit => &[],
+            Place::Hub | Place::Heart | Place::Throne | Place::Well | Place::Steeple | Place::Summit => &[],
         }
     }
 
     /// 이곳에 처음 올 때까지 끝낸 층.
     pub(crate) fn before(self) -> &'static [Place] {
         match self {
-            Place::Garden | Place::Rooms | Place::Shop | Place::Roof | Place::Well => &[],
+            Place::Garden | Place::Roof | Place::Well => &[],
             Place::Hub | Place::Clock | Place::Crystal => &[Place::Garden],
             Place::Belfry => &[Place::Roof],
             Place::Glass => &[Place::Roof, Place::Belfry],
@@ -137,7 +130,6 @@ impl Place {
     /// 이곳을 끝내면 가는 곳. 저장한 것을 이어 할 때도 같다.
     pub(crate) fn next(self) -> Place {
         match self {
-            Place::Rooms => Place::Garden,
             // 도둑을 이기면 안뜰에 들르지 않고 옥좌로 올라간다.
             Place::Heart => Place::Throne,
             _ if self.remade() => Place::Well,
@@ -188,10 +180,6 @@ pub struct Floor {
     pub solo: bool,
     /// 1인용과 2인용이 다른 곳.
     pub(crate) swaps: Vec<Swap>,
-    /// 상점이면 누구의 가게인지. `shop::SHOPS`의 줄을 가리킨다.
-    pub keep: Place,
-    /// 상점의 놀이. 저장하지 않고, 가게를 나서면 처음으로 돌아간다.
-    pub trick: Option<shop::Trick>,
     /// 서로 떨어진 높은 방들로 이루어졌다. 여러 단으로 쌓여 있어 겨누기, 안전한 자리, 그리기의 규칙이 다르다.
     pub tall: bool,
     /// 배치의 도장. 저장한 층의 상태가 이 배치의 것인지 가려낸다.
@@ -205,8 +193,6 @@ pub struct Floor {
     /// 놓여 있는 열쇠. 주우면 `None`이 된다. 열쇠가 없는 층도 `None`이다.
     pub key: Option<Vec3>,
     pub goods: Vec<Good>,
-    /// 이 층의 상점에서 파는 것과 값.
-    pub wares: Vec<(Ware, u32)>,
     /// 놓여 있는 무기와 자리.
     pub finds: Vec<(Vec3, usize)>,
     pub winds: Vec<Wind>,
@@ -266,7 +252,7 @@ pub struct Floor {
     pub sets: Vec<crate::turn::Set>,
     /// 사람마다 화면을 옆으로 기울일 각도(라디안). 12도를 넘지 않고, 흔들림이 적은 설정에서는 기울지 않는다.
     pub bank: [f32; 2],
-    /// 층마다의 장치. 제 층의 것만 쓴다. 새 방은 정원의 것을 쓴다.
+    /// 층마다의 장치. 제 층의 것만 쓴다.
     pub garden: garden::works::Works,
     pub clock: clock::works::Works,
     pub crystal: crystal::works::Works,
@@ -276,7 +262,7 @@ pub struct Floor {
     pub well: crate::well::Works,
     pub belfry: crate::belfry::Works,
     pub glass: crate::glass::Works,
-    /// `keep`은 가게 주인의 층이라 다른 이름을 쓴다.
+    /// 옛 성의 것.
     pub fort: crate::keep::Works,
     /// 첨탑의 방들이 기억하는 것.
     pub steeple: crate::steeple::Works,
@@ -379,13 +365,11 @@ pub struct Sprout {
     pub until: u32,
 }
 
-/// 다른 층이나 상점으로 가는 문.
+/// 다른 층으로 가는 문.
 #[derive(Clone, Debug)]
 pub struct Door {
     pub to: Place,
     pub pos: Vec3,
-    /// 문을 덮은 `Look::Secret`의 번호. 쏴서 치우기 전에는 문이 없는 것과 같다.
-    pub hidden: Option<usize>,
 }
 
 /// 떨어져 있는 두 방을 잇는 문. 둘이 늘 함께 지난다.
@@ -539,10 +523,6 @@ impl Floor {
         near.min_by(|a, b| a.pos.distance(p).total_cmp(&b.pos.distance(p)))
     }
 
-    pub fn price(&self, good: &Good, party: &Party) -> u32 {
-        shop::price(self, good, party)
-    }
-
     /// 손이 닿는 방 문의 번호와 이쪽 끝.
     pub fn passage(&self, p: Vec3) -> Option<(usize, usize)> {
         // 새 층에서는 둘이 다 건너면 저절로 지나고, 돌아오지 않는다.
@@ -572,11 +552,6 @@ impl Floor {
 }
 
 impl Level {
-    /// 확인용. `keep` 층에서 들어가는 가게.
-    pub fn shop(keep: Place) -> Self {
-        shop::level(keep, &Level::of(keep).floor_mut().wares)
-    }
-
     pub fn of(place: Place) -> Self {
         let mut level = match place {
             Place::Hub => hub::level(),
@@ -585,7 +560,6 @@ impl Level {
             Place::Crystal => crystal::level(),
             Place::Heart => heart::level(),
             Place::Throne => throne::level(),
-            Place::Rooms => rooms::level(),
             Place::Roof => crate::roof::level(),
             Place::Well => crate::well::level(),
             Place::Belfry => crate::belfry::level(),
@@ -593,7 +567,6 @@ impl Level {
             Place::Keep => crate::keep::level(),
             Place::Steeple => crate::steeple::level(),
             Place::Summit => crate::summit::level(),
-            Place::Shop => shop::level(Place::Hub, &[]),
         };
         let floor = level.floor_mut();
         if let Some(room) = floor.boss.as_ref().filter(|_| floor.stage.plots.is_empty()).map(|b| floor.room(b.home)) {
@@ -723,20 +696,6 @@ impl Level {
         wall.unwrap_or_else(|| panic!("{inside}에 벽이 없다")).look = Look::Low(top);
     }
 
-    /// 양 끝의 벽을 낮게 보인다. 사람의 등 뒤가 벽 너머일 때도 카메라가 물러설 수 있다.
-    #[allow(dead_code, reason = "양 끝이 막힌 방이 쓴다")]
-    pub(crate) fn sides_low(&mut self, [west, east]: [f32; 2]) {
-        [west - 0.5, east + 0.5].into_iter().for_each(|x| self.lower(Vec3::new(x, 1.0, 0.0), HEDGE));
-    }
-
-    /// `foot`(북쪽 벽 바로 앞의 바닥)에 숨은 상점의 문을 둔다. 앞을 덮은 벽을 쏘면 드러난다.
-    pub(crate) fn hidden_shop(&mut self, foot: Vec3, wares: &[(Ware, u32)]) {
-        let block = self.wall(foot + Vec3::new(-1.7, 0.0, -0.9), foot + Vec3::new(1.7, 3.9, -0.2), Look::Secret);
-        let floor = self.floor_mut();
-        floor.doors.push(Door { to: Place::Shop, pos: foot, hidden: Some(block) });
-        floor.wares = wares.into();
-    }
-
     /// 두 방을 잇는 문. 끝마다 바닥 자리와 나오는 쪽을 적는다.
     pub(crate) fn passage(&mut self, ends: [(Vec3, Vec3); 2], skill: Option<Skill>, group: Option<usize>) {
         self.floor_mut().passages.push(Passage { ends, skill, group, used: false, waited: 0 });
@@ -800,16 +759,13 @@ impl Level {
             place,
             solo: false,
             swaps: vec![],
-            keep: Place::Hub,
-            trick: None,
-            tall: place == Place::Rooms,
+            tall: false,
             stamp: 0,
             waited: 0,
             edges: edges.into(),
             coins: vec![],
             key: None,
             goods: vec![],
-            wares: vec![],
             finds: vec![],
             winds: vec![],
             currents: vec![],
@@ -842,7 +798,7 @@ impl Level {
             spells: Spells::default(),
             pools: vec![],
             only: None,
-            casts: if matches!(place, Place::Garden | Place::Rooms) { (0..edges.len() - 1).collect() } else { vec![] },
+            casts: if place == Place::Garden { (0..edges.len() - 1).collect() } else { vec![] },
             sets: vec![],
             bank: [0.0; 2],
             garden: Default::default(),
@@ -946,7 +902,6 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Crystal => crystal::bot(w, i),
         Place::Heart => heart::bot(w, i),
         Place::Throne => throne::bot(w, i),
-        Place::Rooms => rooms::bot(w, i),
         Place::Roof if garden::nest::here(w) => garden::nest::bot(w, i),
         Place::Roof => crate::roof::bot(w, i),
         Place::Well => crate::well::bot(w, i),
@@ -955,7 +910,6 @@ pub(crate) fn bot(w: &World, i: usize) -> Input {
         Place::Keep => crate::keep::bot(w, i),
         Place::Steeple => crate::steeple::bot(w, i),
         Place::Summit => crate::summit::bot(w, i),
-        Place::Shop => crate::shop::bot(w, i),
     }
 }
 
@@ -1288,14 +1242,14 @@ mod tests {
     }
 
     fn map(w: &World) -> (bool, (Vec<bool>, Vec<Option<u32>>, Vec<Vec3>)) {
-        (w.main_level().floor.as_ref().unwrap().solo, edition(w.main_level()))
+        (w.level.floor.as_ref().unwrap().solo, edition(&w.level))
     }
 
     /// 들고 난다. 지도만 바뀌어야 한다.
     fn flip(w: &mut World, about: &str) {
         // 사람, 스위치, 문, 보스, 지갑
         let rest = |w: &World| {
-            let l = w.main_level();
+            let l = &w.level;
             let p = w.players[0].as_ref().unwrap();
             let gates: Vec<_> = l.gates.iter().map(|g| (g.t, l.blocks[g.block].center)).collect();
             let lit: Vec<_> = l.switches.iter().map(|s| s.on_until).collect();
@@ -1327,34 +1281,5 @@ mod tests {
             assert!(w.tick < 60 * 90);
         }
         flip(&mut w, "보스");
-    }
-
-    /// 상점 안에서도 같다. 상점과 함께 지운다.
-    #[test]
-    fn coming_and_going_in_a_shop_changes_only_the_map() {
-        const IDLE: [Input; 2] = [Input::IDLE; 2];
-        // 상점에서 들고 나면 멈춰 있는 바깥도 바뀌어, 나왔을 때 맞는 판이다.
-        for stays in [false, true] {
-            let mut w = World::new(swapped(Place::Crystal));
-            w.join(0);
-            w.level.enemies.clear();
-            let door = w.level.floor_mut().doors.iter().find(|d| d.to == Place::Shop).unwrap().clone();
-            door.hidden.into_iter().for_each(|b| w.level.blocks[b].reveal());
-            w.players[0].as_mut().unwrap().seat(door.pos + Vec3::new(0.0, crate::RADIUS, 1.2), Vec3::NEG_Z);
-            (0..5).for_each(|_| w.step(IDLE));
-            w.step([Input { special: true, ..Input::IDLE }, Input::IDLE]);
-            (0..600).for_each(|_| w.step(IDLE));
-            assert_eq!(w.place(), Place::Shop);
-            flip(&mut w, "상점");
-            if stays {
-                w.join(1);
-            }
-            let limit = w.tick + 60 * 30;
-            while w.place() == Place::Shop {
-                w.step([w.bot(0), w.bot(1)]);
-                assert!(w.tick < limit);
-            }
-            assert!(w.outside.is_none() && map(&w).0 != stays && w.players[1].is_some() == stays);
-        }
     }
 }

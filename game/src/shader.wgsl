@@ -67,7 +67,7 @@ const EYES = 5u;
 const FAR = 1u;
 // PLAIN의 form. 어느 벽 앞에서나 읽히게 제 빛을 조금 내는 동전과 값표.
 const LUCENT = 6u;
-// 사람 곁에 서도 비우지 않는 가게의 값표.
+// 사람 곁에 서도 비우지 않는 좌판의 값표.
 const PRICED = 7u;
 // CRYSTAL의 form. 대시로 깨는 얼음.
 const FROZEN = 1u;

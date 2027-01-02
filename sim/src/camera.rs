@@ -979,9 +979,9 @@ impl World {
         if act != Act::Near {
             return Some(if self.calm { view.still() } else { view });
         }
-        // 방을 함께 보는 화면은 `shared`가 따로 정한다. 상점은 움직이지 않는 한 화면이라 흔들릴 일이 없다.
-        let calm = self.calm && self.place() != Place::Shop;
-        let mut view = if view.middle().is_some() && self.place() != Place::Shop { View::follow(view.dir(Vec3::ZERO)) } else { view };
+        // 방을 함께 보는 화면은 `shared`가 따로 정한다.
+        let calm = self.calm;
+        let mut view = if view.middle().is_some() { View::follow(view.dir(Vec3::ZERO)) } else { view };
         match &mut view {
             View::Chase { shot, .. } => *shot = shot.close(),
             // 단면은 앞뒤가 보여야 하므로 조금만 다가간다.
@@ -2391,15 +2391,6 @@ mod tests {
             run(&mut w, 200, [Input { look: Vec2::Y * y, ..IDLE }, IDLE]);
             assert!(seen(w.cameras[0].pose(), at(&w, 0)) && w.cameras[0].pose.eye.y > 0.0, "{y} {:?}", w.cameras[0].pose);
         }
-    }
-
-    /// 움직이지 않는 상점의 화면에서는 둘러보아도 돌지 않는다. 옛 가게와 함께 지운다.
-    #[test]
-    fn a_shop_never_looks_around() {
-        let mut shop = World::new(Level::of(Place::Shop));
-        shop.join(0);
-        run(&mut shop, 40, [Input { look: Vec2::splat(0.05), ..IDLE }, IDLE]);
-        assert!(shop.cameras[0].free.is_none() && shop.cameras[0].tip == 0.0);
     }
 }
 

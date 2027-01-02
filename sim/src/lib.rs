@@ -87,7 +87,7 @@ const BOUNCE_SPEED: f32 = 10.0;
 const ROLL_KILL_SPEED: f32 = 8.0;
 /// 체력이 저절로 줄어드는 빠르기(초당).
 const DRAIN: f32 = 0.6;
-/// 새 방은 길어서 천천히 준다.
+/// 여러 단으로 쌓인 층은 길어서 천천히 준다.
 const ROOMS_DRAIN: f32 = 0.3;
 const FRUIT: f32 = 10.0;
 /// 마당에서 산 바구니의 한 끼가 채우는 체력의 몫.
@@ -767,8 +767,6 @@ pub struct World {
     pub calm: bool,
     /// 문을 지나는 중.
     fade: Option<shop::Fade>,
-    /// 상점에 있는 동안 멈춰 있는 바깥.
-    outside: Option<shop::Outside>,
     /// 규칙을 멈추고 보여 주는 연출.
     cinema: cinema::Cinema,
     /// 그림이 세운, 눈앞을 가리는 것. 규칙에는 닿지 않고 연출의 눈만 비켜 간다.
@@ -809,10 +807,6 @@ pub struct World {
     told: Vec<Scene>,
     /// 놀이가 멈췄다 막 돌아왔다. 그동안 뗀 손은 뗀 것이 아니다(`summit::hoist`).
     stalled: bool,
-    /// 정원과 새 방 가운데 지금 있지 않은 쪽의 상태. 새 방에 있는데 없으면 시험 방이다.
-    away: Option<save::Floor>,
-    /// 그쪽에서 보낸 틱. 층의 시간처럼 저장하지 않는다.
-    away_time: u32,
 }
 
 impl World {
@@ -830,7 +824,6 @@ impl World {
             one_screen: false,
             calm: false,
             fade: None,
-            outside: None,
             cinema: Default::default(),
             clutter: vec![],
             reveal: None,
@@ -856,8 +849,6 @@ impl World {
             folk: vec![],
             told: vec![],
             stalled: false,
-            away: None,
-            away_time: 0,
         }
     }
 
@@ -930,10 +921,9 @@ impl World {
         };
         let special = if i == 0 { Special::Strength } else { Special::Glide };
         let mut p = Player::new(self.level.firm_spot(s, lane), self.level.dir(s), special);
-        // 저장한 이정표가 있으면 그 옆에서, 가게라면 문 앞에서 시작한다. 벽이 비스듬한 가게도 있다.
+        // 저장한 이정표가 있으면 그 옆에서 시작한다.
         let floor = self.level.floor.as_ref().filter(|_| self.players[1 - i].is_none());
-        let door = |f: &castle::Floor| f.doors.first().filter(|_| self.place() == Place::Shop).map(|d| d.pos + Vec3::new(0.0, RADIUS, 1.6));
-        if let Some(at) = floor.and_then(|f| f.camp.map(|c| f.camps[c] + Vec3::new(1.4, RADIUS, 1.0)).or_else(|| door(f))) {
+        if let Some(at) = floor.and_then(|f| f.camp.map(|c| f.camps[c] + Vec3::new(1.4, RADIUS, 1.0))) {
             (p.pos, p.prev_pos, p.safe, p.stood) = (at, at, at, at.y - RADIUS);
         }
         // 높은 층에서는 동료가 마지막으로 디딘 단에, 고래를 탄 동료에게는 그 등에 선다. 나루에 서면 고래가 되돌아온다.
@@ -978,13 +968,10 @@ impl World {
         self.recrew();
     }
 
-    /// 사람 수에 맞는 판으로 바꾼다. 상점에 있으면 멈춰 있는 바깥도 바꾼다.
+    /// 사람 수에 맞는 판으로 바꾼다.
     fn recrew(&mut self) {
         let solo = self.lone();
         self.level.recrew(solo);
-        if let Some(outside) = &mut self.outside {
-            outside.level.recrew(solo);
-        }
     }
 
     /// 지금 있는 층. 시험 코스는 층이 아니다.
@@ -1004,42 +991,9 @@ impl World {
 
     /// 다른 층을 처음 모습으로 만들어 들어간다. 이미 가진 무기는 놓여 있지 않다.
     pub fn enter(&mut self, place: Place) {
-        (self.away, self.away_time) = (None, 0);
-        self.open(place, None, false);
-    }
-
-    /// `--rooms`로 연 시험 방인지. 정원과 이어져 있지 않고 저장하지 않는다.
-    pub fn trial(&self) -> bool {
-        self.place() == Place::Rooms && self.away.is_none()
-    }
-
-    /// 정원과 새 방 사이를 오간다. 떠나는 쪽의 상태를 남겨 두고, 다 끝낸 방은 다음에 처음부터 한다.
-    fn cross(&mut self, to: Place) {
-        let here = save::Floor::of(&self.level).filter(|_| self.finished.is_none());
-        let time = if here.is_some() { self.time() } else { 0 };
-        let there = self.away.take();
-        self.open(to, there.as_ref(), true);
-        self.entered = self.tick - self.away_time;
-        (self.away, self.away_time) = (here, time);
-        let door = self.level.floor.as_ref().and_then(|f| f.doors.iter().find(|d| d.to == Place::Rooms)).map(|d| d.pos);
-        for (i, side) in [(0, -0.9), (1, 0.9)] {
-            let Some(p) = &mut self.players[i] else { continue };
-            // 누르고 있던 버튼으로 문을 다시 지나지 않게 한다.
-            p.held.special = true;
-            if let Some(door) = door {
-                p.pos = door + Vec3::new(side, RADIUS, 1.4);
-                (p.prev_pos, p.safe) = (p.pos, p.pos);
-                self.cameras[i] = Camera::new(p.pos, self.level.view(self.level.progress(p.pos)));
-                self.prev_cameras[i] = self.cameras[i];
-            }
-        }
-        self.cut_cameras();
-    }
-
-    fn open(&mut self, place: Place, saved: Option<&save::Floor>, linked: bool) {
         // 이긴 뒤 층을 마치기 전에 메뉴로 나와도 이긴 것이다.
         let (from, won) = (self.place(), self.finished.is_some() || self.level.floor.as_ref().and_then(|f| f.boss.as_ref()).is_some_and(|b| b.hp <= 0.0));
-        self.level = save::build(place, saved, linked, &self.party, &self.told);
+        self.level = save::build(place, None, &self.party, &self.told);
         if place == Place::Hub {
             hub::arrive(&mut self.level, from);
             let trove = &self.party.trove;
@@ -1057,7 +1011,7 @@ impl World {
         self.notices.clear();
         self.finished = None;
         self.entered = self.tick;
-        (self.menu, self.fade, self.reveal, self.outside) = (None, None, None, None);
+        (self.menu, self.fade, self.reveal) = (None, None, None);
         self.cinema = Default::default();
         self.ways.clear();
         let joined = self.players.each_ref().map(Option::is_some);
@@ -1110,7 +1064,6 @@ impl World {
         for (i, input) in inputs.into_iter().enumerate() {
             self.step_player(i, input);
         }
-        self.step_shop();
         self.step_floor();
         self.step_crates();
         self.step_balls();
@@ -1124,7 +1077,7 @@ impl World {
         self.pull_up_straggler();
 
         let end = self.level.length() - 2.0;
-        let ready = self.level.floor.as_ref().is_none_or(|f| !matches!(f.place, Place::Hub | Place::Shop | Place::Well) && f.boss.as_ref().is_none_or(|b| b.hp <= 0.0 && f.signed));
+        let ready = self.level.floor.as_ref().is_none_or(|f| !matches!(f.place, Place::Hub | Place::Well) && f.boss.as_ref().is_none_or(|b| b.hp <= 0.0 && f.signed));
         // 받은 상을 읽기 전에 완주 판이 가리지 않게 한다.
         let ready = ready && !self.notices.iter().any(|n| matches!(n.event, Event::Prize(..)));
         let here = |p: &Player| p.active() && self.level.progress(p.pos) >= end;
@@ -1147,10 +1100,6 @@ impl World {
         // 출구에 선 채로 보스를 이기면, 진 보스의 말이 끝난 뒤에 층을 마친다. 그러지 않으면 마지막 대화가 사라진다.
         if ready && self.finished.is_none() && self.talk.is_none() && arrived {
             self.finished = Some(self.tick - self.entered);
-            if self.place() == Place::Rooms {
-                // 마지막 종이 바람을 돌려준다.
-                self.clear(Place::Rooms, Vec3::ZERO);
-            }
             if self.place() == Place::Garden && ![Place::Clock, Place::Crystal].iter().any(|p| self.party.cleared.contains(p)) {
                 // 출구 대신 메뉴로 돌아갔다면, 불이나 물을 찾은 뒤에는 어울리지 않는 말이다.
                 self.tell(Scene::Exit);
@@ -1161,19 +1110,12 @@ impl World {
         {
             let wait = if self.place() == Place::Summit { summit::CREDITS } else { LEAVE_TICKS };
             if self.talk.is_none() && self.tick - self.entered > time + wait {
-                if self.trial() {
-                    // 시험 방은 배운 것과 센 것까지 지우고 처음부터 다시 한다.
-                    (self.party, self.heroes) = Default::default();
-                    (self.falls, self.faints, self.kills) = (0, 0, 0);
-                    self.enter(Place::Rooms);
-                } else {
-                    if self.place() == Place::Summit {
-                        // 다시 오르면 처음부터 다시 묻고 답한다.
-                        self.told.retain(|s| !summit::tale::fades(*s));
-                    }
-                    let end = self.level.length() - 1.0;
-                    self.go(Way::Floor(self.place().next()), self.level.at(end), -self.level.dir(end));
+                if self.place() == Place::Summit {
+                    // 다시 오르면 처음부터 다시 묻고 답한다.
+                    self.told.retain(|s| !summit::tale::fades(*s));
                 }
+                let end = self.level.length() - 1.0;
+                self.go(Way::Floor(self.place().next()), self.level.at(end), -self.level.dir(end));
                 return;
             }
         }
@@ -1265,14 +1207,14 @@ impl World {
         true
     }
 
-    /// 새 방에서는 정원으로 돌아간다. 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
+    /// 안뜰을 찾기 전에는 안뜰로 돌아갈 수 없다.
     pub fn can_go_home(&self) -> bool {
         // 돌을 놓고 나면 걸어 내려올 길뿐이다.
         if self.place() == Place::Summit {
             return !self.level.group_on(summit::SET, self.tick);
         }
         // 새로 짓는 층은 옛 정원을 끝냈는지와 상관없이 우물 마당으로 돌아간다.
-        matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) || self.place() == Place::Rooms && !self.trial() || !matches!(self.place(), Place::Rooms | Place::Hub | Place::Shop | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
+        matches!(self.place(), Place::Roof | Place::Belfry | Place::Glass | Place::Keep | Place::Steeple) || !matches!(self.place(), Place::Hub | Place::Well) && self.level.floor.is_some() && self.party.cleared.contains(&Place::Garden)
     }
 
     /// 메뉴나 능력치 창이 열려 있으면 `true`.
@@ -1419,7 +1361,6 @@ impl World {
     fn notify(&mut self, event: Event, pos: Vec3) {
         match event {
             Event::Learned(_) => self.cue(cinema::Cue::Learned),
-            Event::Secret => self.cue(cinema::Cue::Secret(pos)),
             _ => {}
         }
         self.notices.push(Notice { event, pos, tick: self.tick });
@@ -1474,14 +1415,12 @@ impl World {
         let tick = self.tick;
         let drain = if self.level.tall() { ROOMS_DRAIN } else { DRAIN };
         let basket = if self.party.has(Ware::Basket) { 1.5 } else { 1.0 };
-        // 외상을 갚을 때까지 과일은 반만 듣는다.
-        let owed = if self.party.debt > 0 { 0.5 } else { 1.0 };
         for i in 0..2 {
             let Some(p) = self.players[i].as_mut().filter(|p| p.active()) else { continue };
             let pos = p.pos;
             let hero = &mut self.heroes[i];
-            // 안뜰과 상점에서는 쉬어 갈 수 있고, 보스전에서는 서두르지 않아도 된다.
-            let calm = |f: &castle::Floor| matches!(f.place, Place::Hub | Place::Shop | Place::Well | Place::Summit) || f.fighting().is_some();
+            // 안뜰에서는 쉬어 갈 수 있고, 보스전에서는 서두르지 않아도 된다.
+            let calm = |f: &castle::Floor| matches!(f.place, Place::Hub | Place::Well | Place::Summit) || f.fighting().is_some();
             let resting = self.finished.is_some() || self.level.floor.as_ref().is_some_and(calm);
             if self.drain && !resting {
                 hero.hp -= drain * DT;
@@ -1501,7 +1440,7 @@ impl World {
             let ripe = |f: &&mut level::Fruit| !full && f.ripe_at <= tick && f.pos.distance(pos) < FRUIT_REACH;
             if let Some(fruit) = self.level.fruits.iter_mut().find(ripe) {
                 fruit.ripe_at = tick + FRUIT_TICKS;
-                let healed = hero.heal(if fruit.big { BIG_FRUIT } else { FRUIT } * basket * owed);
+                let healed = hero.heal(if fruit.big { BIG_FRUIT } else { FRUIT } * basket);
                 self.notify(Event::Heal(healed), pos);
             }
         }
@@ -1752,7 +1691,7 @@ impl World {
             }
             // 화면 안내와 같은 차례로 하나만 한다.
             // 마당의 상에서는 덮개를 챙기는 것이 곁에 앉은 식구와의 이야기보다 먼저다.
-            let talked = !bought && grounded && well::grasp(self, i).is_none() && (self.haggle(pos) || self.chat(pos));
+            let talked = !bought && grounded && well::grasp(self, i).is_none() && self.chat(pos);
             // 놀이를 청할 자리에서는 문보다 놀이가 먼저다.
             let door = !bought && !talked && grounded && self.stand_by(i).is_none() && self.knock_passage(pos);
             let used = !bought && !talked && !door && self.deed(i, Deed::Special);
@@ -1931,11 +1870,10 @@ impl World {
     /// 앞에 있는 물건을 샀으면 `true`.
     fn buy(&mut self, i: usize, pos: Vec3) -> bool {
         let good = self.level.floor.as_ref().and_then(|f| f.offer(pos, &self.party));
-        let Some((ware, list, price)) = good.zip(self.level.floor.as_ref()).map(|(g, f)| (g.ware, g.price, f.price(g, &self.party))) else { return false };
+        let Some((ware, price)) = good.map(|g| (g.ware, g.price)) else { return false };
         if !self.party.buy(ware, price) {
             return false;
         }
-        self.sold(list, price);
         match ware {
             Ware::Weapon(weapon) => self.wield(i, weapon),
             Ware::Cake => self.heroes.iter_mut().for_each(|h| h.points += 1),
@@ -1949,13 +1887,8 @@ impl World {
     fn knock_door(&mut self, pos: Vec3) -> bool {
         let door = self.level.door(pos).map(|d| (d.to, d.pos));
         let Some((to, at)) = door.filter(|d| d.0.open(&self.party)) else { return false };
-        let way = match to {
-            Place::Shop if self.outside.is_some() => Way::Back,
-            Place::Shop => Way::Shop,
-            _ => Way::Floor(to),
-        };
         // 둥근 마당의 문은 저마다 가운데를 본다.
-        self.go(way, at, if self.place() == Place::Well { well::inward(at) } else { Vec3::Z });
+        self.go(Way::Floor(to), at, if self.place() == Place::Well { well::inward(at) } else { Vec3::Z });
         true
     }
 
@@ -2034,7 +1967,7 @@ impl World {
         let on = |group| switches.iter().filter(|s| s.group == group).all(|s| s.on_until >= self.tick);
         floor.drops.iter_mut().for_each(|d| d.on = d.when.is_none_or(|(g, lit)| on(g) == lit));
         floor.blades.iter_mut().filter_map(|b| b.lamp.as_mut()).for_each(|l| l.lit = on(l.from) && !on(l.until));
-        let (place, keep) = (floor.place, floor.keep);
+        let place = floor.place;
         let (mut earth, mut lit, mut taken) = (false, None, vec![]);
         for (p, hero) in self.players.iter_mut().zip(&mut self.heroes) {
             let Some(p) = p.as_mut().filter(|p| p.active()) else { continue };
@@ -2076,13 +2009,12 @@ impl World {
             self.heroes.iter_mut().for_each(|h| h.weapon = rpg::BOULDER);
             self.tell(Scene::Earth);
         }
-        // 이미 두 번 뛰는 사람은 새 방에서 몸이 무겁다고 하지 않는다.
         if place == Place::Roof {
             tale::step(self);
         } else if place == Place::Glass {
             // 사람들이 움직인 다음이라야, 말을 꺼내며 세운 사람이 같은 틱에 도로 뛰지 않는다.
             glass::tale::step(self);
-        } else if place != Place::Summit && (place != Place::Rooms || !self.can(Skill::DoubleJump)) {
+        } else if place != Place::Summit {
             self.tell(match place {
                 Place::Garden => Scene::Start,
                 _ => Scene::Enter(place),
@@ -2090,12 +2022,6 @@ impl World {
         }
         if joined {
             self.tell(Scene::Key);
-        }
-        // 방을 한 번 둘러본 다음에 말을 건다.
-        if place == Place::Shop && self.reveal.is_none() {
-            // 바람이 이미 돌아왔으면 도둑과 잃은 바람을 묻지 않는다. 한 가지 인사만 한다.
-            let late = self.party.cleared.contains(&keep) && !self.told.contains(&Scene::Meet(keep));
-            self.tell(if late { Scene::Late(keep) } else { Scene::Meet(keep) });
         }
     }
 
@@ -2393,10 +2319,8 @@ impl World {
     fn unseal(&mut self, n: usize, wait: u32) {
         let level::Block { look, center, half, .. } = self.level.blocks[n];
         self.level.blocks[n].reveal();
-        match look {
-            Look::Secret => self.notify(Event::Secret, center),
-            Look::Sealed(element) => self.notify(Event::Unseal { element, half, wait }, center),
-            _ => {}
+        if let Look::Sealed(element) = look {
+            self.notify(Event::Unseal { element, half, wait }, center);
         }
     }
 

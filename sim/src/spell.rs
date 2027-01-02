@@ -961,7 +961,7 @@ mod tests {
         // 원소의 옷은 옛 층에서만 갈아입는다.
         let dressed = || {
             let mut w = world(&[], 1, [Element::Wind; 2]);
-            w.level.floor_mut().place = Place::Rooms;
+            w.level.floor_mut().place = Place::Garden;
             w
         };
         let start = |ticks| {

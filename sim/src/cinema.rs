@@ -19,9 +19,8 @@ use crate::{Input, Player, RADIUS, World, tale};
 const GATE: [u32; 3] = [112, 74, 58];
 const CLIMB: f32 = 1.5;
 const CLIMB_MOST: f32 = 36.0;
-/// 배운 능력과 드러난 문을 비추는 틱.
+/// 배운 능력을 비추는 틱.
 const LEARN: u32 = 104;
-const SECRET: u32 = 112;
 /// 놀던 화면으로 섞어 돌아가는 틱. 다 돌아간 다음에 놓아준다.
 pub const BACK: u32 = 20;
 /// 일을 벌이느라 누른 버튼으로 곧바로 서두르지 않는다.
@@ -53,8 +52,6 @@ pub(crate) enum Cue {
     /// 이 번호의 문과 다리가 열린다. 떨어져 있으면 몇 번째 곳인지도 적는다.
     Gate(usize, usize),
     Learned,
-    /// 숨은 문이 드러났다.
-    Secret(Vec3),
     /// 이미 들은 말이라 대화 없이 끝나는 보스가 쓰러졌다.
     Fallen,
 }
@@ -358,7 +355,6 @@ impl World {
                 GATE[parts.len().clamp(1, 3) - 1] + ((high - low) * CLIMB).clamp(0.0, CLIMB_MOST) as u32
             }
             Cue::Learned => LEARN,
-            Cue::Secret(_) => SECRET,
             Cue::Fallen => FALL,
         }
     }
@@ -394,13 +390,6 @@ impl World {
             Cue::Learned if floor.place == Place::Glass && self.room() == Some(crate::glass::GALLERY) => Some(self.heroes_shot(self.learner()?, all, |t| Take { eye: [Vec3::new(0.40, 0.12, t.eye[1].z * 1.15), Vec3::new(0.18, 0.16, t.eye[1].z)], ..t })),
             Cue::Learned => Some(self.heroes_take(self.learner()?, all)),
             Cue::Fallen => self.fall_take(floor.place),
-            Cue::Secret(at) => {
-                let near = |d: &&crate::castle::Door| d.pos.distance(at) < 6.0;
-                let foot = floor.doors.iter().find(near).map_or(at - Vec3::Y * 1.9, |d| d.pos);
-                let look = [foot + Vec3::Y * 1.6, foot + Vec3::Y * 1.9];
-                let take = Take { pivot: foot + Vec3::Y * 1.7, front: Vec3::Z, eye: [Vec3::new(0.75, 0.10, 9.5), Vec3::new(0.18, -0.06, 5.6)], look, lens: [54.0, 46.0], low: foot.y + LOW, wait: 0, all: all - 16 };
-                Some(self.place_eye(take, None, true, &around(take, &[0.0, 0.3, -0.3, 0.6, -0.6])))
-            }
         }
     }
 
@@ -630,7 +619,7 @@ impl World {
                     return Some(Body { foot, tall, front: b.facing });
                 }
                 let tall = match who {
-                    Speaker::Keeper | Speaker::Peddler(_) => 2.6,
+                    Speaker::Keeper => 2.6,
                     Speaker::Princess => 2.4,
                     Speaker::Boss(Place::Roof) => 2.2,
                     // 상 뒤에 무릎을 꿇고 앉았다.
@@ -820,11 +809,9 @@ fn stature(kind: Place, beaten: bool) -> (f32, f32) {
 }
 
 impl Level {
-    /// 화면에 보이는 단단한 것. 가게의 높은 벽은 보이지 않는 상자지만 그림이 그 자리에 벽을 세운다.
+    /// 화면에 보이는 단단한 것.
     fn seen(&self, skip: Option<usize>) -> impl Iterator<Item = &Block> {
-        let shop = self.floor.as_ref().is_some_and(|f| f.place == Place::Shop);
-        let drawn = move |b: &Block| b.look != Look::Unseen || shop && b.half.y > 20.0;
-        self.blocks.iter().filter(move |b| b.solid() && b.half.y > 0.0 && drawn(b) && !matches!(b.look, Look::Low(_) | Look::Barrier | Look::Ball(_)) && skip.is_none_or(|n| b.look != Look::Gate(n)))
+        self.blocks.iter().filter(move |b| b.solid() && b.half.y > 0.0 && !matches!(b.look, Look::Unseen | Look::Low(_) | Look::Barrier | Look::Ball(_)) && skip.is_none_or(|n| b.look != Look::Gate(n)))
     }
 
     /// `from`에서 `to`까지 막히지 않은 비율.

@@ -520,7 +520,7 @@ mod tests {
         let mut w = World::new(l);
         w.drain = false;
         w.party.clear(Place::Garden);
-        w.party.cleared = vec![Place::Rooms];
+        w.party.cleared.clear();
         who.iter().for_each(|&i| w.join(i));
         for &i in who {
             put(&mut w, i, Vec3::new(x, y, 0.0));

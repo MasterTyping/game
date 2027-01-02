@@ -99,9 +99,8 @@ fn beside<'a>(feet: &'a [Spot], s: &Spot, along: f32) -> Option<&'a Spot> {
     feet.iter().find(|f| f.out == s.out && f.at.distance_squared(at) < 0.36)
 }
 
-/// 정원과, 극장이 있는 층계에 돌아가며 세우는 무리들.
+/// 정원에 돌아가며 세우는 무리들.
 pub const GARDEN: &[&[Piece]] = &[SHED, RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR];
-pub const ROOMS: &[&[Piece]] = &[RUIN, STATUE, FALLEN, ARCH, LANTERN, PLANTER, PILLAR];
 
 /// `sets`를 벽 밑에 돌아가며 세우고 벽과 바닥을 채운다. `wild`가 아니면 덤불과 덩굴을 두지 않는다.
 pub fn dress(out: &mut Vec<Instance>, spots: &Spots, sets: &[&[Piece]], wild: bool) {
@@ -207,7 +206,6 @@ pub fn dress(out: &mut Vec<Instance>, spots: &Spots, sets: &[&[Piece]], wild: bo
         put(out, VineCurtain, s, s.at, s.spin(), (s.high / 2.2).min(0.8 + s.roll(2) * 0.4));
     }
 }
-
 
 /// 지도가 각진 덤불을 얹어 만든 큰 나무를 그려 둔 나무로 바꾼다. 나란히 서면 가장 눈에 거슬리는 것이다.
 fn forest(out: &mut Vec<Instance>) {
@@ -422,7 +420,7 @@ mod tests {
     /// 성 안이라 흙과 잔디, 나무와 건초 수레와 벌통을 들이지 않는다.
     #[test]
     fn nothing_from_the_field_comes_indoors() {
-        for place in [Place::Hub, Place::Garden, Place::Rooms] {
+        for place in [Place::Hub, Place::Garden] {
             let mut out = vec![];
             super::super::dress(&mut out, &Level::of(place), None);
             let field = [OakTree, HayCart, BeeHive, ToadstoolRing, Wildflowers, TurfFringe].map(|s| s as u32);

@@ -6,10 +6,10 @@ use glam::{Quat, Vec2, Vec3};
 
 use super::TREE;
 use crate::camera::{FOLLOW, Shot, View, Way};
-use crate::castle::{Door, HEDGE, Place, Wind};
+use crate::castle::{HEDGE, Wind};
 use crate::level::{Block, EnemyKind, Hook, Level, Look};
 use crate::rooms::Bot;
-use crate::rpg::{Element, FAN, HOPPER, Ware};
+use crate::rpg::Element;
 use crate::{Input, RADIUS};
 
 pub(super) const WIDE: f32 = 96.0;
@@ -112,9 +112,6 @@ pub(super) fn build(l: &mut Level) {
     // 첫눈에 서쪽 팔에서 동쪽 팔까지 훑어, 뜰이 두 팔에 안긴 모양과 문이 놓인 자리를 보인다.
     l.floor_mut().reveals.push((0, View::glide([v(30.0, 13.0, 38.0), v(58.0, 19.0, 46.0)], [v(0.0, 7.0, 3.0), v(86.0, 10.0, -2.0)])));
 
-    l.floor_mut().doors.push(Door { to: Place::Rooms, pos: v(31.0, 0.0, -1.0), hidden: None });
-    // 숨은 문 앞에서 동전 둘이 벽을 가리킨다.
-    l.hidden_shop(v(10.0, 0.0, -0.9), &[(Ware::Lens, 5), (Ware::Boots, 10), (Ware::Weapon(FAN), 6), (Ware::Weapon(HOPPER), 8)]);
     let floor = l.floor_mut();
     // 활공하는 새는 이 바람으로 서쪽 탑에 바로 오른다.
     floor.winds.push(Wind { pos: v(2.7, 0.0, -5.0), radius: 2.0, height: 27.0, group: None, on: false, anyone: false });

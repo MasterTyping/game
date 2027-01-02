@@ -79,7 +79,7 @@ const ROUTES: &[Route] = &[
     route("마당의 못 1", at(YARD, 3.0, 0.0, -1.5), 400, |w, i, _| gather(w, i, at(YARD, 0.0, -3.0, 10.0), at(YARD, 20.0, 0.0, 18.0))),
     route("마당의 못 2", at(YARD, 41.7, 0.0, -3.08), 400, |w, i, _| gather(w, i, at(YARD, 40.0, -3.0, 10.0), at(YARD, 52.0, 0.0, 18.0))),
     route("마당의 못 3", at(YARD, 82.75, 0.0, -0.58), 400, |w, i, _| gather(w, i, at(YARD, 80.0, -3.0, 10.0), at(YARD, 92.0, 0.0, 18.0))),
-    route("숨은 상점", at(YARD, 38.73, 0.0, -2.7), 500, |w, i, _| nearest(w, i, at(YARD, 30.0, 0.0, -5.0), at(YARD, 36.0, 2.0, 3.0)).unwrap_or_else(|| shoot(&Bot::new(w, i, w.players[i].as_ref().unwrap()), at(YARD, 33.0, 0.0, -2.0), Vec3::NEG_Z))),
+    route("벽 앞의 동전", at(YARD, 38.73, 0.0, -2.7), 500, |w, i, _| gather(w, i, at(YARD, 30.0, 0.0, -5.0), at(YARD, 36.0, 2.0, 3.0))),
     route("종 밑", at(YARD, 82.16, 12.0, -4.05), 400, |w, i, _| gather(w, i, at(YARD, 74.0, 0.0, -5.0), at(YARD, 79.0, 10.0, 0.0))),
     route("폭포의 첫 이정표", at(FALLS, 14.9, 30.0, -75.4), 120, |w, i, _| go(w, i, at(FALLS, 11.0, 30.0, -74.6))),
     route("폭포의 선반 1", at(FALLS, 17.71, 30.0, -67.4), 400, |w, i, _| gather(w, i, at(FALLS, 0.0, 30.0, -62.0), at(FALLS, 4.0, 32.0, -58.0))),

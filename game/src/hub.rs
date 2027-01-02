@@ -2,8 +2,9 @@
 
 pub mod works;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec3, Vec4};
 use sim::castle::Place;
+use sim::chat::Folk;
 use sim::hub::stairs::{BAYS, CORNERS, FLIGHTS, KEEP, STAND, TRIBUNES, TURRETS};
 use sim::level::{Level, Look};
 use sim::{DT, World};
@@ -12,7 +13,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use crate::dressing::gothic;
 use crate::fx;
 use crate::garden::{THEME, WARM};
-use crate::models::{DARK, Rig, hex, theme};
+use crate::models::{DARK, Rig, hex, instance, theme};
 use crate::render::{BRICK, GLAZED, GLOW, Instance, PLAIN, RUNNING, STONE};
 use crate::shapes::Shape::*;
 
@@ -37,6 +38,25 @@ const DIAL: Vec3 = Vec3::new(10.0, 33.0, -13.9);
 const SPIRES: [(Vec3, Place); 3] = [(Vec3::new(10.0, 46.0, -17.0), Place::Clock), (Vec3::new(130.0, 48.0, -17.0), Place::Crystal), (Vec3::new(75.0, 48.0, -25.7), Place::Heart)];
 /// 정원을 깨면 깃발이 오르는, 정원 문 양옆의 기둥
 const POLES: [Vec3; 2] = [Vec3::new(50.4, 10.5, -7.6), Vec3::new(55.6, 10.5, -7.6)];
+
+/// 정원지기 모리. 이야기하는 동안은 두 사람 쪽으로 돌아선다.
+pub fn keeper(out: &mut Vec<Instance>, world: &World, folk: &Folk, time: f32) {
+    let near: Vec<Vec3> = world.players.iter().flatten().map(|p| p.pos - folk.pos).collect();
+    let yaw = if world.talk.is_some() && !near.is_empty() { near.iter().sum::<Vec3>() } else { Vec3::new(0.35, 0.0, 1.0) };
+    // 늙은 숨을 쉬느라 천천히 부푼다. 발은 바닥에 붙어 있다.
+    let (turn, tall) = (Quat::from_rotation_y((-yaw.x).atan2(-yaw.z)), 1.3 * (1.0 + (time * 1.3).sin() * 0.006));
+    let at = folk.pos + Vec3::Y * 1.22 * tall;
+    out.push(instance(Mole, at, turn, Vec3::splat(tall), Vec4::ONE, PLAIN));
+    // 안경 속에서 타는 눈
+    for side in [-0.165, 0.165] {
+        out.push(instance(Ball, at + turn * Vec3::new(side, 0.553, -0.625) * tall, Quat::IDENTITY, Vec3::splat(0.05), hex(0xffa040).extend(1.0), GLOW));
+    }
+    // 지팡이에 건 등불. 자리는 `bosses.py`의 등과 같다.
+    let lamp = at + turn * Vec3::new(1.07, 0.58, -0.54) * tall;
+    let waver = 1.0 + 0.10 * (time * 7.3).sin() * (time * 3.1).sin();
+    out.push(instance(Ball, lamp, Quat::IDENTITY, Vec3::new(0.10, 0.19, 0.10) * waver, hex(0xffa040).extend(1.0), GLOW));
+    fx::sprite(out, lamp, 1.7 * waver, (hex(0xff8a30), 0.55), (0, 0.0, 0.0));
+}
 
 /// 성의 큰 홀. 층층의 회랑에 창과 난간을 내고, 시계판과 유리 돔과 장미창을 단다.
 pub fn decor(out: &mut Vec<Instance>, level: &Level) {

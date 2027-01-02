@@ -395,6 +395,6 @@ mod tests {
 
     #[test]
     fn everything_an_old_switch_moves_answers() {
-        assert_eq!(answered(&[Place::Hub, Place::Garden, Place::Rooms, Place::Clock, Place::Crystal, Place::Heart, Place::Throne]), NAMES);
+        assert_eq!(answered(&[Place::Hub, Place::Garden, Place::Clock, Place::Crystal, Place::Heart, Place::Throne]), NAMES);
     }
 }

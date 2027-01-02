@@ -6,10 +6,10 @@ use glam::{Quat, Vec3};
 
 use crate::arena::{Shape, Stage};
 use crate::boss::{Arena, Beat, Boss, HazardKind, PropKind, Touch};
-use crate::castle::{Door, Floor, Place};
+use crate::castle::{Floor, Place};
 use crate::level::Level;
 use crate::rooms::Bot;
-use crate::rpg::{Element, Ware};
+use crate::rpg::Element;
 use crate::{Input, World, clock, crystal, garden, heart};
 
 pub mod ferry;
@@ -86,8 +86,6 @@ pub(crate) fn level() -> Level {
     let floor = l.floor_mut();
     *floor = Floor {
         camps: vec![v(PORCH + 3.5, 0.0, 3.0), v(steps::LAST + 1.6, 0.0, 6.0), organ::DOOR + v(2.2, 0.0, 1.6), organ::CENTER + v(-1.2, organ::HEART, -6.6), organ::CENTER + v(-2.6, organ::CROWN, -2.4), listen::spot(-57.0, listen::UPPER, 0.0), listen::spot(57.0, listen::UPPER, 0.0), spire::DOOR + v(1.0, 0.0, 1.0)],
-        doors: vec![Door { to: Place::Shop, pos: v(PORCH + 3.0, 0.0, -6.4), hidden: None }],
-        wares: vec![(Ware::Basket, 15), (Ware::Lens, 5), (Ware::Boots, 10), (Ware::Cake, 30)],
         ..floor.clone()
     };
     l
@@ -458,7 +456,6 @@ mod tests {
     use crate::DT;
     use crate::boss::Layer;
     use crate::boss::tests::{arena, carry, follows_the_curve, footing, inside, leaves_a_way_out, spot, staged};
-    
 
     /// 볕뉘의 무대가 놓인 가운데.
     const HOME: Vec3 = crate::steeple::AXIS[crate::steeple::STAGE];

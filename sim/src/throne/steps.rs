@@ -577,7 +577,7 @@ pub(super) mod tests {
 
     pub(in crate::throne) fn world(players: &[usize]) -> World {
         let mut w = World::new(Level::of(Place::Throne));
-        // 아무 버튼이나 누르는 봇이 가게로 새면 만찬장을 재지 못한다. 가게 문은 `shop.rs`가 따로 본다.
+        // 아무 버튼이나 누르는 봇이 문으로 새면 만찬장을 재지 못한다.
         w.level.floor_mut().doors.clear();
         w.party.skills = vec![Skill::Wind, Skill::Water, Skill::Earth, Skill::Fire, Skill::WallKick, Skill::DoubleJump, Skill::Beast, Skill::Hook, Skill::Dash, Skill::Pound];
         players.iter().for_each(|&i| w.join(i));

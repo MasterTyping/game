@@ -583,7 +583,7 @@ pub(crate) fn level() -> Level {
     let wake = CAMPS[0] + Vec3::Y * RADIUS;
     let play = walk.pose(wake, Vec3::X);
     let floor = l.floor_mut();
-    floor.doors = [(Place::Roof, OUT), (Place::Belfry, UPPER), (Place::Glass, THIRD), (Place::Keep, FOURTH), (Place::Steeple, LAST[1])].map(|(to, [a, y])| Door { to, pos: spot(16.1, a, y), hidden: None }).into();
+    floor.doors = [(Place::Roof, OUT), (Place::Belfry, UPPER), (Place::Glass, THIRD), (Place::Keep, FOURTH), (Place::Steeple, LAST[1])].map(|(to, [a, y])| Door { to, pos: spot(16.1, a, y) }).into();
     // 흙 대롱은 그렝이를 이긴 뒤에 나온다(`stand`).
     floor.goods = (0..WARES.len() - 1).map(good).collect();
     // 다시 시작하는 사람은 이정표에서 (1.4, 1.0) 떨어져 선다.
@@ -777,7 +777,7 @@ pub(crate) fn step(w: &mut World) {
     abreast(w, wide);
     let shut = spot(WALL, LAST[0][0], LAST[0][1] + 1.5);
     if w.readied() && w.level.floor_mut().doors.iter().all(|d| d.to != Place::Summit) {
-        w.level.floor_mut().doors.push(Door { to: Place::Summit, pos: spot(16.1, LAST[0][0], LAST[0][1]), hidden: None });
+        w.level.floor_mut().doors.push(Door { to: Place::Summit, pos: spot(16.1, LAST[0][0], LAST[0][1]) });
     }
     if w.level.floor_mut().well.swung == Some(tick) {
         w.notify(Event::Cue(UNLATCH), shut);
@@ -2150,7 +2150,13 @@ mod tests {
                 (0..20).for_each(|_| w.step([Input::IDLE; 2]));
                 let p = w.players[i].as_ref().unwrap().pos;
                 let floor = w.level.floor.as_ref().unwrap();
-                assert!(floor.offer(p, &w.party).is_some_and(|g| g.ware == ware && floor.price(g, &w.party) == price), "{ware:?} {} {:?}", p - AXIS, floor.offer(p, &w.party));
+                assert!(floor.offer(p, &w.party).is_some_and(|g| g.ware == ware && g.price == price), "{ware:?} {} {:?}", p - AXIS, floor.offer(p, &w.party));
+                // 한 닢이라도 모자라면 팔지 않는다.
+                w.party.purse = price - 1;
+                w.step([Input { special: true, ..Input::IDLE }; 2]);
+                assert!(w.party.purse == price - 1 && w.heroes.each_ref().map(|h| h.points) == points, "{ware:?}");
+                w.party.purse = purse;
+                w.step([Input::IDLE; 2]);
                 w.step([Input { special: true, ..Input::IDLE }; 2]);
                 assert!(w.party.purse == purse - price && w.party.has(ware) == (ware != Ware::Cake), "{ware:?}");
                 assert!(ware != Ware::Cake || w.heroes.each_ref().map(|h| h.points) == points.map(|p| p + 1));
