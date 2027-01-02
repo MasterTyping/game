@@ -71,7 +71,6 @@ pub enum Scene {
     Boss(Place),
     /// 보스를 이겼다.
     Won(Place),
-    Ending,
     /// 말을 걸어서 들은 이야기와 그 번호.
     Chat(Speaker, usize),
     /// 안뜰에 놀러 온 보스가 바라던 원소를 불어 줬다.
@@ -260,7 +259,6 @@ impl Scene {
                 Place::Steeple => steeple::tale::WON,
                 _ => &[],
             },
-            Scene::Ending => throne::ENDING,
             Scene::Chat(who, n) => chat::chats(who)[n].lines,
             Scene::Favor(place) => chat::favor(place),
             Scene::Meet(place) => chat::meet(place),
@@ -440,7 +438,7 @@ mod tests {
     #[test]
     fn every_old_scene_ends_and_nobody_absent_speaks() {
         let floors = crate::castle::PLACES.into_iter().flat_map(|p| [Scene::Enter(p), Scene::Boss(p), Scene::Won(p)]);
-        let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Shop, Scene::Key, Scene::Exit, Scene::Ending]);
+        let scenes = floors.chain([Scene::Start, Scene::Earth, Scene::Shop, Scene::Key, Scene::Exit]);
         let folks = crate::castle::PLACES.map(Speaker::Boss).into_iter().chain([Speaker::Keeper, Speaker::Princess, Speaker::Peddler(Place::Garden), Speaker::Peddler(Place::Clock), Speaker::Peddler(Place::Crystal), Speaker::Peddler(Place::Heart), Speaker::Peddler(Place::Throne), Speaker::Greng, Speaker::Gatekeeper]);
         let chats = folks.flat_map(|who| (0..chat::chats(who).len()).map(move |n| Scene::Chat(who, n)));
         let scenes = scenes.chain(chats).chain(crate::castle::PLACES.map(Scene::Favor)).chain([Scene::Meet(Place::Garden), Scene::Late(Place::Garden)]).chain((0..5).map(|n| Scene::Deal(Place::Garden, n))).chain([Scene::Meet(Place::Hub), Scene::Meet(Place::Clock), Scene::Late(Place::Clock)]).chain((0..3).flat_map(|n| [Scene::Deal(Place::Hub, n), Scene::Deal(Place::Clock, n)])).chain([Place::Crystal, Place::Heart].into_iter().flat_map(|p| [Scene::Meet(p), Scene::Late(p)].into_iter().chain((0..6).map(move |n| Scene::Deal(p, n))))).chain([Scene::Meet(Place::Throne), Scene::Late(Place::Throne)]).chain((0..12).map(|n| Scene::Deal(Place::Throne, n)));

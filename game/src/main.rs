@@ -87,7 +87,7 @@ use sim::castle::{PLACES, Place};
 use sim::level::Level;
 use sim::sign::Prize;
 use sim::rpg::{ELEMENTS, Event};
-use sim::story::{Mood, Scene, Speaker};
+use sim::story::{Scene, Speaker};
 use sim::{Choice, DT, Input, Player, STOMP_HIT, STOMP_TICKS, State, World};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -877,14 +877,14 @@ impl App {
 
     /// 연출이 비추는 화면. `t`는 두 틱 사이의 위치다.
     fn staged(&self, t: f32) -> Option<Pose> {
-        // 마지막 싸움이 끝난 뒤에는 이름이 다 올라갈 때까지 공주와 꼬마 구름을 비춘다.
-        if self.rescued() {
-            return Some(if self.world.place() == Place::Summit { summit::ending(self.world.finished.map_or(0.0, |f| self.world.since(f)) + (t - 1.0) * DT, self.settings.calm) } else { heart::ENDING_VIEW });
+        // 돌을 다 놓고 내려온 뒤에는 이름이 다 올라갈 때까지 성을 비춘다.
+        if self.over() {
+            return Some(summit::ending(self.world.finished.map_or(0.0, |f| self.world.since(f)) + (t - 1.0) * DT, self.settings.calm));
         }
         self.world.cinema(t)
     }
 
-    fn rescued(&self) -> bool {
+    fn over(&self) -> bool {
         self.world.finished.is_some() && self.world.place().last()
     }
 
@@ -903,7 +903,7 @@ impl App {
         let step = |now: f32, on: bool, ticks: u32| if cut { f32::from(on) } else { now + (f32::from(on) - now).clamp(-1.0 / ticks as f32, 1.0 / ticks as f32) };
         self.stage = step(self.stage, staged.is_some(), sim::cinema::BACK);
         self.posed = staged.unwrap_or(self.posed);
-        self.bars = step(self.bars, staged.is_some() && !self.rescued(), 16);
+        self.bars = step(self.bars, staged.is_some() && !self.over(), 16);
         self.away = step(self.away, self.world.revealing(), 22);
     }
 
@@ -958,13 +958,8 @@ impl App {
         let idle = (self.idle as f32 + if self.world.menu.is_none() { between - t } else { 0.0 }) * DT;
         let time = (self.world.tick as f32 + t) * DT + idle;
         let mut instances = self.scenery.clone();
-        let (actors, mut bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.folk, &self.links, &self.lanterns), (&self.held, idle));
+        let (actors, bones) = models::actors(&self.world, t, &self.casts, &self.animators, &self.forms, (&self.troupe, &self.puppet), (&self.critters, &self.folk, &self.links, &self.lanterns), (&self.held, idle));
         instances.extend(actors);
-        if self.rescued() && self.world.place() == Place::Throne {
-            // 대화로 규칙이 멈춰도 둘은 움직인다. 웃는 말이 오갈 때와 대화가 끝난 뒤에만 웃으며 손을 흔든다.
-            let glad = self.world.talk.as_ref().is_none_or(|t| matches!(t.line().mood, Mood::Happy | Mood::Sly | Mood::Eased));
-            heart::ending(&mut Stage { out: &mut instances, bones: &mut bones }, &self.troupe, self.started.elapsed().as_secs_f32(), glad);
-        }
         let veil = self.veil(between);
         if veil.is_some_and(|v| v.opaque()) {
             // 막에 다 덮인 장면은 그리지 않는다.
@@ -1396,7 +1391,7 @@ fn track(world: &World) -> Track {
     let fighting = world.level.floor.as_ref().is_some_and(|f| f.fighting().is_some());
     match world.place() {
         _ if world.players.iter().all(Option::is_none) => Track::Title,
-        Place::Throne | Place::Summit if world.finished.is_some() => Track::Ending,
+        Place::Summit if world.finished.is_some() => Track::Ending,
         Place::Heart | Place::Throne if fighting => Track::Finale,
         // 첫 종이 울린 뒤로는 음악에도 종이 든다. 주제가 종과 함께 돌아오는 곡이다.
         Place::Belfry if fighting && world.level.floor.as_ref().is_some_and(|f| f.belfry.rung) => Track::Finale,

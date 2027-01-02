@@ -147,7 +147,7 @@ impl Place {
 
     /// 이야기가 끝나는 곳인지. 이름이 올라가는 동안 머문다.
     pub fn last(self) -> bool {
-        matches!(self, Place::Throne | Place::Summit)
+        self == Place::Summit
     }
 
     /// 이곳에 처음 올 때 가진 능력. 그 층에서 바로 시작할 때 쓴다.
@@ -987,29 +987,6 @@ pub(crate) fn sees_enemy(w: &World, i: usize) -> bool {
 mod tests {
     use super::*;
     use crate::boss::HazardKind;
-
-    /// 새 게임에서 엔딩까지 간다.
-    #[test]
-    fn whole_castle_can_be_finished_alone_and_together() {
-        for players in [1, 2] {
-            let mut w = World::new(Level::of(Place::Garden));
-            w.story = true;
-            (0..players).for_each(|i| w.join(i));
-            let mut order = vec![Place::Garden];
-            while w.finished.is_none() || w.place() != Place::Throne {
-                w.step([w.bot(0), w.bot(1)]);
-                if order.last() != Some(&w.place()) {
-                    order.push(w.place());
-                }
-                let at: Vec<_> = w.players.iter().flatten().map(|p| p.pos).collect();
-                assert!(w.time() < 60 * 900, "{players}인 {:?} {at:?}", w.place());
-            }
-            use Place::*;
-            assert_eq!(order, [Garden, Rooms, Garden, Hub, Clock, Hub, Crystal, Hub, Heart, Throne]);
-            assert_eq!(w.party.cleared, [Rooms, Garden, Clock, Crystal, Heart, Throne]);
-            println!("{players}인 전체 {:.0}초, 레벨 {}, 기절 {}", w.tick as f32 / 60.0, w.party.level, w.faints);
-        }
-    }
 
     /// 새 게임에서 끝 층까지 간다. 혼자 1P, 혼자 2P, 둘이 같은 차례로 지나고 같은 것을 배운다.
     #[test]

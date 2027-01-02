@@ -7,7 +7,7 @@ use crate::castle::Place;
 use crate::level::{Level, Look};
 use crate::rpg::{Bubble, Event, WEAPONS};
 use crate::shop::{GALES, Gale};
-use crate::story::Speaker::{self, Boss, Byeotnwi, Gatekeeper, Greng, Keeper, One, Peddler, Princess, Seogi, Two};
+use crate::story::Speaker::{self, Boss, Byeotnwi, Gatekeeper, Greng, Keeper, One, Peddler, Seogi, Two};
 use crate::story::{Line, Scene, blush, cry, ease, say, shout, smile, tease, wonder};
 
 pub(crate) const CHAT_REACH: f32 = 2.4;
@@ -19,7 +19,6 @@ const NEOSAE: Speaker = Boss(Place::Roof);
 const DANGMOK: Speaker = Boss(Place::Belfry);
 const JEKKAK: Speaker = Boss(Place::Clock);
 const GOLEM: Speaker = Boss(Place::Crystal);
-const CLOUD: Speaker = Boss(Place::Heart);
 /// 정원의 바람 장수. 무슨 말이든 되묻는 말로 끝낸다.
 const DALLAE: Speaker = Peddler(Place::Garden);
 /// 시계탑의 값 장부지기. 줄마다 수를 하나씩 댄다.
@@ -31,9 +30,6 @@ const GEUMEUM: Speaker = Peddler(Place::Heart);
 
 /// 옥좌 곁의 외투지기. 사람과 자리를 세고, 슬프다는 말은 하지 않는다.
 const MARU: Speaker = Peddler(Place::Throne);
-
-/// 모리 이야기 가운데 빵 이야기의 번호. 꼬마 구름이 나중에 이어서 말한다.
-const BREAD: usize = 5;
 
 /// 말을 걸 수 있는 이웃. `pos`는 발밑이다.
 #[derive(Clone, Debug)]
@@ -53,13 +49,11 @@ pub(crate) fn gather(level: &mut Level, told: &[Scene]) {
         return;
     }
     let v = Vec3::new;
-    // 저마다 제 층의 문 곁에 있고, 엔딩 뒤에 오는 둘은 꼭대기에 있다.
+    // 저마다 제 층의 문 곁에 있다.
     let friends = [
         (PALANG, Scene::Won(Place::Garden), v(57.0, 0.0, -5.4)),
         (JEKKAK, Scene::Won(Place::Clock), v(17.6, 16.5, -12.6)),
         (GOLEM, Scene::Won(Place::Crystal), v(137.0, 16.5, -12.4)),
-        (Princess, Scene::Ending, v(68.4, 36.0, -23.8)),
-        (CLOUD, Scene::Ending, v(82.3, 36.0, -23.8)),
     ];
     for (who, _, pos) in friends.into_iter().filter(|(_, after, _)| told.contains(after)) {
         let half = Vec3::new(0.7, 0.0, 0.7);
@@ -78,10 +72,6 @@ fn won(told: &[Scene], place: Place) -> bool {
     told.contains(&Scene::Won(place))
 }
 
-fn ended(told: &[Scene]) -> bool {
-    told.contains(&Scene::Ending)
-}
-
 /// 앞에서부터 하나씩 나온다. 저장 파일이 번호로 기억하므로 새 이야기는 뒤에 붙인다.
 pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
     match who {
@@ -89,8 +79,6 @@ pub(crate) fn chats(who: Speaker) -> &'static [Chat] {
         PALANG => WIND,
         JEKKAK => FIRE,
         GOLEM => WATER,
-        CLOUD => FRIEND,
-        Princess => ARI,
         DALLAE => PEDDLER,
         HANGYEOL => LEDGER,
         SEORI => ECHO,
@@ -268,15 +256,7 @@ const MORI: &[Chat] = &[
         ],
     },
     Chat {
-        when: ended,
-        lines: &[
-            say(Keeper, "이제 빵을 문 앞에 두지 않네."),
-            say(One, "밤마다 오던 손님은 어디로 갔습니까?"),
-            ease(Keeper, "식탁에 앉아 있네. 들어오라는 한마디면 될 일이었지. 방석부터 적셔 놓더군."),
-        ],
-    },
-    Chat {
-        when: |t| won(t, Place::Heart) && !t.contains(&Scene::Enter(Place::Throne)) && !ended(t),
+        when: |t| won(t, Place::Heart) && !t.contains(&Scene::Enter(Place::Throne)),
         lines: &[
             wonder(Keeper, "공주님이 구슬에서 나오셨다고? 그런데 왜 내려오지 않으시나."),
             say(One, "옥좌에서 기다리겠다고 하셨습니다."),
@@ -288,23 +268,13 @@ const MORI: &[Chat] = &[
         ],
     },
     Chat {
-        when: |t| t.contains(&Scene::Enter(Place::Throne)) && !ended(t),
+        when: |t| t.contains(&Scene::Enter(Place::Throne)),
         lines: &[
             say(One, "편지도 도둑도, 모두 공주님이 꾸미신 일이었습니다."),
             cry(Keeper, "...모자를 기워 주시다가 물으신 적이 있네. 정원 밖에는 무엇이 있느냐고."),
             say(One, "무엇이라고 답하셨습니까?"),
             blush(Keeper, "별것 없다고 했네. 바쁘신 줄 알았지."),
             say(Keeper, "다시 올라가겠나? 빵을 싸 주겠네. 공주님 몫까지 가져가게."),
-        ],
-    },
-    Chat {
-        when: ended,
-        lines: &[
-            say(Keeper, "쉬는 날이라며 공주님이 가게에 오셨네. 수박 앞에 한참을 서 계시더군."),
-            say(One, "한 통 드렸습니까?"),
-            tease(Keeper, "드렸지. 씨를 뱉어도 되느냐고 물으시기에, 성의 법도에는 적혀 있지 않다고 했네."),
-            tease(One, "그래서 뱉으셨습니까?"),
-            smile(Keeper, "나보다 멀리 뱉으셨네."),
         ],
     },
     Chat {
@@ -350,15 +320,6 @@ const WIND: &[Chat] = &[
             tease(PALANG, "그래서 청하는 것이다. 이긴 쪽이 먼저 다시 겨루자고 하겠느냐?"),
         ],
     },
-    Chat {
-        when: ended,
-        lines: &[
-            smile(PALANG, "꼬마 구름이 나와 함께 도는 것을 보았느냐? 이번에는 내가 먼저 청했다."),
-            say(One, "꼬마 구름이 좋아했습니까?"),
-            tease(PALANG, "못 들은 척하더구나. 그러면서 벌써 내 곁을 돌고 있었다."),
-            smile(PALANG, "돌 때마다 비를 뿌려 나만 흠뻑 젖었다. 참새들은 그 물에 몸을 씻고 좋아하더구나."),
-        ],
-    },
 ];
 
 const FIRE: &[Chat] = &[
@@ -383,17 +344,7 @@ const FIRE: &[Chat] = &[
         ],
     },
     Chat {
-        when: ended,
-        lines: &[
-            smile(JEKKAK, "당직표를 노래 당번표로 바꾸었다. 공주님이 쉬는 날부터 적었다."),
-            say(One, "그날 일지에는 무엇이라고 적으십니까?"),
-            ease(JEKKAK, "비워 둔다. 일지에 생긴 첫 빈칸이다. 보기 좋다."),
-            ease(One, "이제 밤에는 주무실 수 있겠습니다."),
-            say(JEKKAK, "노래가 '누가 이 밤을 지키나' 물으면, 내가 대답한다. 자는 것은 그다음이다."),
-        ],
-    },
-    Chat {
-        when: |t| !t.contains(&Scene::Enter(Place::Throne)) && !ended(t),
+        when: |t| !t.contains(&Scene::Enter(Place::Throne)),
         lines: &[
             say(JEKKAK, "등의 태엽 열쇠는 이름 없이 왔다. 쪽지가 한 장. '늘 수고가 많으십니다.'"),
             wonder(One, "보낸 이도 모르고 꽂으셨습니까?"),
@@ -425,17 +376,7 @@ const WATER: &[Chat] = &[
         ],
     },
     Chat {
-        when: ended,
-        lines: &[
-            smile(GOLEM, "공주님이 손거울을 돌려주셨소. 지금은 꼬마 구름에게 빌려주었소."),
-            wonder(One, "아끼시던 손거울을 빌려주셨습니까?"),
-            smile(GOLEM, "한참 들여다보더니, 이것이 자기냐고 묻더군. 그렇다고 했더니 웃었소."),
-            say(One, "언제 돌려받으시겠습니까?"),
-            say(GOLEM, "서두르지 않소. 요즘은 물을 들여다보고 있소."),
-        ],
-    },
-    Chat {
-        when: |t| !won(t, Place::Glass) && !t.contains(&Scene::Enter(Place::Throne)) && !ended(t),
+        when: |t| !won(t, Place::Glass) && !t.contains(&Scene::Enter(Place::Throne)),
         lines: &[
             say(GOLEM, "공주님의 목소리가 온실에 들리던 날, 손거울에 물기가 맺히더니 그 얼굴이 비쳤소."),
             say(One, "어떤 얼굴이었습니까?"),
@@ -454,100 +395,7 @@ const WATER: &[Chat] = &[
     },
 ];
 /// 새 3층을 이기고 우물 마당에 선 반짝의 첫 이야기의 번호. 앞의 것은 옛 안뜰에서 한다.
-pub(crate) const GUEST: usize = 4;
-
-const FRIEND: &[Chat] = &[
-    Chat {
-        when: |_| true,
-        lines: &[
-            blush(CLOUD, "왔네. 백까지 세고 안 오면 들어가려고 했어."),
-            say(One, "몇까지 셌니?"),
-            blush(CLOUD, "...삼백이십."),
-            smile(One, "다음에는 안에서 세. 문은 열려 있어."),
-        ],
-    },
-    Chat {
-        when: |t| t.contains(&Scene::Chat(Keeper, BREAD)),
-        lines: &[
-            wonder(CLOUD, "모리네 빵 말이야. 몰래 먹은 거, 말해야 할까?"),
-            say(One, "모리 어르신은 이미 알고 계신 것 같아."),
-            wonder(CLOUD, "어떻게?"),
-            say(One, "앉은 자리마다 젖어 있었으니까. 그걸 보고도 밤마다 새로 구워 두셨어."),
-            ease(CLOUD, "...그래서 늘 따뜻했구나."),
-        ],
-    },
-    Chat {
-        when: |_| true,
-        lines: &[
-            tease(CLOUD, "성이 높아져서 별이 가까워. 하나쯤 가져와도 모르지 않을까?"),
-            tease(One, "이번에도 말없이 가져오려고?"),
-            tease(CLOUD, "농담이야. 먼저 물어볼 거야. 언제까지 빌려줄 수 있냐고."),
-        ],
-    },
-    Chat {
-        when: |_| true,
-        lines: &[
-            say(CLOUD, "비밀을 지켜 달라는 부탁은 이제 안 받아."),
-            say(One, "왜 안 받니?"),
-            blush(CLOUD, "비밀이 있으면 말을 못 걸어. 입을 열면 그것부터 나올 것 같아서."),
-            say(One, "노래해 달라는 부탁은 받니?"),
-            smile(CLOUD, "그건 받아. 오늘은 내 차례야. 창문 열어 놓고 들어."),
-        ],
-    },
-    Chat {
-        when: |_| true,
-        lines: &[
-            say(CLOUD, "내가 놓친 무리가 지난밤에 성 위를 지나갔어. 같이 가자고 했어."),
-            say(One, "뭐라고 대답했니?"),
-            smile(CLOUD, "내가 부를 차례라서 안 된다고 했어. 그랬더니 다들 멈춰서 끝까지 듣고 갔어."),
-            say(One, "따라가고 싶지는 않았니?"),
-            smile(CLOUD, "봄에 다시 온대. 그때는 다녀올 거야. 창문은 열어 두고 가면 되니까."),
-        ],
-    },
-];
-
-const ARI: &[Chat] = &[
-    Chat {
-        when: |_| true,
-        lines: &[
-            blush(Princess, "오늘은 제가 쉬는 날이에요. 그런데 아침부터 목을 세 번이나 가다듬었어요."),
-            say(One, "오늘은 부르지 않으셔도 됩니다."),
-            blush(Princess, "알면서도 그래요. 쉬는 일에는 아직 솜씨가 없네요."),
-            say(One, "그럼 들으러 가시지요. 이번에는 공주님이 창밖에 서실 차례입니다."),
-            tease(Princess, "좋아요. 노래가 끝나면 창을 두드려도 되겠지요?"),
-        ],
-    },
-    Chat {
-        when: |_| true,
-        lines: &[
-            say(Princess, "그 편지는 여섯 번을 고쳐 썼어요. 틀린 말이 한 줄도 없도록요."),
-            tease(One, "빠진 줄은 있었습니다."),
-            cry(Princess, "네. 알면서 뺐으니 더 나빴어요. 제 잘못이에요."),
-            say(One, "다음 편지에는 무엇을 쓰시겠습니까?"),
-            ease(Princess, "다음 편지는 초대장이에요. 돌아가시는 길도 적어 둘게요."),
-        ],
-    },
-    Chat {
-        when: |_| true,
-        lines: &[
-            say(Princess, "선물을 하나씩 돌려드리고 왔어요. 문 앞마다 서서 사과도 드렸어요."),
-            say(One, "사과를 받아 주었습니까?"),
-            ease(Princess, "팔랑은 함께 돌자고 했어요. 째깍은 제 사과가 삼 초 늦었다고 했고요."),
-            say(One, "반짝은 무엇을 바랐습니까?"),
-            tease(Princess, "손거울을 들고 있어 달라고 했어요. 저녁까지 들었지요. 그만하면 싼값이에요."),
-        ],
-    },
-    Chat {
-        when: |_| true,
-        lines: &[
-            say(Princess, "어젯밤에 처음으로 성 밖에 나갔어요. 구름 아래 언덕까지 걸었는데, 거기서도 노래가 들렸어요."),
-            say(One, "저도 그 언덕에서 들었습니다."),
-            blush(Princess, "꼬마 구름이 '누가 이 밤을 지키나' 하고 물었어요. 받아 부르려다 웃음이 나서, 그만 박을 놓쳤지요."),
-            say(One, "들어 보시니 어떠셨습니까?"),
-            ease(Princess, "...좋은 노래였어요. 저만 모르고 있었네요."),
-        ],
-    },
-];
+pub(crate) const GUEST: usize = 3;
 
 const PEDDLER: &[Chat] = &[
     Chat {
@@ -695,7 +543,7 @@ const TERMS: &[Chat] = &[
 
 const VIGIL: &[Chat] = &[
     Chat {
-        when: |t| !ended(t),
+        when: |_| true,
         lines: &[
             say(MARU, "노래가 밤마다 들리던 때에는 이 못에 외투 일흔 벌이 걸렸습니다."),
             say(One, "왜 발길이 끊겼습니까?"),
@@ -717,14 +565,6 @@ const VIGIL: &[Chat] = &[
             say(MARU, "심장부의 그믐은 돌아오는 발소리를 기다린다지요. 저는 한마디를 기다립니다."),
             say(One, "어떤 말입니까?"),
             ease(MARU, "'여기 자리 있습니까.' 네 마디도 안 되는 말인데, 들은 지 오래되었습니다."),
-        ],
-    },
-    Chat {
-        when: |t| ended(t),
-        lines: &[
-            wonder(MARU, "어제저녁 자리가 있느냐고 물으신 분이 서른한 분입니다."),
-            say(One, "뭐라고 답하셨습니까?"),
-            blush(MARU, "서른한 번 모두, 있다고 했습니다. 목이 조금 쉬었습니다."),
         ],
     },
 ];
@@ -1084,8 +924,8 @@ mod tests {
 
     #[test]
     fn friends_come_only_after_their_scene() {
-        let all = [Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal), Scene::Ending];
-        for (seen, count) in [(0, 1), (1, 2), (3, 4), (4, 6)] {
+        let all = [Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal)];
+        for (seen, count) in [(0, 1), (1, 2), (3, 4)] {
             let w = hub(&all[..seen]);
             assert_eq!(w.level.floor.as_ref().unwrap().folks.len(), count);
             let text = serde_json::to_string(&w.save()).unwrap();
@@ -1098,19 +938,16 @@ mod tests {
     #[test]
     fn everyone_tells_each_story_once_then_repeats_the_last() {
         let floors = [Place::Garden, Place::Clock, Place::Crystal, Place::Heart].map(Scene::Won);
-        let all = [&floors[..], &[Scene::Enter(Place::Throne), Scene::Won(Place::Throne), Scene::Ending]].concat();
+        let all = [&floors[..], &[Scene::Enter(Place::Throne)]].concat();
         for (told, who, expected) in [
-            (&all[..1], Keeper, vec![0, 1, 3, 4, 5, 11, 11]),
-            (&all[..3], Keeper, vec![0, 1, 5, 6, 11, 11]),
+            (&all[..1], Keeper, vec![0, 1, 3, 4, 5, 9, 9]),
+            (&all[..3], Keeper, vec![0, 1, 5, 6, 9, 9]),
             (&all[..1], PALANG, vec![0, 1, 2, 2]),
-            (&all[..3], JEKKAK, vec![0, 1, 3, 3]),
-            (&all[..], GOLEM, vec![0, 2, 2]),
-            (&all[..], CLOUD, vec![0, 2, 3, 4, 4]),
-            (&all[..], Princess, vec![0, 1, 2, 3, 3]),
-            // 도둑을 이기고 옥좌에 오르기 전, 옥좌에 다녀온 뒤, 엔딩 뒤.
-            (&all[..4], Keeper, vec![8, 8]),
-            (&all[..5], Keeper, vec![9, 9]),
-            (&all[..], Keeper, vec![7, 10, 10]),
+            (&all[..3], JEKKAK, vec![0, 1, 2, 2]),
+            (&all[..3], GOLEM, vec![0, 1, 2, 2]),
+            // 도둑을 이기고 옥좌에 오르기 전, 옥좌에 다녀온 뒤.
+            (&all[..4], Keeper, vec![7, 7]),
+            (&all[..5], Keeper, vec![8, 8]),
         ] {
             let mut w = hub(told);
             near(&mut w, who);

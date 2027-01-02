@@ -20,7 +20,7 @@ pub mod steps;
 mod words;
 pub mod works;
 
-pub(crate) use words::{BOSS, ENDING, ENTER, WON};
+pub(crate) use words::{BOSS, ENTER, WON};
 
 /// 아리 공주의 동작. 그림도 이 번호를 본다. 모습(`Boss::form`)은 0 바람, 1 태엽, 2 수정, 3 무지개다.
 pub mod act {
@@ -458,7 +458,7 @@ mod tests {
     use crate::DT;
     use crate::boss::Layer;
     use crate::boss::tests::{arena, carry, follows_the_curve, footing, inside, leaves_a_way_out, spot, staged};
-    use crate::story::Scene;
+    
 
     /// 볕뉘의 무대가 놓인 가운데.
     const HOME: Vec3 = crate::steeple::AXIS[crate::steeple::STAGE];
@@ -707,9 +707,9 @@ mod tests {
         panic!("이기지 못했다");
     }
 
-    /// 심장을 끝내면 옥좌로, 옥좌를 끝내면 엔딩을 보고 안뜰로 간다.
+    /// 심장을 끝내면 옥좌로, 옥좌를 끝내면 안뜰로 간다.
     #[test]
-    fn heart_leads_to_the_throne_and_the_throne_to_the_ending() {
+    fn heart_leads_to_the_throne_and_the_throne_to_the_hub() {
         for who in [&[0][..], &[0, 1]] {
             let mut w = arena(Place::Heart, 9, who);
             w.story = true;
@@ -731,7 +731,6 @@ mod tests {
                 w.step([w.bot(0), w.bot(1)]);
                 if last.last() != Some(&w.place()) {
                     last.push(w.place());
-                    assert_eq!(w.told.contains(&Scene::Ending), w.place() == Place::Hub, "{last:?}");
                 }
                 if w.place() == Place::Hub {
                     break;
@@ -742,7 +741,7 @@ mod tests {
         }
     }
 
-    /// 첫 문에서 엔딩까지를 한 여정으로, 아무 데도 건너뛰지 않고 지난다. 혼자든 둘이든, 도중에 나갔다 와도 같다. 싸움은 제 시험이 있어 바로 끝낸다.
+    /// 첫 문에서 마지막 문까지를 한 여정으로, 아무 데도 건너뛰지 않고 지난다. 혼자든 둘이든, 도중에 나갔다 와도 같다. 싸움은 제 시험이 있어 바로 끝낸다.
     #[test]
     fn the_stage_is_one_journey() {
         // 나갔다 오는 사람과 나가 있는 방이다. 나간 동안 남은 사람이 그 방을 혼자 넘는다.
@@ -774,7 +773,7 @@ mod tests {
             }
             println!("{who:?} {away:?} {:.0}초", w.tick as f32 / 60.0);
             assert_eq!(rooms, [0, 1, 2, SPIRE], "{who:?} {away:?}");
-            assert!(w.told.contains(&Scene::Ending) && still >= spire::HUSH, "{who:?} {away:?}");
+            assert!(still >= spire::HUSH, "{who:?} {away:?}");
         }
     }
 

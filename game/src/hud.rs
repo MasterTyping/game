@@ -372,7 +372,7 @@ pub fn draw(ui: &mut Ui, world: &World, views: &[(Pose, Rect)], split: Split, t:
     } else if world.menu.is_some() {
         menu(ui, world, devices, app.settings, k);
     } else if let Some(time) = world.finished.filter(|_| world.place().last()) {
-        if world.place() == Place::Summit { crate::credits::draw(ui, world, world.since(time), k) } else { credits(ui, world, world.since(time), k) }
+        crate::credits::draw(ui, world, world.since(time), k)
     } else if app.bars == 0.0 {
         banner(ui, world, &players, devices, k);
         shout(ui, world, app.worn, k);
@@ -1623,42 +1623,6 @@ pub(crate) fn setting(settings: &Settings, choice: Choice) -> (Icon, &'static st
         Choice::Screen => (Icon::Screen, "전체 화면", on(settings.full)),
         Choice::Calm => (Icon::Eye, "흔들림이 적은 화면", on(settings.calm)),
         _ => unreachable!("설정이 아닌 줄: {choice:?}"),
-    }
-}
-
-/// 마지막 층을 깬 뒤 올라가는 이름들.
-fn credits(ui: &mut Ui, world: &World, seconds: f32, k: f32) {
-    // 화면은 어두운 색끼리 섞이지 않아, 비치는 정도가 숫자보다 크다.
-    ui.rect(Vec2::ZERO, ui.size, rgba(0x050308, (seconds * 0.36).min(0.9)), 0.0);
-    let middle = ui.size.x / 2.0;
-    let time = fill("걸린 시간 {0}   레벨 {1}   기절 {2}번", &[&clock(world.tick - (seconds / DT).round() as u32), &world.party.level, &world.faints]);
-    let lines: [(&str, f32, u32); 14] = [
-        (TITLE, 72.0, GOLD),
-        ("성은 다시 하늘에 섰고, 모두가 돌아가며 밤노래를 이었다", 28.0, CREAM),
-        (&time, 22.0, CREAM),
-        ("", 40.0, CREAM),
-        ("모형과 동작", 22.0, GOLD),
-        ("LapaModels   Kilutica 3d   Quaternius", 24.0, CREAM),
-        ("", 24.0, CREAM),
-        ("글꼴", 22.0, GOLD),
-        ("Hahmlet   Yeon Sung   Grenze Gotisch", 24.0, CREAM),
-        ("", 24.0, CREAM),
-        ("그리고", 22.0, GOLD),
-        ("끝까지 올라와 준 그대에게", 24.0, CREAM),
-        ("", 60.0, CREAM),
-        ("이제 그대는 쉬어라. 남은 밤은 우리가 지키마.", 40.0, GOLD),
-    ];
-    let mut y = ui.size.y - seconds * 58.0 * k;
-    for (text, size, color) in lines {
-        if (-size * k..ui.size.y).contains(&y) && !text.is_empty() {
-            // 작은 금박은 밝은 배경에서 흐려진다.
-            if color == GOLD && size >= 40.0 {
-                gilded(ui, text, Vec2::new(middle, y), size * k, 1.0, Align::Center);
-            } else {
-                outlined(ui, text, Vec2::new(middle, y), size * k, rgba(color, 1.0), Align::Center);
-            }
-        }
-        y += (size + 20.0) * k;
     }
 }
 

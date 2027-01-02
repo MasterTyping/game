@@ -447,9 +447,9 @@ mod tests {
     #[test]
     fn everyone_stands_clear_of_the_doors() {
         let mut l = Level::of(Place::Hub);
-        chat::gather(&mut l, &[Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal), Scene::Ending]);
+        chat::gather(&mut l, &[Scene::Won(Place::Garden), Scene::Won(Place::Clock), Scene::Won(Place::Crystal)]);
         let f = l.floor.as_ref().unwrap();
-        assert_eq!(f.folks.len(), 6);
+        assert_eq!(f.folks.len(), 4);
         for (n, at) in f.folks.iter().map(|k| k.pos).chain(f.camps.iter().copied()).enumerate() {
             assert!(f.doors.iter().all(|d| d.pos.distance(at) > 4.0), "{n} {at}");
             assert!(l.ground_below(at + Vec3::Y * 0.5).is_some_and(|g| (g.dist - 0.5).abs() < 0.01), "{n} {at}");
