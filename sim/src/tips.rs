@@ -88,7 +88,7 @@ fn devices(w: &World) -> Vec<Tip> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::level::Look;
+    use crate::level::{Block, Look};
     use crate::rpg::Skill;
     use crate::Input;
 
@@ -132,12 +132,13 @@ mod tests {
     /// 발판 끝을 조금 빗나갈 뜀은 안쪽으로 틀고, 세기는 그대로 둔다. 멀거나 반대로 가는 뜀은 두고 본다.
     #[test]
     fn near_misses_bend_toward_the_branch() {
-        let w = world(Place::Garden, &[0]);
-        let (top, wide) = w.level.blocks.iter().filter(|b| b.look == Look::Stage && b.rot == glam::Quat::IDENTITY && b.half.x < 3.0 && b.half.z < 3.0 && b.half.y > 0.0).map(|b| (b.center + Vec3::Y * b.half.y, b.half)).next().unwrap();
+        let mut l = Level::shell(Place::Roof, &[-40.0, 40.0], &[], 50.0);
+        let (top, wide) = (Vec3::Y * 3.0, Vec3::new(2.0, 0.5, 2.0));
+        l.blocks.push(Block { center: top - Vec3::Y * wide.y, half: wide, rot: glam::Quat::IDENTITY, look: Look::Stage });
         let bend = |side: f32, way: f32| {
             let feet = top + Vec3::new(-6.0 - wide.x, 0.5, wide.z + side);
             let vel = Vec3::new(way * 8.0, 11.0, 0.0);
-            (w.level.landing(feet, vel, Vec3::X * way), Vec3::X * way)
+            (l.landing(feet, vel, Vec3::X * way), Vec3::X * way)
         };
         let (bent, wish) = bend(1.0, 1.0);
         assert!(bent.z < -0.05 && (bent.length() - wish.length()).abs() < 1e-4, "{bent}");
@@ -145,6 +146,27 @@ mod tests {
             let (bent, wish) = bend(side, way);
             assert_eq!(bent, wish);
         }
+    }
+
+    /// 지붕의 바람개비가 가까워지면 둘 다에게 돌풍을 알리고, 돌린 뒤에는 그 바람개비를 다시 알리지 않는다.
+    #[test]
+    fn a_vane_names_the_gust_until_it_turns() {
+        let mut w = world(Place::Roof, &[0, 1]);
+        assert!(w.start_in(1));
+        w.party.learn(Skill::Wind);
+        while w.tip(0).is_none_or(|t| t.spell.is_none()) || w.tip(1).is_none_or(|t| t.spell.is_none()) {
+            w.step([w.bot(0), w.bot(1)]);
+            assert!(w.tick < 60 * 120);
+        }
+        let at = w.tip(0).unwrap().at;
+        for i in [0, 1] {
+            assert_eq!(w.tip(i), Some(Tip { at, spell: Some(Spell::Gust) }));
+            assert_eq!(w.own(i, Spell::Gust), i == 0);
+        }
+        let vane = w.level.switches.iter().position(|s| s.pos == at).unwrap();
+        assert!(w.level.switches[vane].kind == SwitchKind::Vane);
+        w.level.switches[vane].on_until = u32::MAX;
+        assert!((0..2).all(|i| w.tip(i).is_none_or(|t| t.at != at)));
     }
 
     /// 첫 스테이지의 바람개비 앞에서는 1P에게 돌풍을, 짝에게도 같은 것을 알리고, 돌린 뒤에는 바람길을 알린다.

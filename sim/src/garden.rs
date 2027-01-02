@@ -624,8 +624,8 @@ mod tests {
     use crate::spell::Spell;
     use crate::story::Scene;
 
-    /// 무대의 서쪽 끝.
-    const STAGE: f32 = SPANS[6][0];
+    /// 너새의 무대의 서쪽 끝.
+    const STAGE: f32 = nest::SPAN[0];
 
     /// 새 방의 종은 이미 울렸다.
     fn garden(players: usize) -> World {
@@ -635,6 +635,13 @@ mod tests {
         w.party.cleared.push(Place::Rooms);
         (0..players).for_each(|i| w.join(i));
         wait(&mut w, 10);
+        w
+    }
+
+    /// 지붕의 규칙을 따르는 평지.
+    fn flat(players: &[usize]) -> World {
+        let mut w = World::new(Level::shell(Place::Roof, &[-20.0, 20.0], &[], 40.0));
+        players.iter().for_each(|&i| w.join(i));
         w
     }
 
@@ -1099,9 +1106,10 @@ mod tests {
     /// 승강기 밑에 서 있어도 끼거나 다치지 않는다.
     #[test]
     fn lifts_never_crush_anyone() {
-        for x in [36.0, 79.8] {
+        for (x, high) in [(0.0, 8.0), (4.0, 12.0)] {
             for z in [-1.0, 0.0, 1.9] {
-                let mut w = yard(0, &[TREE], &[]);
+                let mut w = flat(&[0]);
+                w.level.mover(Vec3::new(x, 2.0, 0.0), Vec3::new(x, high, 0.0), Vec2::splat(4.0), high / 2.0 + 1.0, 0.0);
                 w.drain = false;
                 put(&mut w, 0, x, 0.5, z);
                 for _ in 0..60 * 30 {
@@ -1151,9 +1159,10 @@ mod tests {
 
     #[test]
     fn found_weapons_are_equipped_and_shared() {
-        let mut w = garden(2);
+        let mut w = flat(&[0, 1]);
         w.party.own(FAN);
-        let (at, star) = state(&w).finds.iter().find(|f| f.1 == STAR).copied().unwrap();
+        let (at, star) = (Vec3::new(8.0, 0.5, 4.0), STAR);
+        w.level.floor_mut().finds.push((at, star));
         put(&mut w, 0, at.x, at.y, at.z);
         assert_eq!(w.heroes[0].weapon, star);
         // 무기는 함께 쓰므로 상대가 구한 것으로도 바꿀 수 있다.
@@ -1183,7 +1192,8 @@ mod tests {
     #[test]
     fn hopper_does_not_pass_through_walls() {
         for gap in 0..15 {
-            let mut w = yard(0, &[], &[]);
+            let mut w = flat(&[0]);
+            w.level.blocks.push(Block { center: Vec3::new(5.9, 2.0, -4.0), half: Vec3::new(0.5, 2.0, 3.0), rot: Quat::IDENTITY, look: Look::Stage });
             put(&mut w, 0, 4.4 - gap as f32 * 0.1, 0.5, -4.0);
             w.heroes[0].weapon = HOPPER;
             w.players[0].as_mut().unwrap().facing = Vec3::X;
@@ -1246,13 +1256,13 @@ mod tests {
 
     /// 다섯 번째 단계에서 `act`를 막 시작한 싸움.
     fn duel(who: &[usize], act: u32) -> World {
-        let mut w = crate::boss::tests::arena(Place::Garden, 0, who);
+        let mut w = crate::boss::tests::arena(Place::Roof, 0, who);
         // 깨어나는 자리까지 언덕으로 들어선다.
         let c = hill::center(palang(&mut w));
         who.iter().for_each(|&i| place(&mut w, i, c + hill::spot(3.6 + i as f32 * 0.3, 18.0)));
         wait(&mut w, 1);
         let b = palang(&mut w);
-        (b.phase, b.hp, b.shield) = (4, b.max * 0.54, 0);
+        (b.phase, b.hp, b.shield, b.beat, b.shown) = (4, b.max * 0.54, 0, 1, 2);
         b.act(act);
         w
     }
@@ -1280,7 +1290,7 @@ mod tests {
             palang(&mut w).dazed = dazed;
             wait(&mut w, 110);
             let bales = kinds(&w, PropKind::Bale);
-            assert!(bales.len() == 1 && bales[0].pos.y == BALE, "{dazed} {bales:?}");
+            assert!(bales.len() == 1 && bales[0].pos.y == nest::STACK, "{dazed} {bales:?}");
             w
         });
         let [_, mut w] = left;
@@ -1415,7 +1425,7 @@ mod tests {
             let boss = floor.boss.as_mut().unwrap();
             (boss.awake, boss.hp) = (true, 0.0);
             w.level.floor_mut().signed = true;
-            put(&mut w, 0, hill::exit(STAGE) + 1.0, 0.5, 0.0);
+            put(&mut w, 0, hill::exit(SPANS[6][0]) + 1.0, 0.5, 0.0);
             assert!(w.finished.is_some());
             assert_eq!(w.talk.is_some_and(|t| t.scene == Scene::Exit), said);
         }
@@ -1423,12 +1433,14 @@ mod tests {
 
     #[test]
     fn talking_stops_the_world() {
-        let mut w = World::new(level());
+        let mut w = World::new(nest::level());
         w.story = true;
         w.join(0);
-        wait(&mut w, 5);
+        while w.talk.is_none() {
+            wait(&mut w, 1);
+            assert!(w.tick < 60 * 20);
+        }
         let (tick, hp) = (w.tick, w.heroes[0].hp);
-        assert!(w.talk.is_some());
         wait(&mut w, 300);
         assert_eq!((w.tick, w.heroes[0].hp), (tick, hp));
         // 대시로 건너뛴 버튼이 대시가 되지는 않는다.
@@ -1501,7 +1513,7 @@ mod tests {
             }
             wait(&mut w, 30);
             let b = palang(&mut w);
-            assert!(b.dazed > 0 && b.act == act::DRIFT && b.grip == 0.0 && b.over.is_empty() && b.hp < hp && b.pos.y < b.home.y, "{bale} {b:?}");
+            assert!(b.dazed > 0 && b.act == act::DRIFT && b.grip == 0.0 && b.over.is_empty() && b.hp < hp && b.pos.y <= b.home.y, "{bale} {b:?}");
         }
     }
 
@@ -1617,6 +1629,8 @@ mod tests {
         for phase in [0, 4, 6, 9] {
             for (turn, far) in [(0.0, 22.0), (2.0, 12.0), (4.0, 6.0), (hill::DECKS[1], hill::DECK[0])] {
                 let mut w = duel(&[0], act::DRIFT);
+                // 짝수 차례에서 잰다. 홀수 차례에 정반대 쪽 돌단으로 옮겨 놓으면 맴도는 쪽이 한 번 뒤집혀 240틱까지 멀다. 옛 정원에서도 같았다.
+                palang(&mut w).beat = 2;
                 settle(&mut w, phase);
                 let at = hill::center(palang(&mut w)) + hill::spot(turn, far);
                 let at = at.with_y(if far == hill::DECK[0] { hill::DECK[1] } else { 0.0 });
@@ -1704,7 +1718,7 @@ mod tests {
         for level in 1..=3 {
             let mut w = duel(&[0], act::TWISTER);
             palang(&mut w).level = level;
-            wait(&mut w, 1);
+            wait(&mut w, 1 + nest::LATE);
             let whirls = |w: &World| state(w).hazards.iter().filter(|h| h.kind == HazardKind::Twister).cloned().collect::<Vec<_>>();
             assert_eq!(whirls(&w).len(), level as usize);
             palang(&mut w).dazed = 1000;

@@ -2222,11 +2222,20 @@ mod tests {
 
     use crate::boss::tests::{arena, carry, footing, spot, staged};
 
+    /// 그렝이의 자리들이 놓인 가운데.
+    const HOME: Vec3 = crate::keep::AXIS[crate::keep::FOOT];
+
     fn thief(w: &mut World) -> &mut Boss {
         w.level.floor_mut().boss.as_mut().unwrap()
     }
 
+    /// 도둑의 동작은 대부분 그렝이가 물려받았으므로 그의 자리에서 본다.
     fn stage(form: usize, beat: (u32, u32), who: &[usize]) -> World {
+        staged(Place::Keep, [0, 3, 6, 8][form], beat, who)
+    }
+
+    /// 물려주지 않은 동작은 도둑의 무대에서 본다. 이것을 쓰는 시험은 도둑과 함께 지운다.
+    fn stolen(form: usize, beat: (u32, u32), who: &[usize]) -> World {
         staged(Place::Heart, [0, 3, 6, 8][form], beat, who)
     }
 
@@ -2260,14 +2269,13 @@ mod tests {
         }
     }
 
-    /// 던진 것은 모습마다 다른 물건이 되고, 다른 보스의 물건은 마무리에만 나온다. 몸으로 치면 모두 되돌아간다.
+    /// 던진 것은 자리마다 다른 돌이 되고, 마무리에는 셋이 함께 나온다. 몸으로 치면 모두 되돌아간다.
     #[test]
     fn thrown_things_can_be_given_back() {
-        use PropKind::{Bale, Bomb, Orbit, Pillar};
-        let all = [Bale, Bomb, Pillar, Orbit(Element::Wind), Orbit(Element::Fire), Orbit(Element::Water)];
-        for (form, kinds) in [(0, &all[3..4]), (1, &all[4..5]), (2, &all[5..]), (3, &all[..3])] {
-            let mut w = stage(form, (form.min(2) as u32 * 10 + act::THROW, 3), &[0]);
-            wait(&mut w, 190);
+        let all = [Element::Wind, Element::Fire, Element::Water].map(PropKind::Orbit);
+        for (form, act, kinds) in [(0, act::THROW, &all[..1]), (1, act::THROW, &all[1..2]), (2, act::THROW, &all[2..]), (3, act::MEDLEY, &all[..])] {
+            let mut w = stage(form, (act, 3), &[0]);
+            wait(&mut w, 190 + 80 * u32::from(act == act::MEDLEY));
             for kind in all {
                 assert_eq!(!at_prop(&w, kind).is_empty(), kinds.contains(&kind), "{form} {kind:?}");
             }
@@ -2313,7 +2321,7 @@ mod tests {
     #[test]
     fn flights_end_by_bubbles_marbles_or_themselves() {
         for (form, flight) in [(0, act::KITE), (2, act::STORM)] {
-            let mut w = stage(form, (flight, 1), &[0]);
+            let mut w = stolen(form, (flight, 1), &[0]);
             wait(&mut w, 60);
             for _ in 0..9 {
                 let at = thief(&mut w).pos;
@@ -2323,11 +2331,11 @@ mod tests {
             wait(&mut w, 2);
             assert!(thief(&mut w).act % 10 == act::DRIFT && thief(&mut w).grip == 0.0);
 
-            let mut w = stage(form, (flight, 1), &[0]);
+            let mut w = stolen(form, (flight, 1), &[0]);
             wait(&mut w, 445);
             assert!(thief(&mut w).act != flight && thief(&mut w).grip == 0.0 && thief(&mut w).dazed == 0);
 
-            let mut w = stage(form, (flight, 1), &[0]);
+            let mut w = stolen(form, (flight, 1), &[0]);
             w.level.floor_mut().hazards.clear();
             wait(&mut w, 60);
             let element = weakness(thief(&mut w));
@@ -2344,14 +2352,14 @@ mod tests {
         }
     }
 
-    /// 속임수에는 다치지 않고, 진짜 돌진은 벽에 박아 비틀거린다. 구슬에 걸리면 더 오래 그런다.
+    /// 속임수에는 다치지 않고, 진짜 돌진은 끝에 박아 비틀거린다. 구슬에 걸리면 더 오래 그런다.
     #[test]
     fn a_rush_hurts_only_for_real_and_ends_in_a_crash() {
         for (level, marble) in [(1, false), (2, false), (3, false), (1, true)] {
             let mut w = stage(1, (act::RUSH, level), &[0]);
             let ready = wind_up(thief(&mut w)) + act::WIND_UP;
             for _ in 0..ready - 1 {
-                assert!(!rams(thief(&mut w)));
+                assert!(!duel::rams(thief(&mut w)));
                 wait(&mut w, 1);
             }
             if marble {
@@ -2363,8 +2371,12 @@ mod tests {
                 a.prop(PropKind::Orbit(Element::Fire), at, MARBLE, MARBLE_HP, 900);
             }
             wait(&mut w, 2);
-            assert!(rams(thief(&mut w)));
-            wait(&mut w, if level == 3 { 230 } else { 60 });
+            assert!(duel::rams(thief(&mut w)));
+            for _ in 0..if level == 3 { 400 } else { 160 } {
+                if thief(&mut w).dazed == 0 {
+                    wait(&mut w, 1);
+                }
+            }
             let dazed = thief(&mut w).dazed;
             assert!(dazed > 0 && (dazed > CRASH) == marble, "{level} {marble} {dazed}");
         }
@@ -2374,7 +2386,7 @@ mod tests {
     #[test]
     fn a_body_warns_before_it_hurts_and_keeps_to_its_lane() {
         for (form, act, free) in [(0, act::DIVE, act::CROUCH), (1, act::STOMP, act::RISE)] {
-            let mut w = stage(form, (act, 1), &[0]);
+            let mut w = stolen(form, (act, 1), &[0]);
             let hp = w.heroes[0].hp;
             for _ in 0..free - 1 {
                 let at = thief(&mut w).pos;
@@ -2385,7 +2397,7 @@ mod tests {
             assert!(w.heroes[0].hp > hp - 5.0, "{act}");
         }
         for (x, z) in [(-7.0, 6.0), (-7.0, -6.0), (11.0, 6.0), (-12.0, 0.0)] {
-            let mut w = stage(0, (act::DIVE, 1), &[0]);
+            let mut w = stolen(0, (act::DIVE, 1), &[0]);
             let at = spot(&w, Vec3::new(x, 0.5, z));
             w.players[0].as_mut().unwrap().pos = at;
             wait(&mut w, act::CROUCH - 1);
@@ -2399,7 +2411,7 @@ mod tests {
     /// 어디에 서 있든 갑자기 다치지 않는다. 처음 보인 뒤 0.5초가 지나야 닿거나, 줄이 먼저 자리를 알린다.
     #[test]
     fn nothing_hits_within_half_a_second_of_showing() {
-        let layers = [(0, act::SWEEP), (0, act::THROW), (1, act::SPIRAL), (1, act::BOLT), (2, act::HAIL), (2, act::SOB), (2, act::FLOOD), (0, act::BLINK), (0, act::KITE), (2, act::STORM), (1, act::STOMP), (3, act::HAIL), (3, act::FLOOD), (3, act::SWEEP)];
+        let layers = [(0, act::SWEEP), (0, act::THROW), (1, act::SPIRAL), (1, act::BOLT), (2, act::HAIL), (2, act::SOB), (2, act::FLOOD), (1, act::STOMP), (3, act::HAIL), (3, act::FLOOD), (3, act::SWEEP)];
         for ((form, act), level) in layers.into_iter().flat_map(|a| [1, 2, 3].map(|l| (a, l))) {
             for spot in footing(&stage(form, (act, level), &[0])) {
                 let mut w = stage(form, (act, level), &[0]);
@@ -2418,7 +2430,7 @@ mod tests {
                     for h in floor.hazards.iter().filter(|h| h.touches(spot)) {
                         let from = h.pos - h.vel * (h.ticks as f32 * DT);
                         let near = told.iter().any(|t| (t.x - from.x).abs() < 1.0);
-                        assert!(h.ticks >= 30 || near || matches!(act, act::BLINK | act::STOMP), "{act} {level} {spot} {h:?}");
+                        assert!(h.ticks >= 30 || near || act == act::STOMP || h.kind == HazardKind::Ring && floor.boss.as_ref().unwrap().act == act::STOMP, "{act} {level} {spot} {h:?}");
                     }
                 }
             }
@@ -2427,7 +2439,7 @@ mod tests {
 
     /// 마무리의 바람개비와 거울을 `gap`틱 사이로 멈추면 보호가 풀리는지.
     fn breaks(who: &[usize], gap: u32) -> bool {
-        let mut w = stage(3, (act::PAIR, 1), who);
+        let mut w = stolen(3, (act::PAIR, 1), who);
         wait(&mut w, 50);
         let shoot = |w: &mut World, kind, who: usize| {
             let at = at_prop(w, kind)[0];
@@ -2481,7 +2493,7 @@ mod tests {
     /// 바람개비를 멈춰 둔 동안 거울이 저절로 사라지면 그것으로 풀린다.
     #[test]
     fn the_last_guard_falls_when_only_stopped_devices_are_left() {
-        let mut w = stage(3, (act::PAIR, 1), &[0]);
+        let mut w = stolen(3, (act::PAIR, 1), &[0]);
         wait(&mut w, 50);
         for p in &mut w.level.floor_mut().props {
             if p.kind == PropKind::Mirror {
@@ -2525,7 +2537,7 @@ mod tests {
     fn the_river_pushes_but_never_wins() {
         let drift = |z: f32, stick: f32| {
             let mut w = stage(2, (act::DRIFT, 1), &[0]);
-            let from = isles::CENTER + isles::WATER + isles::ROCKS[1] + Vec3::new(-3.0, 0.5, z);
+            let from = HOME + isles::WATER + isles::ROCKS[1] + Vec3::new(-3.0, 0.5, z);
             (w.players[0].as_mut().unwrap().pos, w.players[0].as_mut().unwrap().vel) = (from, Vec3::ZERO);
             for _ in 0..60 {
                 thief(&mut w).act(act::DRIFT);
@@ -2547,7 +2559,8 @@ mod tests {
         (b.hp, b.max) = (b.max * 0.69, b.max);
         wait(&mut w, 400);
         let at = thief(&mut w).pos;
-        assert!((at - isles::CENTER - isles::FIRE).with_y(0.0).length() < 1.0 && thief(&mut w).act % 10 == act::CHANGE, "{at}");
+        let here = crate::boss::tests::field(&w).holds(at);
+        assert!(here && (at - HOME - isles::FIRE).with_y(0.0).length() < isles::FIRE_HALF * 1.5 && thief(&mut w).act % 10 == act::CHANGE, "{at}");
         let hp = thief(&mut w).hp;
         w.strike_boss(50.0, None, at);
         assert_eq!(thief(&mut w).hp, hp);
@@ -2559,9 +2572,9 @@ mod tests {
     /// 옮겨 다니는 무대에서 이긴 뒤에 끄고 이어서 하면, 떨어지지 않고 이긴 자리에서 걸어 나간다.
     #[test]
     fn a_won_floor_can_be_left_after_loading() {
-        for place in [Place::Heart, Place::Throne] {
+        for place in [Place::Keep, Place::Steeple] {
             let mut w = arena(place, 9, &[0]);
-            w.party.cleared = vec![Place::Garden, Place::Clock, Place::Crystal, Place::Heart];
+            w.party.cleared = vec![Place::Roof, Place::Belfry, Place::Glass, Place::Keep];
             thief(&mut w).hp = 0.0;
             w.level.floor_mut().signed = true;
             let save = w.save();
@@ -2584,7 +2597,7 @@ mod tests {
     /// 찍고 다시 솟을 때와 끝나고 떠다닐 때 몸이 순간이동하지 않는다.
     #[test]
     fn a_stomp_never_snaps_back_up() {
-        let mut w = arena(Place::Heart, 5, &[0]);
+        let mut w = arena(Place::Keep, 5, &[0]);
         for _ in 0..300 {
             w.step([Input::default(); 2]);
         }

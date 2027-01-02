@@ -692,7 +692,7 @@ mod tests {
     const IDLE: [Input; 2] = [Input::IDLE; 2];
 
     /// 멈춰 있는 가운데 판의 한복판.
-    const HUB: Vec3 = Vec3::new(1436.0, 0.0, 0.0);
+    const HUB: Vec3 = crate::belfry::AXIS[crate::belfry::DIAL];
 
     fn boss(w: &mut World) -> &mut Boss {
         w.level.floor_mut().boss.as_mut().unwrap()
@@ -709,14 +709,14 @@ mod tests {
 
     /// `phase`단계의 보스가 `act`를 막 시작한 세상. 사람은 서쪽 구석에 있다.
     fn stage(phase: u32, act: u32, who: &[usize]) -> World {
-        let mut w = arena(Place::Clock, 0, who);
-        who.iter().for_each(|&i| put(&mut w, i, Vec3::new(1425.5, 0.5, 5.5), Vec3::X));
+        let mut w = arena(Place::Belfry, 0, who);
+        who.iter().for_each(|&i| put(&mut w, i, HUB + Vec3::new(-10.5, 0.5, 5.5), Vec3::X));
         w.step(IDLE);
         let b = boss(&mut w);
         (b.phase, b.shield, b.pos) = (phase, 0, HUB + Vec3::new(5.0, SIT, 0.0));
         b.hp = (1.0 - phase as f32 * 0.1) * b.max - 1.0;
         b.act(act);
-        (b.level, b.beat) = (1, 1);
+        (b.level, b.beat, b.shown) = (1, 1, 2);
         w
     }
 
@@ -773,7 +773,7 @@ mod tests {
         assert_eq!(most, 3);
         for (aside, hurt) in [(Vec3::new(3.0, 0.0, 0.0), true), (Vec3::new(2.2, 0.0, 2.2), false), (Vec3::new(6.0, 0.0, 0.0), false)] {
             let mut w = stage(2, act::DIZZY, &[0]);
-            let at = Vec3::new(1433.0, BOMB, 0.0);
+            let at = Vec3::new(HUB.x - 3.0, BOMB, 0.0);
             let floor = w.level.floor_mut();
             let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: HUB.x - face::RIM, east: HUB.x + face::RIM, stage: &floor.stage };
             a.prop(PropKind::Bomb, at, BOMB, BOMB_HP, 30);
@@ -813,7 +813,8 @@ mod tests {
                 dazed |= boss(&mut w).dazed > 0;
                 sunk |= w.level.floor_mut().stage.posts[0].0.y > 1e4 || w.level.floor_mut().stage.posts[0].0.x > 1e4;
             }
-            assert_eq!((dazed, sunk, w.heroes[0].hp > hp - 5.0), (behind, behind, true), "{level}");
+            // 종탑의 기둥은 박혀 내려가지 않는다.
+            assert_eq!((dazed, sunk, w.heroes[0].hp > hp - 5.0), (behind, false, true), "{level}");
         }
     }
 
@@ -864,7 +865,7 @@ mod tests {
     /// 멀리 선 사람에게는 째깍이 다가온다. 달아나도 빈 무대에 혼자 남지 않는다.
     #[test]
     fn the_boss_comes_to_a_hero_who_stays_away() {
-        let mut w = arena(Place::Clock, 0, &[0]);
+        let mut w = arena(Place::Belfry, 0, &[0]);
         w.drain = false;
         put(&mut w, 0, HUB + Vec3::new(0.0, 0.5, 27.0), Vec3::X);
         let mut near = f32::MAX;
@@ -977,7 +978,7 @@ mod tests {
         assert!(w.level.floor_mut().hazards.iter().any(|h| h.kind == HazardKind::Beam));
         let floor = w.level.floor_mut();
         let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: HUB.x - face::RIM, east: HUB.x + face::RIM, stage: &floor.stage };
-        a.rock(Vec3::X * 1437.0, BOMB_SEED, 0);
+        a.rock(Vec3::X * (HUB.x + 1.0), BOMB_SEED, 0);
         boss(&mut w).daze(400);
         w.step(IDLE);
         assert!(w.level.floor_mut().hazards.iter().all(|h| h.kind != HazardKind::Beam));
@@ -994,6 +995,8 @@ mod tests {
     #[test]
     fn the_boss_keeps_shooting_under_the_hands() {
         let mut w = stage(7, act::SIT, &[0]);
+        // 바늘이 도는 동작은 옛 탑의 싸움에만 있다.
+        boss(&mut w).kind = Place::Clock;
         let b = boss(&mut w);
         (b.beat, b.ticks) = (2, 100);
         let mut spat = 0;
@@ -1011,11 +1014,11 @@ mod tests {
     fn bombs_fly_back_at_the_boss() {
         for (who, how) in [(0, "내려찍기"), (0, "갈고리"), (1, "갈고리"), (0, "방울"), (1, "방울")] {
             let mut w = stage(6, act::DIZZY, &[who]);
-            let bomb = Vec3::new(1435.0, 0.7, 0.0);
+            let bomb = Vec3::new(HUB.x - 1.0, 0.7, 0.0);
             let floor = w.level.floor_mut();
             let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: HUB.x - face::RIM, east: HUB.x + face::RIM, stage: &floor.stage };
             a.prop(PropKind::Bomb, bomb, 0.7, 40.0, FUSE);
-            let near = if how == "내려찍기" { Vec3::new(1433.0, 3.0, 0.0) } else { Vec3::new(1429.0, 0.5, 0.0) };
+            let near = if how == "내려찍기" { Vec3::new(HUB.x - 3.0, 3.0, 0.0) } else { Vec3::new(HUB.x - 7.0, 0.5, 0.0) };
             put(&mut w, who, near, Vec3::X);
             let hp = boss(&mut w).hp;
             for t in 0..130 {
@@ -1042,7 +1045,7 @@ mod tests {
             put(&mut w, who[0], plate + Vec3::Y * 0.5, Vec3::X);
             (0..3).for_each(|_| w.step(IDLE));
             assert!(!boss(&mut w).guard && boss(&mut w).chain.is_some());
-            put(&mut w, who[0], Vec3::new(1425.5, 0.5, 5.5), Vec3::X);
+            put(&mut w, who[0], HUB + Vec3::new(-10.5, 0.5, 5.5), Vec3::X);
             let (at, mut held) = (boss(&mut w).pos, 0);
             while boss(&mut w).chain.is_some() {
                 held += 1;
@@ -1082,14 +1085,14 @@ mod tests {
     #[test]
     fn gears_can_be_jumped_sidestepped_and_broken() {
         for (z, jump, hurt) in [(0.0, false, true), (0.0, true, false), (2.2, false, false)] {
-            let mut w = gear(0, Vec3::new(1435.0, 0.5, 0.0));
+            let mut w = gear(0, Vec3::new(HUB.x - 1.0, 0.5, 0.0));
             let hp = w.heroes[0].hp;
             for _ in 0..240 {
                 // 구를 쪽은 돌기 시작할 때 정해진다. 그 뒤에 옆으로 비킨다.
                 if z > 0.0 && all(&w, PropKind::Gear).iter().any(|g| g.vel != Vec3::ZERO && waits(g)) {
                     put(&mut w, 0, HUB + Vec3::new(-1.0, 0.5, z), Vec3::X);
                 }
-                let near = all(&w, PropKind::Gear).iter().any(|g| (g.pos.x - 1435.0).abs() < 4.0);
+                let near = all(&w, PropKind::Gear).iter().any(|g| (g.pos.x - HUB.x + 1.0).abs() < 4.0);
                 let up = w.players[0].as_ref().unwrap().vel.y > 0.0;
                 let b = boss(&mut w);
                 (b.act, b.ticks) = (act::DIZZY, 1);
@@ -1099,8 +1102,8 @@ mod tests {
             assert!(all(&w, PropKind::Gear).is_empty());
         }
         for who in [0, 1] {
-            let mut w = gear(who, Vec3::new(1435.0, 0.5, 0.0));
-            put(&mut w, who, Vec3::new(1435.0, 0.5, 0.0), Vec3::NEG_X);
+            let mut w = gear(who, Vec3::new(HUB.x - 1.0, 0.5, 0.0));
+            put(&mut w, who, Vec3::new(HUB.x - 1.0, 0.5, 0.0), Vec3::NEG_X);
             let hp = w.heroes[who].hp;
             for _ in 0..110 {
                 let mut input = IDLE;
@@ -1109,7 +1112,8 @@ mod tests {
             }
             assert!(all(&w, PropKind::Gear).is_empty() && w.heroes[who].hp > hp - 5.0, "{who}");
         }
-        let mut w = gear(0, Vec3::new(1427.0, 3.0, 2.2));
+        let mut w = gear(0, Vec3::new(HUB.x - 9.0, 3.0, 2.2));
+        w.party.learn(Skill::Pound);
         w.step(IDLE);
         w.step([Input { special: true, ..Default::default() }, Input::default()]);
         (0..20).for_each(|_| w.step(IDLE));
@@ -1121,7 +1125,7 @@ mod tests {
         let mut w = stage(6, act::DIZZY, &[who]);
         let floor = w.level.floor_mut();
         let mut a = Arena { prey: vec![], hazards: &mut floor.hazards, props: &mut floor.props, solo: true, push: Vec3::ZERO, west: HUB.x - face::RIM, east: HUB.x + face::RIM, stage: &floor.stage };
-        a.prop(PropKind::Gear, Vec3::new(1424.3, 0.8, 0.0), 0.8, 50.0, 900);
+        a.prop(PropKind::Gear, Vec3::new(HUB.x - 11.7, 0.8, 0.0), 0.8, 50.0, 900);
         floor.props.last_mut().unwrap().vel = Vec3::X * AIM;
         put(&mut w, who, at, Vec3::X);
         w
@@ -1133,9 +1137,9 @@ mod tests {
         for (far, level) in [3.0, 6.0, 9.0, 13.0].into_iter().flat_map(|far| [(far, 2), (far, 3)]) {
             let mut w = stage(5, act::HOP, &[0]);
             let b = boss(&mut w);
-            (b.ticks, b.pos, b.level) = (act::LAND - 1, Vec3::new(1439.0, SIT, 0.0), level);
+            (b.ticks, b.pos, b.level) = (act::LAND - 1, Vec3::new(HUB.x + 3.0, SIT, 0.0), level);
             (b.facing, b.mark) = (Vec3::ZERO, b.pos.with_y(0.0));
-            put(&mut w, 0, Vec3::new(1439.0 - far, 0.5, 0.0), Vec3::X);
+            put(&mut w, 0, Vec3::new(HUB.x + 3.0 - far, 0.5, 0.0), Vec3::X);
             let (hp, mut rings) = (w.heroes[0].hp, 0);
             for _ in 0..300 {
                 let p = w.players[0].as_ref().unwrap();
@@ -1155,17 +1159,12 @@ mod tests {
     /// 구슬을 지나쳐도 보스를 이기면 배우고, 배웠다고 알린다.
     #[test]
     fn beating_the_boss_teaches_what_was_skipped() {
-        let mut w = clock(1);
-        assert!(!w.can(Skill::Hook) && !w.can(Skill::Pound));
-        w.clear(Place::Clock, Vec3::ZERO);
+        let mut w = World::new(crate::level::Level::of(Place::Belfry));
+        w.join(0);
+        assert!(!w.can(Skill::Hook));
+        w.clear(Place::Belfry, Vec3::ZERO);
         let learned = w.notices.iter().filter(|n| matches!(n.event, crate::rpg::Event::Learned(_))).count();
-        assert!(w.can(Skill::Hook) && w.can(Skill::Pound) && learned == 2);
-    }
-
-    fn clock(players: usize) -> World {
-        let mut w = World::new(level());
-        (0..players).for_each(|i| w.join(i));
-        w
+        assert!(w.can(Skill::Hook) && learned == 1);
     }
 
     /// 고리가 서로 도는 동안 사이에 가만히 서 있거나 천천히 건너도 빠지지 않는다. 안쪽 고리가 솟아 있어도 같다.
@@ -1175,7 +1174,7 @@ mod tests {
             for (n, far) in (0..16).flat_map(|n| [-0.3, 0.1, 0.4, 0.7, 1.0].map(|far| (n, far))) {
                 // 가만히, 안에서 밖으로, 밖에서 안으로
                 for push in [0.0f32, 0.3, -0.3] {
-                    let mut w = arena(Place::Clock, phase, &[0]);
+                    let mut w = arena(Place::Belfry, phase, &[0]);
                     let hold = |w: &mut World| {
                         let b = w.level.floor_mut().boss.as_mut().unwrap();
                         (b.dazed, b.shield) = (100, 100);
